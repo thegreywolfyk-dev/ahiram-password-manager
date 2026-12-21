@@ -93,6 +93,13 @@ impl VaultService {
         }
     }
 
+    fn add_startup_notice(&mut self, notice: String) {
+        self.restore_recovery_notice = Some(match self.restore_recovery_notice.take() {
+            Some(earlier) => format!("{earlier} {notice}"),
+            None => notice,
+        });
+    }
+
     pub fn for_tests(data_dir: PathBuf) -> Self {
         let mut svc = Self::new(data_dir);
         svc.kdf_override = Some(KdfParams::for_tests());
@@ -1355,8 +1362,12 @@ fn save_local_settings(data_dir: &Path, settings: &AppSettings) -> AppResult<()>
 pub type SharedVault = Mutex<VaultService>;
 
 pub fn open_default() -> AppResult<SharedVault> {
-    let dir = paths::data_dir()?;
-    Ok(Mutex::new(VaultService::new(dir)))
+    let (dir, notice) = paths::data_dir_with_notice()?;
+    let mut vault = VaultService::new(dir);
+    if let Some(notice) = notice {
+        vault.add_startup_notice(notice);
+    }
+    Ok(Mutex::new(vault))
 }
 
 /// Lock the vault and clear any Strongbox-copied secret before the process exits.

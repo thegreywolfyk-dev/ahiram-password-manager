@@ -6,27 +6,35 @@ use crate::error::AppResult;
 
 /// Data directory for the vault. Override with `STRONGBOX_DATA_DIR` in debug builds only.
 pub fn data_dir() -> AppResult<PathBuf> {
+    Ok(data_dir_with_notice()?.0)
+}
+
+pub fn data_dir_with_notice() -> AppResult<(PathBuf, Option<String>)> {
     #[cfg(debug_assertions)]
     if let Ok(custom) = env::var("STRONGBOX_DATA_DIR") {
         let path = PathBuf::from(custom);
         fs::create_dir_all(&path)?;
-        return Ok(path);
+        return Ok((path, None));
     }
     let base = dirs::data_local_dir().ok_or_else(|| crate::error::AppError::msg("Could not resolve LocalAppData"))?;
+    resolve_data_dir(&base)
+}
+
+/// Pick the vault folder under `base`, moving an old vault first if there is one.
+/// Also returns a message for the user when that did not go cleanly.
+pub fn resolve_data_dir(base: &Path) -> AppResult<(PathBuf, Option<String>)> {
     let path = base.join(crate::migrate::default_data_dir_name());
     let legacy = base.join(crate::migrate::legacy_program_dir_name());
-    fs::create_dir_all(&path)?;
-    match crate::migrate::migrate_legacy_vault(&path, &legacy) {
-        Ok(_) => Ok(path),
-        Err(_) if vault_db_path(&legacy).exists()
-            || vault_header_path(&legacy).exists()
-            || backups_dir(&legacy).exists() =>
-        {
-            // Keep using the original vault if the copy or verification did not finish.
-            Ok(legacy)
+    if let Err(err) = crate::migrate::migrate_legacy_vault(&path, &legacy) {
+        // The move becomes real in one rename. Before that, the old folder is untouched.
+        if !vault_header_path(&path).exists() {
+            let notice = format!("Your vault could not be moved to its new folder, so Strongbox is using it where it was. {err}");
+            return Ok((legacy, Some(notice)));
         }
-        Err(err) => Err(err),
     }
+    fs::create_dir_all(&path)?;
+    let notice = crate::migrate::leftover_notice(&path, &legacy);
+    Ok((path, notice))
 }
 
 pub fn vault_db_path(dir: &Path) -> PathBuf {
