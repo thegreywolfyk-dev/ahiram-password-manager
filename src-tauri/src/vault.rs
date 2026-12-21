@@ -62,6 +62,7 @@ pub struct VaultService {
 
 impl VaultService {
     pub fn new(data_dir: PathBuf) -> Self {
+        let _ = header::recover_header(&data_dir);
         let kit_path = emergency_kit_path(&data_dir).unwrap_or_else(|_| data_dir.join("Strongbox-Emergency-Kit.pdf"));
         let settings = load_local_settings(&data_dir);
         Self {
@@ -102,6 +103,7 @@ impl VaultService {
     }
 
     pub fn status(&self) -> AppResult<VaultStatus> {
+        header::recover_header(&self.data_dir)?;
         let initialized = header::header_path(&self.data_dir).exists() && vault_db_path(&self.data_dir).exists();
         let hello = hello::status(&self.data_dir, self.settings.hello_enabled);
         let mut hello_requires_master_password = false;
@@ -131,7 +133,8 @@ impl VaultService {
     pub fn create_vault(&mut self, master_password: &str) -> AppResult<CreateVaultResult> {
         password_strength::require_strong(master_password)?;
         fs::create_dir_all(&self.data_dir)?;
-        if header::header_path(&self.data_dir).exists() {
+        header::recover_header(&self.data_dir)?;
+        if header::vault_artifacts_exist(&self.data_dir) {
             return Err(AppError::VaultExists);
         }
         let secret_key = generate_secret_key();
@@ -345,10 +348,6 @@ impl VaultService {
         header::promote_next_header(&self.data_dir)?;
         if interrupt == RotationInterrupt::AfterHeaderReplaced {
             return Err(AppError::msg("simulated interrupt after replacing header"));
-        }
-        let bak = header::header_bak_path(&self.data_dir);
-        if bak.exists() {
-            fs::remove_file(bak)?;
         }
         self.touch();
         Ok(())

@@ -325,3 +325,56 @@ fn finding_3_daily_backups_with_fake_clock_over_30_days() {
         .collect();
     assert!(names.iter().any(|n| n.ends_with(".meta")), "each backup should record its date in metadata");
 }
+
+/// Finding 4: a power cut between the two header renames must not look like "no vault".
+#[test]
+fn finding_4_power_cut_between_header_renames_repairs_and_refuses_new_vault() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    vault
+        .save_item(sample_item("Header Item", "header-user", "Made-up-Header-44!", "note"))
+        .unwrap();
+    vault.lock();
+    drop(vault);
+
+    strongbox_lib::header::simulate_interrupted_header_gap(dir.path()).unwrap();
+    assert!(
+        !dir.path().join("vault.header").exists(),
+        "the simulated power cut must land in the gap where vault.header is missing"
+    );
+    assert!(dir.path().join("vault.header.bak").exists());
+    assert!(dir.path().join("vault.db").exists());
+
+    let mut restarted = VaultService::for_tests(dir.path().to_path_buf());
+    let status = restarted.status().unwrap();
+    assert!(
+        status.initialized,
+        "startup repair must run before the app decides whether a vault exists"
+    );
+    assert!(dir.path().join("vault.header").exists());
+
+    let err = restarted.create_vault("AnotherMasterPassword-TEST");
+    assert!(err.is_err(), "must refuse to create a new vault while vault.db or an old header exists");
+
+    restarted
+        .unlock("MasterPassword-TEST", Some(&created.secret_key))
+        .expect("the repaired vault must still unlock");
+    let items = restarted.list_items(Some("header-user"), None, None, false).unwrap();
+    assert_eq!(items.len(), 1);
+
+    // vault.db alone, with no header, must also refuse a new vault.
+    let db_only = tempfile::tempdir().unwrap();
+    fs::write(db_only.path().join("vault.db"), b"not-empty-db-placeholder-bytes-for-refusal-check-0123456789").unwrap();
+    let mut orphan = VaultService::for_tests(db_only.path().to_path_buf());
+    assert!(orphan.create_vault("MasterPassword-TEST").is_err());
+
+    let header_src = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/header.rs"),
+    )
+    .unwrap();
+    assert!(
+        header_src.contains("MOVEFILE_REPLACE_EXISTING"),
+        "Windows header writes must use one replacing rename"
+    );
+}

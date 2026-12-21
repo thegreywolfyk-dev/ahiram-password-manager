@@ -75,17 +75,47 @@ pub fn write_header_atomic(data_dir: &Path, header: &VaultHeader) -> AppResult<(
         file.write_all(&json)?;
         file.sync_all()?;
     }
-    if dest.exists() {
-        if bak.exists() {
-            fs::remove_file(&bak)?;
-        }
-        fs::rename(&dest, &bak)?;
-    }
-    fs::rename(&next, &dest)?;
+    replace_file(&next, &dest)?;
     if bak.exists() {
-        fs::remove_file(&bak)?;
+        let _ = fs::remove_file(&bak);
     }
     Ok(())
+}
+
+/// Replace `dest` with `from` in one step. On Windows this uses MoveFileEx with
+/// MOVEFILE_REPLACE_EXISTING so `vault.header` is never missing between two renames.
+pub fn replace_file(from: &Path, dest: &Path) -> AppResult<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::{
+            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        };
+        let from_w: Vec<u16> = from.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let dest_w: Vec<u16> = dest.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        unsafe {
+            MoveFileExW(
+                PCWSTR(from_w.as_ptr()),
+                PCWSTR(dest_w.as_ptr()),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+            .map_err(|e| AppError::msg(format!("Could not replace {}: {e}", dest.display())))?;
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        fs::rename(from, dest)?;
+        Ok(())
+    }
+}
+
+pub fn vault_artifacts_exist(data_dir: &Path) -> bool {
+    header_path(data_dir).exists()
+        || header_bak_path(data_dir).exists()
+        || header_next_path(data_dir).exists()
+        || data_dir.join("vault.db").exists()
 }
 
 /// If a rotation was interrupted, restore a readable header so the vault is never left without one.
@@ -125,12 +155,20 @@ pub fn promote_next_header(data_dir: &Path) -> AppResult<()> {
     let dest = header_path(data_dir);
     let bak = header_bak_path(data_dir);
     let next = header_next_path(data_dir);
-    if dest.exists() {
-        if bak.exists() {
-            fs::remove_file(&bak)?;
-        }
-        fs::rename(&dest, &bak)?;
+    replace_file(&next, &dest)?;
+    if bak.exists() {
+        let _ = fs::remove_file(&bak);
     }
-    fs::rename(&next, &dest)?;
+    Ok(())
+}
+
+/// Simulate the old two-rename gap: `vault.header` moved aside, replacement not yet in place.
+pub fn simulate_interrupted_header_gap(data_dir: &Path) -> AppResult<()> {
+    let dest = header_path(data_dir);
+    let bak = header_bak_path(data_dir);
+    if bak.exists() {
+        fs::remove_file(&bak)?;
+    }
+    fs::rename(&dest, &bak)?;
     Ok(())
 }
