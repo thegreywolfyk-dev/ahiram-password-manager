@@ -369,7 +369,9 @@ export const demoApi = {
   }),
   refreshBackupsAfterPasswordChange: async () => demoApi.createBackup(),
   exportEncrypted: async (path: string) => ({ path, encrypted: true, warning: "Encrypted demo export." }),
-  exportPlaintextCsv: async (path: string) => ({ path, encrypted: false, warning: "This CSV is unencrypted." }),
+  exportPlaintextCsv: async (path: string) => ({
+    path, encrypted: false, warning: "This CSV is unencrypted.", damaged_items: [], skipped_items: [], needs_skip_confirmation: false,
+  }),
   importEncryptedArchive: async () => demoApi.status(),
   restoreBackup: async () => undefined,
   restoreFromBackup: async () => demoApi.status(),

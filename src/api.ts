@@ -92,7 +92,8 @@ const native = {
   restoreFromBackup: (path: string, masterPassword: string, secretKey: string) =>
     invoke<VaultStatus>("restore_from_backup", { path, masterPassword, secretKey }),
   exportEncrypted: (path: string) => invoke<ExportResult>("export_encrypted", { path }),
-  exportPlaintextCsv: (path: string) => invoke<ExportResult>("export_plaintext_csv", { path }),
+  exportPlaintextCsv: (path: string, skipDamaged?: boolean) =>
+    invoke<ExportResult>("export_plaintext_csv", { path, skipDamaged: skipDamaged ?? false }),
   saveEmergencyKit: (path: string, secretKey?: string, masterPassword?: string) =>
     invoke<EmergencyKitSaveResult>("save_emergency_kit", {
       path,

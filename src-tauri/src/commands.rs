@@ -163,8 +163,11 @@ pub fn export_encrypted(state: State<AppState>, path: String) -> AppResult<Expor
 }
 
 #[tauri::command]
-pub fn export_plaintext_csv(state: State<AppState>, path: String) -> AppResult<ExportResult> {
-    state.vault.lock().export_plaintext_csv(PathBuf::from(path).as_path())
+pub fn export_plaintext_csv(state: State<AppState>, path: String, skip_damaged: Option<bool>) -> AppResult<ExportResult> {
+    state
+        .vault
+        .lock()
+        .export_plaintext_csv_with_skip(PathBuf::from(path).as_path(), skip_damaged.unwrap_or(false))
 }
 
 #[tauri::command]

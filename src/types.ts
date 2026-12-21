@@ -58,10 +58,18 @@ export interface BackupHealth {
   warnings: string[];
 }
 
+export interface DamagedExportItem {
+  id: string;
+  title: string;
+}
+
 export interface ExportResult {
   path: string;
   encrypted: boolean;
   warning: string;
+  damaged_items?: DamagedExportItem[];
+  skipped_items?: DamagedExportItem[];
+  needs_skip_confirmation?: boolean;
 }
 
 export interface CreateVaultResult {
