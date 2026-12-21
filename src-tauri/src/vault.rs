@@ -273,8 +273,9 @@ impl VaultService {
         Ok(())
     }
 
+    /// Wipe the keys first. Windows gives an app about two seconds before sleep, so nothing
+    /// that can wait, such as a busy clipboard, may come before this.
     pub fn lock(&mut self) {
-        let _ = clipboard::clear_copied_secret_if_unchanged();
         if let Some(conn) = self.conn.take() {
             let _ = db::checkpoint(&conn);
         }
@@ -286,6 +287,7 @@ impl VaultService {
             }
         }
         self.pending_imports.clear();
+        clipboard::clear_copied_secret_without_waiting();
     }
 
     pub fn touch(&mut self) {
@@ -1373,6 +1375,8 @@ pub fn open_default() -> AppResult<SharedVault> {
 /// Lock the vault and clear any Strongbox-copied secret before the process exits.
 pub fn prepare_for_exit(vault: &SharedVault) {
     vault.lock().lock();
+    // The process is about to end, so a background retry would not survive. Wait here.
+    let _ = clipboard::clear_copied_secret_if_unchanged();
 }
 
 pub fn delete_plaintext_csv(path: &Path) -> AppResult<()> {

@@ -87,13 +87,35 @@ pub fn clipboard_history_exclusion_formats_present() -> AppResult<bool> {
     }
 }
 
+/// Put something on the clipboard that is not text, as copying a picture does.
+#[cfg(windows)]
+#[doc(hidden)]
+pub fn replace_with_non_text_for_tests() -> AppResult<()> {
+    windows_clipboard::set_non_text()
+}
+
 /// Hold the clipboard open so tests can prove the retry path waits and then succeeds.
 #[cfg(windows)]
 pub fn hold_clipboard_open_for_tests(hold_for: Duration) -> AppResult<()> {
     windows_clipboard::hold_open(hold_for)
 }
 
+/// Clear a copied secret without making the caller wait. If another program is using the
+/// clipboard, a background thread keeps trying.
+pub fn clear_copied_secret_without_waiting() {
+    if clear_copied_secret(|op| op()).is_err() {
+        thread::spawn(|| {
+            let _ = clear_copied_secret_if_unchanged();
+        });
+    }
+}
+
+/// Clear a copied secret, waiting up to a few seconds for a busy clipboard.
 pub fn clear_copied_secret_if_unchanged() -> AppResult<()> {
+    clear_copied_secret(|op| with_clipboard_retry(op))
+}
+
+fn clear_copied_secret(attempt: impl Fn(&mut dyn FnMut() -> AppResult<()>) -> AppResult<()>) -> AppResult<()> {
     let expected = {
         let last = LAST_SECRET_HASH.lock();
         *last
@@ -101,17 +123,21 @@ pub fn clear_copied_secret_if_unchanged() -> AppResult<()> {
     let Some(expected_hash) = expected else {
         return Ok(());
     };
-    if let Ok(current) = with_clipboard_retry(get_clipboard) {
-        if should_clear_clipboard(&current, &expected_hash) {
-            with_clipboard_retry(|| set_clipboard(""))?;
+    attempt(&mut || {
+        if should_clear_clipboard(&get_clipboard()?, &expected_hash) {
+            set_clipboard("")?;
         }
-    }
+        Ok(())
+    })?;
     let mut last = LAST_SECRET_HASH.lock();
-    if let Some(prev) = last.as_mut() {
-        prev.zeroize();
+    // A newer secret may have been copied meanwhile. It has its own timer.
+    if *last == Some(expected_hash) {
+        if let Some(prev) = last.as_mut() {
+            prev.zeroize();
+        }
+        *last = None;
+        COPY_GENERATION.fetch_add(1, Ordering::SeqCst);
     }
-    *last = None;
-    COPY_GENERATION.fetch_add(1, Ordering::SeqCst);
     Ok(())
 }
 
@@ -235,6 +261,17 @@ mod windows_clipboard {
         }
     }
 
+    pub fn set_non_text() -> AppResult<()> {
+        unsafe {
+            OpenClipboard(HWND(ptr::null_mut())).map_err(|e| AppError::msg(format!("OpenClipboard failed: {e}")))?;
+            let result = EmptyClipboard()
+                .map_err(|e| AppError::msg(format!("EmptyClipboard failed: {e}")))
+                .and_then(|_| set_dword_format("StrongboxTestNonText", 1));
+            let _ = CloseClipboard();
+            result
+        }
+    }
+
     pub fn hold_open(hold_for: Duration) -> AppResult<()> {
         unsafe {
             OpenClipboard(HWND(ptr::null_mut())).map_err(|e| AppError::msg(format!("OpenClipboard failed: {e}")))?;
@@ -248,8 +285,10 @@ mod windows_clipboard {
         unsafe {
             OpenClipboard(HWND(ptr::null_mut())).map_err(|e| AppError::msg(format!("OpenClipboard failed: {e}")))?;
             let result = (|| {
-                let handle = GetClipboardData(CF_UNICODETEXT.0 as u32)
-                    .map_err(|_| AppError::msg("Clipboard does not contain text"))?;
+                // A picture or an empty clipboard is an answer, not a failure to retry.
+                let Ok(handle) = GetClipboardData(CF_UNICODETEXT.0 as u32) else {
+                    return Ok(String::new());
+                };
                 let locked = GlobalLock(windows::Win32::Foundation::HGLOBAL(handle.0));
                 if locked.is_null() {
                     return Err(AppError::msg("GlobalLock failed"));
