@@ -299,10 +299,15 @@ function UnlockScreen({ status, onUnlocked }: { status: VaultStatus; onUnlocked:
   const [differentSecret, setDifferentSecret] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [restoring, setRestoring] = useState(false);
 
   useEffect(() => {
     api.storedSecretKeyAvailable().then((ok) => setNeedSecret(!ok)).catch(() => setNeedSecret(true));
   }, []);
+
+  if (restoring) {
+    return <RestoreScreen onCancel={() => setRestoring(false)} onDone={onUnlocked} />;
+  }
 
   const showSecret = needSecret || differentSecret;
 
@@ -350,6 +355,7 @@ function UnlockScreen({ status, onUnlocked }: { status: VaultStatus; onUnlocked:
         {status.os?.notice && <div className="notice">{status.os.notice}</div>}
         {error && <div className="error">{error}</div>}
         <button disabled={busy} onClick={unlock}>{busy ? "Unlocking…" : "Unlock"}</button>
+        <button className="ghost" type="button" onClick={() => setRestoring(true)}>Restore from backup</button>
       </div>
     </div>
   );
