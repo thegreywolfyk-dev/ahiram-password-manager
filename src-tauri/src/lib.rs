@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, WindowEvent};
+use tauri::{Emitter, LogicalSize, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::commands::{protect_window_from_capture, register_shortcut, show_main_window, spawn_autolock, AppState};
@@ -58,6 +58,7 @@ pub fn run() {
                 let _ = app_for_power.emit("vault-locked", ());
             });
             protect_window_from_capture(app.handle());
+            fit_main_window_to_work_area(app.handle());
 
             let show = MenuItem::with_id(app, "show", "Open Strongbox", true, None::<&str>)?;
             let lock = MenuItem::with_id(app, "lock", "Lock vault", true, None::<&str>)?;
@@ -156,4 +157,29 @@ pub fn run() {
                 crate::session::stop_lock_listener();
             }
         });
+}
+
+fn fit_main_window_to_work_area(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let Ok(Some(monitor)) = window.current_monitor() else {
+        return;
+    };
+    let scale = monitor.scale_factor().max(0.1);
+    let work = monitor.work_area();
+    let work_width = work.size.width as f64 / scale;
+    let work_height = work.size.height as f64 / scale;
+    let Ok(inner) = window.inner_size() else {
+        return;
+    };
+    let logical_width = inner.width as f64 / scale;
+    let logical_height = inner.height as f64 / scale;
+    let (min_width, min_height) = crate::config::fitted_min_window_size(work_width, work_height);
+    let _ = window.set_min_size(Some(LogicalSize::new(min_width, min_height)));
+    let (width, height) = crate::config::fitted_window_size(logical_width, logical_height, work_width, work_height);
+    if (width - logical_width).abs() > 0.5 || (height - logical_height).abs() > 0.5 {
+        let _ = window.set_size(LogicalSize::new(width, height));
+        let _ = window.center();
+    }
 }

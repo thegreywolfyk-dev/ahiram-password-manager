@@ -68,7 +68,8 @@
   padding: 8px 12px;
   text-transform: none;
 }
-.app-frame > .app-shell, .app-frame > .center-screen { flex: 1; min-height: 0; overflow: hidden; }
+.app-frame > .app-shell { flex: 1; min-height: 0; overflow: hidden; }
+.app-frame > .center-screen { flex: 1; min-height: 0; overflow: auto; }
 .backup-warnings {
   flex: 0 0 auto;
   width: 100%;
@@ -115,11 +116,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .center-screen {
   min-height: 0;
   height: 100%;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
   padding: 28px;
   overflow: auto;
   background: var(--bg-mica);
+}
+.center-screen > .auth-card,
+.center-screen > .card-panel {
+  margin-block: auto;
 }
 
 .auth-card, .card-panel {
