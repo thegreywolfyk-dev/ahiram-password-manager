@@ -109,6 +109,12 @@ If you restore onto a new folder or PC, you need the Secret Key from the Emergen
 
 Until the test banner is removed, do not store real passwords in Strongbox.
 
+## Update Strongbox
+
+1. Back up your vault. Use **Create primary backup** or **Save backup as…**, and keep the Secret Key from the Emergency Kit.
+2. Install the new version over the old one, or replace the portable program files. Do not delete the vault data folder.
+3. Open Strongbox, unlock with your Master Password, and check that your items are there.
+
 ## Build the Windows installer from source
 
 These commands were used on this VM. Run them in **PowerShell** from a clean checkout of this repository.
