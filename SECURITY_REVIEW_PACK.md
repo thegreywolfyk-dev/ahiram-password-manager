@@ -46,7 +46,7 @@ Also observed: `OSArchitecture` 64-bit, `ProductType` 3. This is real Windows. I
 | Feature | Status | Evidence |
 | --- | --- | --- |
 | DPAPI Secret Key protection (`CryptProtectData` / `CryptUnprotectData`) | **Tested live on real Windows** | Live test `live_dpapi_protect_unprotect_round_trip` printed `LIVE_DPAPI protect_bytes=246 unprotect_ok=true` and asserted the DPAPI blob did not contain the made-up plaintext `A3-TESTSECRETKEYVALUE0000000001`. Unit test `dpapi_blob_does_not_contain_plaintext_secret` also passed on this VM. |
-| Windows Hello unlock | **Implemented / Pending live test on real PC** | **NOT tested live on real Windows** as an unlock. Live probe `live_windows_hello_availability_probe` printed `LIVE_HELLO available=false`. This headless VM has no biometric hardware. `UserConsentVerifier` availability was queried and did not panic. Hello unlock, the 14-day policy, and the reboot policy were exercised only as Rust policy tests (`hello_requires_master_password_after_reboot_or_fourteen_days`), not with a real Hello prompt. |
+| Windows Hello unlock | **Removed** | Not part of this version. |
 | Screenshot blocking (`WDA_EXCLUDEFROMCAPTURE`) | **Tested live on real Windows** | Release window, capture allowed unset: `HWND=1311018 GetWindowDisplayAffinity_ok=True affinity=0x11` and `WDA_EXCLUDEFROMCAPTURE_ACTIVE`. `0x11` is `WDA_EXCLUDEFROMCAPTURE`. With `STRONGBOX_ALLOW_CAPTURE=1`, the same probe reported `affinity=0x0` and `CAPTURE_EXCLUSION_NOT_ACTIVE`, which is the screenshot-only override. |
 | Clipboard clearing & Windows Clipboard History exclusion | **Tested live on real Windows** for copy, exclusion formats, and hash-compare clear | Live test printed `LIVE_CLIPBOARD copied_and_cleared=true`. The test copied the made-up string `made-up-clipboard-secret-42`, asserted the three history-exclusion clipboard formats were present, then cleared the clipboard because the hash still matched. Clearing the clipboard because the workstation locked was **not** live-tested: the lock probe printed `LIVE_WORKSTATION_LOCKED_NOW=false`. |
 | System sleep / workstation lock auto-lock | **Implemented / Pending live test on real PC** | **NOT tested live on real Windows** as a sleep or lock event. Code is in `src-tauri/src/session.rs` and `spawn_autolock` in `src-tauri/src/commands.rs`. The live probe only recorded that the workstation was unlocked. Sleep was not triggered. Idle auto-lock after 5 minutes was not timed on this VM during the screenshot session. |
@@ -71,7 +71,7 @@ Key hierarchy:
 3. A random 256-bit DEK is wrapped with AES-256-GCM under the KEK.
 4. SQLCipher opens `vault.db` with the DEK.
 5. On this PC, the Secret Key is stored as a DPAPI blob in `secret_key.dpapi`.
-6. Optional Hello stores a DPAPI-wrapped DEK in `hello_dek.dpapi`. Hello is an identity check, not a key.
+6. Windows Hello is not part of this version.
 
 Lock drops the DEK, clears in-memory summaries, zeroizes pending import payloads, and clears the clipboard only if it still holds the last copied secret.
 
@@ -83,7 +83,8 @@ Lock drops the DEK, clears in-memory summaries, zeroizes pending import payloads
 | `src-tauri/src/header.rs` | `vault.header`, format version, atomic write/recover |
 | `src-tauri/src/db.rs` | SQLCipher open, memory temp store, integrity check |
 | `src-tauri/src/vault.rs` | Create, unlock, lock, items, import, export, backups, password change |
-| `src-tauri/src/hello.rs` | DPAPI and Windows Hello |
+| `src-tauri/src/dpapi.rs` | DPAPI |
+| `src-tauri/src/migrate.rs` | One-step move of an older vault out of the program folder |
 | `src-tauri/src/clipboard.rs` | Clipboard copy, hash compare, history exclusion |
 | `src-tauri/src/memprotect.rs` | `VirtualLock` around the DEK |
 | `src-tauri/src/session.rs` | Workstation lock and sleep-gap detection |
@@ -134,7 +135,7 @@ Every place a secret is held, passed, or copied is listed below. "Secret" here m
 | `commands.rs` `import_encrypted_archive` | React → Rust | Master Password and Secret Key |
 | `commands.rs` `save_emergency_kit` | React → Rust | Secret Key |
 | `commands.rs` `reveal_secret` | Rust → React | One requested secret field |
-| `commands.rs` `get_item_for_edit` | Rust → React | Full `VaultItem`, including every secret field |
+| `commands.rs` `get_item_for_edit` | Rust → React | Fields that are not secret, plus which secrets exist |
 | `commands.rs` `save_item` | React → Rust | Full `VaultItem` from the editor |
 | `commands.rs` `generate_secret` / `generate_diceware` | Rust → React | Newly generated password or passphrase |
 | `commands.rs` `copy_generated_secret` | React → Rust → clipboard | Generated secret |
@@ -177,7 +178,6 @@ React does not receive item passwords for the normal detail pane. Copy of a stor
 | `vault.db` | SQLCipher-encrypted items and settings |
 | `vault.header` | Salt, KDF params, wrapped DEK, verifier. No item secrets |
 | `secret_key.dpapi` | DPAPI blob of the Secret Key |
-| `hello_dek.dpapi` | DPAPI blob of the DEK, only if Hello unlock was enabled |
 | `settings.json` | Non-secret settings |
 | backups | Copies of the encrypted database and header |
 | Emergency Kit PDF/HTML | Secret Key in plaintext, only after the user asks, stored outside the vault folder |
@@ -187,9 +187,8 @@ React does not receive item passwords for the normal detail pane. Copy of a stor
 
 - This review pack is not an independent audit.
 - Malware running as the signed-in user can read the unlocked vault.
-- `get_item_for_edit` sends secrets to React. Reveal also sends one field to React.
+- Reveal sends one secret field to React.
 - SQLCipher keeps the vault key in its own memory while a connection is open. Strongbox zeroizes the temporary hex string after `PRAGMA key`, but it cannot wipe SQLCipher's internal buffers.
-- Hello unlock was not proven on this VM.
 - Sleep and workstation-lock auto-lock were not proven on this VM.
 - Deleting a plaintext CSV on an SSD does not guarantee forensic erasure.
 - TOTP in the same vault does not protect against someone who already unlocked Strongbox.
@@ -296,11 +295,11 @@ Use this table for review findings. Status is one of: Open, Fixed, Accepted risk
 | F-02 | `libsqlite3-sys` 0.30.1 / RUSTSEC-2026-0459 | High | Fixed | Upgraded `rusqlite` to 0.44.0 with SQLCipher 4.21.0. `cargo audit` reports no findings | |
 | F-03 | `chrono` was unmaintained | Low | Fixed | Removed `chrono`. Timestamps use a local formatter | |
 | F-04 | Tampered SQLCipher file could open if only a middle byte was flipped | High | Fixed | Open now runs `PRAGMA cipher_integrity_check`. Tamper test fails closed | |
-| F-05 | Windows Hello unlock has not been proven with real Hello hardware | Medium | Needs live PC test | Implementation is present. This VM printed `LIVE_HELLO available=false` | |
+| F-05 | Windows Hello left the vault key readable by any program running as the user | High | Fixed | Windows Hello was removed | |
 | F-06 | Sleep and workstation-lock auto-lock have not been proven by triggering sleep or lock | Medium | Needs live PC test | Probe printed `LIVE_WORKSTATION_LOCKED_NOW=false` | |
 | F-07 | This build VM is Windows Server 2022 build 20348, not Windows 10 Home or Windows 11 | Medium | Needs live PC test | OS command output is recorded above | |
-| F-08 | **Edit** sends the full item, including secrets, to React | Medium | Open | `get_item_for_edit` returns `VaultItem`. Detail view and copy keep secrets in Rust | |
-| F-09 | Item notes are included in the detail view sent to React | Low | Open | `ItemDetailView.notes` | |
+| F-08 | **Edit** sent the full item, including secrets, to React | Medium | Fixed | `get_item_for_edit` returns `ItemEditView`, which holds no secrets | |
+| F-09 | Item notes were included in the detail view sent to React | Low | Fixed | Notes need Reveal | |
 | F-10 | SQLCipher key hex in `db.rs` is not zeroized after open | Low | Fixed | Temporary hex and pragma strings are zeroized after `PRAGMA key` / `PRAGMA rekey` | |
 | F-11 | Clipboard wipe on an actual workstation lock was not live-tested | Low | Needs live PC test | Copy, history exclusion, and hash clear were live-tested | |
 | F-12 | Import modal needs an inner scroll on a 1024×768 desktop to show Duplicate handling and the pinned buttons together | Low | Open | Footer buttons stay visible; preview content scrolls | |

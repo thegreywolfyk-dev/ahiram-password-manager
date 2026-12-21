@@ -3,11 +3,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypto::VaultKey;
 use crate::error::{AppError, AppResult};
-use crate::models::{AppSettings, Category, ItemPayload, ItemSummary, VaultItem};
+use crate::models::{AppSettings, Category, ItemPayload, ItemSummary, SecretText, VaultItem};
 
 static FULL_ITEM_MATERIALIZATIONS: AtomicUsize = AtomicUsize::new(0);
 
@@ -89,7 +89,7 @@ fn migrate(conn: &Connection) -> AppResult<()> {
 }
 
 pub fn upsert_item(conn: &Connection, item: &VaultItem) -> AppResult<()> {
-    let payload = serde_json::to_string(&item.payload)?;
+    let payload = Zeroizing::new(serde_json::to_string(&item.payload)?);
     conn.execute(
         "INSERT INTO items(id, category, favorite, created_at, updated_at, payload)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -104,7 +104,7 @@ pub fn upsert_item(conn: &Connection, item: &VaultItem) -> AppResult<()> {
             item.favorite as i64,
             item.created_at,
             item.updated_at,
-            payload
+            payload.as_str()
         ],
     )?;
     Ok(())
@@ -190,7 +190,7 @@ struct SummaryPayload {
     #[serde(default)]
     tags: Vec<String>,
     #[serde(default)]
-    totp: String,
+    totp: SecretText,
 }
 
 pub fn list_summaries(conn: &Connection) -> AppResult<Vec<ItemSummary>> {

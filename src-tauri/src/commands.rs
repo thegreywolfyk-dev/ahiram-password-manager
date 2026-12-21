@@ -183,7 +183,7 @@ pub fn copy_generated_secret(state: State<AppState>, value: String) -> AppResult
 
 #[tauri::command]
 pub fn preview_import(state: State<AppState>, path: String) -> AppResult<ImportPreview> {
-    let text = fs::read_to_string(&path).map_err(|e| AppError::msg(format!("Could not read CSV: {e}")))?;
+    let text = Zeroizing::new(fs::read_to_string(&path).map_err(|e| AppError::msg(format!("Could not read CSV: {e}")))?);
     state.vault.lock().preview_import(&text, Some(PathBuf::from(path)))
 }
 

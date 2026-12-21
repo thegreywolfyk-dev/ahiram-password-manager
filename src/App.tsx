@@ -626,6 +626,7 @@ function VaultApp({
                 onSaved={async (saved) => {
                   setEditing(null);
                   setSelectedId(saved.id);
+                  setSelected(saved);
                   await refresh();
                   notify("Item saved");
                 }}
@@ -941,6 +942,8 @@ function SecretEditField({
 
 function ItemEditor({ item, onCancel, onSaved }: { item: ItemEditView; onCancel: () => void; onSaved: (item: ItemDetailView) => void }) {
   const [draft, setDraft] = useState<ItemEditView>(item);
+  // Kept as typed, so a comma can be entered. Split into tags only when saving.
+  const [tagText, setTagText] = useState(item.tags.join(", "));
   const [secrets, setSecrets] = useState<ItemSecretPatch>({});
   const [removed, setRemoved] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
@@ -974,9 +977,7 @@ function ItemEditor({ item, onCancel, onSaved }: { item: ItemEditView; onCancel:
       }
       const saved = await api.saveItemEdit({
         ...draft,
-        tags: typeof (draft.tags as unknown) === "string"
-          ? String(draft.tags).split(",").map((t) => t.trim()).filter(Boolean)
-          : draft.tags,
+        tags: tagText.split(",").map((t) => t.trim()).filter(Boolean),
       }, patch);
       onSaved(saved);
     } catch (e) {
@@ -1033,7 +1034,7 @@ function ItemEditor({ item, onCancel, onSaved }: { item: ItemEditView; onCancel:
       )}
       <SecretEditField label="Notes" itemId={draft.id} field="notes" present={draft.has_notes} value={secrets.notes ?? null} removed={Boolean(removed.notes)} multiline onChange={(v) => setSecret("notes", v)} onRemove={() => removeSecret("notes")} onKeep={() => keepSecret("notes")} />
       <label>Tags (comma separated)
-        <input value={draft.tags.join(", ")} onChange={(e) => set({ tags: e.target.value.split(",").map((t) => t.trim()).filter(Boolean) })} />
+        <input value={tagText} onChange={(e) => setTagText(e.target.value)} />
       </label>
       <label className="check">
         <input type="checkbox" checked={draft.favorite} onChange={(e) => set({ favorite: e.target.checked })} />
@@ -1336,6 +1337,7 @@ function EmergencyKitSettings({ notify }: { notify: (m: string) => void }) {
         if (!(await confirmDialog(cloudWarning))) return;
       }
       const saved = await api.saveEmergencyKit(path, undefined, masterPassword);
+      setMasterPassword("");
       setSavedPath(saved.path);
       if (saved.warning) setWarning(saved.warning);
       notify("Emergency Kit PDF saved");
@@ -1353,6 +1355,7 @@ function EmergencyKitSettings({ notify }: { notify: (m: string) => void }) {
       }
       await api.viewEmergencyKit(masterPassword);
       await api.openEmergencyKit(masterPassword);
+      setMasterPassword("");
       notify("Opened Emergency Kit");
     } catch (e) {
       setError(String(e));
@@ -1390,6 +1393,7 @@ function EmergencyKitSettings({ notify }: { notify: (m: string) => void }) {
         <div>
           <p className="muted">Vault ID: {kit.vault_id}</p>
           <div className="secret-key">{kit.secret_key}</div>
+          <button className="ghost" type="button" onClick={() => { setKit(null); setMasterPassword(""); }}>Hide Emergency Kit</button>
         </div>
       )}
       {savedPath && <p className="muted">Saved Emergency Kit file:<br />{savedPath}</p>}

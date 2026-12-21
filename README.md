@@ -50,7 +50,7 @@ This VM is **Windows Server 2022 Datacenter, build 20348**. It is real Windows. 
 | Feature | Status | Live proof or reason |
 | --- | --- | --- |
 | DPAPI Secret Key protection (`CryptProtectData` / `CryptUnprotectData`) | **Tested live on real Windows** | `cargo test --locked --test windows_live -- --nocapture --test-threads=1` printed `LIVE_DPAPI protect_bytes=246 unprotect_ok=true`. The blob did not contain the made-up Secret Key. Unit test `hello::tests::dpapi_blob_does_not_contain_plaintext_secret` also passed. |
-| Windows Hello unlock | **Implemented / Pending live test on real PC** | Live probe printed `LIVE_HELLO available=false`. This VM has no biometric hardware, and Hello unlock was not exercised. |
+| Windows Hello unlock | **Removed** | Not part of this version. The Master Password is always needed. |
 | Screenshot blocking (`WDA_EXCLUDEFROMCAPTURE`) | **Tested live on real Windows** | With the release `strongbox.exe` running and `STRONGBOX_ALLOW_CAPTURE` unset: `HWND=1311018 GetWindowDisplayAffinity_ok=True affinity=0x11` and `WDA_EXCLUDEFROMCAPTURE_ACTIVE`. |
 | Clipboard clearing & Windows Clipboard History exclusion | **Tested live on real Windows** for copy, history-exclusion formats, and hash-compare clear | Live test printed `LIVE_CLIPBOARD copied_and_cleared=true` and asserted `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory`, and `CanUploadToCloudClipboard` were present. Clipboard wipe caused by an actual workstation lock was **not** triggered on this VM. |
 | System sleep / workstation lock auto-lock | **Implemented / Pending live test on real PC** | Live probe printed `LIVE_WORKSTATION_LOCKED_NOW=false`. Sleep and workstation lock were not triggered on this VM. |
@@ -61,15 +61,15 @@ This VM is **Windows Server 2022 Datacenter, build 20348**. It is real Windows. 
 - Argon2id derives a Key Encryption Key (KEK) from Master Password + Secret Key + salt (64 MiB, 3 iterations for new vaults)
 - The KEK wraps a random 256-bit Data Encryption Key (DEK) with AES-256-GCM
 - SQLCipher uses the DEK to encrypt the whole vault file
-- `vault.header` stores the vault format version, Argon2id parameters, salt, wrapped DEK, and Hello policy timestamps. It does not store item secrets
+- `vault.header` stores the vault format version, Argon2id parameters, salt, wrapped DEK, and the time of the last unlock. It does not store item secrets
 - Changing the Master Password re-wraps the DEK with a new KEK, fresh salt, and current Argon2id parameters. **Change the vault key too** creates a new DEK and re-encrypts the vault so an old backup plus the old password cannot open the current vault
-- Weak Master Passwords are refused on create and change using the zxcvbn estimator. A live strength meter and a 6-word EFF diceware generator are shown
-- Local vault in `%LocalAppData%\StrongboxData` (override with `STRONGBOX_DATA_DIR`). The program folder `%LocalAppData%\Strongbox` is separate, so deleting the program files by hand cannot remove the vault. On first launch, an existing vault and backups in the old program folder are copied into `StrongboxData`, checked, and only then removed from the old folder.
+- A Master Password needs at least 12 characters and the top score of the zxcvbn estimator. A live strength meter and a 6-word EFF diceware generator are shown
+- Local vault in `%LocalAppData%\StrongboxData` (override with `STRONGBOX_DATA_DIR`). The program folder `%LocalAppData%\Strongbox` is separate, so deleting the program files by hand cannot remove the vault. On first launch, an existing vault and backups in the old program folder are copied to a temporary folder, checked, and renamed into place in one step. Only then are the old files removed.
 - Secret Key stored with Windows DPAPI, never as plaintext beside `vault.db`
 - Emergency Kit is shown at setup. Strongbox writes one printable PDF only when you choose a save location, warns about cloud-synced folders, and lets you view or delete the kit later from Settings after re-entering the Master Password
 - Auto-lock after 5 minutes of inactivity, plus a Lock button. Sleep and workstation-lock detection are implemented and still need a live test on a real PC
-- Optional Windows Hello unlock using a DPAPI-wrapped DEK. Hello only confirms it is you. Master Password is required after a Windows restart and at least every 14 days
-- Secrets are copied from Rust, not from React, except when you click **Edit**, which loads the full item into the editor. The clipboard clears after 30 seconds only if it still holds that secret, and secrets are excluded from Windows Clipboard History and Cloud Clipboard
+- Windows Hello is not part of this version. The Master Password is always needed to unlock
+- Secrets are copied from Rust, not from React, and **Edit** loads only fields that are not secret. A secret reaches the screen only when you click **Reveal**. The clipboard clears after 30 seconds only if it still holds that secret, and secrets are excluded from Windows Clipboard History and Cloud Clipboard
 - Daily encrypted backups, a second backup location, keep-last-14, decrypt-verify after write, and a warning when the newest backup is older than 3 days or a drive is missing
 - After a Master Password change, Strongbox warns that old backups still open with the **old** password and offers a fresh backup plus deletion of the old ones
 - Encrypted vault export, and a plain CSV export that warns first
@@ -237,7 +237,7 @@ They check:
 - Interrupted Master Password rotation recovers to a usable header
 - Restore onto a fresh folder requires the Secret Key because the DPAPI blob is not copied
 - Item detail sent to the UI does not include secret values
-- Windows Hello requires the Master Password after a reboot or 14 days
+- Windows Hello is removed
 - TOTP codes match RFC 6238 test vectors
 - Chrome, Apple, Edge, and 1Password CSV parsers, including Apple `OTPAuth` URIs
 - Backup and restore from a fresh directory using Secret Key + Master Password
@@ -246,7 +246,7 @@ They check:
 - Encrypted export and CSV export round-trip every field
 - Backups are verified by decrypting after write
 - SQLite temp files stay off disk during open, query, and import
-- Live Windows probes for OS build, DPAPI, Hello availability, clipboard clear, and workstation-lock state
+- Live Windows probes for OS build, DPAPI, clipboard clear, and workstation-lock state
 
 Frontend checks:
 
@@ -292,10 +292,9 @@ Screenshots of the running app were taken with that made-up demo vault. Password
 - Hierarchy: Master Password + Secret Key → Argon2id KEK → AES-256-GCM wrapped DEK → SQLCipher vault file.
 - Journal mode is DELETE with `secure_delete`. `SQLITE_TEMP_STORE=3` and `PRAGMA temp_store = MEMORY` keep SQLite temp files in RAM.
 - The Secret Key is stored for same-PC unlock with Windows DPAPI, not as plaintext in SQLite or beside the vault.
-- Windows Hello only confirms the user. The DEK is DPAPI-wrapped; a PIN or biometric is never used as an encryption key.
 - Locking the vault drops the in-memory DEK. Item secrets use self-wiping `SecretText` buffers, Master Password and Secret Key command inputs use `Zeroizing<String>`, and Windows `VirtualLock` is applied to key material where the OS allows it. SQLCipher still decrypts database pages in its own memory while the vault is open.
 - Saving or listing items rebuilds summaries from titles, usernames, URLs, and tags only. Full item secrets are decrypted when you reveal, copy, edit, export, or run Watchtower.
-- The UI receives item summaries and a detail view without password, card, API, or license secret values. Reveal and copy of those fields happen in Rust. **Edit** loads the full item, including secrets, into React. Notes are included in the detail view.
+- The UI receives item summaries and a detail view without password, card, API, or license secret values. Copy happens in Rust. Reveal sends one field to the screen. **Edit** and the item page do not receive secrets or notes.
 - Search uses in-memory summaries only.
 - The main window asks Windows to exclude it from screen capture, except when `STRONGBOX_ALLOW_CAPTURE=1` is set for local screenshots.
 - Dependency versions are pinned. `npm audit` and `cargo audit` run in CI.
@@ -306,7 +305,7 @@ See `SECURITY_REVIEW_PACK.md` for the secret inventory, the honest Windows test 
 ## Project layout
 
 - `src/` — React + TypeScript UI
-- `src-tauri/` — Rust vault, SQLCipher, import, backups, Windows clipboard/Hello
+- `src-tauri/` — Rust vault, SQLCipher, import, backups, Windows clipboard/DPAPI
 - `src-tauri/tests/security.rs` — integration tests
 - `src-tauri/tests/windows_live.rs` — live Windows API probes using made-up strings
 - `scripts/probe-windows-features.ps1` — OS and `WDA_EXCLUDEFROMCAPTURE` probe
