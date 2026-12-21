@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: async () => null,
   save: async () => null,
+  confirm: async () => true,
 }));
 
 describe("Finding 11 edit hides secrets until Replace or Reveal", () => {

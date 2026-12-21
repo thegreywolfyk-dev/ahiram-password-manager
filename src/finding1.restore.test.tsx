@@ -16,9 +16,12 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: async () => () => undefined,
 }));
 
+const confirmDialog = vi.fn();
+
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: (...args: unknown[]) => openDialog(...args),
   save: async () => null,
+  confirm: (...args: unknown[]) => confirmDialog(...args),
 }));
 
 const unlockedStatus = {
@@ -111,7 +114,7 @@ describe("Finding 1 restore through the real screens", () => {
     });
 
     openDialog.mockResolvedValue("C:\\Backups\\strongbox-backup-1.db");
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+    confirmDialog.mockResolvedValue(true);
 
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Create your vault" })).toBeTruthy();
