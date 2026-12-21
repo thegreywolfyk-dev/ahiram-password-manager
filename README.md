@@ -63,7 +63,7 @@ This VM is **Windows Server 2022 Datacenter, build 20348**. It is real Windows. 
 - SQLCipher uses the DEK to encrypt the whole vault file
 - `vault.header` stores the vault format version, Argon2id parameters, salt, wrapped DEK, and Hello policy timestamps. It does not store item secrets
 - Changing the Master Password re-wraps the same DEK with a new KEK and fresh salt; items are not re-encrypted
-- Weak Master Passwords are refused on create and change. A live strength meter and a 6-word diceware generator are shown
+- Weak Master Passwords are refused on create and change using the zxcvbn estimator. A live strength meter and a 6-word diceware generator are shown
 - Local vault in `%LocalAppData%\Strongbox` (override with `STRONGBOX_DATA_DIR`)
 - Secret Key stored with Windows DPAPI, never as plaintext beside `vault.db`
 - Emergency Kit is shown at setup. Strongbox writes a printable PDF/HTML only when you ask, stores it outside the vault folder, and lets you delete those files after printing

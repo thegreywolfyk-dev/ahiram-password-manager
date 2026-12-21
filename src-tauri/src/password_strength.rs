@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use zxcvbn::zxcvbn;
 
 use crate::error::{AppError, AppResult};
 
@@ -10,51 +11,43 @@ pub struct PasswordStrength {
     pub message: String,
 }
 
-const COMMON: &[&str] = &[
-    "password", "password1", "password123", "12345678", "123456789", "1234567890",
-    "qwerty", "qwertyuiop", "letmein", "welcome", "admin", "iloveyou", "monkey",
-    "dragon", "football", "abc123", "11111111", "00000000", "masterpassword",
-    "changeme", "secret", "passw0rd",
-];
+/// zxcvbn scores below 3 are too guessable for a Master Password.
+const MIN_ACCEPT_SCORE: u8 = 3;
+
+/// zxcvbn can overrate a repeated token such as `aaa aaa aaa aaa aaa aaa`.
+/// Cap those so they are refused and never shown as Strong or Excellent.
+fn is_repeated_or_low_diversity(password: &str) -> bool {
+    let compact: String = password
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-' && *c != '_')
+        .collect();
+    if compact.is_empty() {
+        return true;
+    }
+    let unique: std::collections::HashSet<char> = compact.chars().collect();
+    if unique.len() <= 2 && compact.chars().count() >= 8 {
+        return true;
+    }
+    let words: Vec<&str> = password
+        .split(|c: char| c.is_whitespace() || c == '-' || c == '_')
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.len() >= 3 {
+        let first = words[0];
+        if words.iter().all(|word| word.eq_ignore_ascii_case(first)) {
+            return true;
+        }
+    }
+    false
+}
 
 pub fn evaluate(password: &str) -> PasswordStrength {
-    let trimmed = password.trim();
-    let len = trimmed.chars().count();
-    let lower = trimmed.to_ascii_lowercase();
-    let words: Vec<&str> = trimmed
-        .split(|c: char| c.is_whitespace() || c == '-' || c == '_')
-        .filter(|w| w.chars().count() >= 3)
-        .collect();
-    let classes = [
-        trimmed.chars().any(|c| c.is_ascii_lowercase()),
-        trimmed.chars().any(|c| c.is_ascii_uppercase()),
-        trimmed.chars().any(|c| c.is_ascii_digit()),
-        trimmed.chars().any(|c| !c.is_ascii_alphanumeric()),
-    ]
-    .into_iter()
-    .filter(|v| *v)
-    .count();
-
-    let common = COMMON.iter().any(|c| lower == *c || lower.replace(['-', '_', ' '], "") == *c);
-    let passphrase = words.len() >= 6 && len >= 20;
-    let mut score = 0u8;
-    if len >= 8 {
-        score += 1;
-    }
-    if len >= 12 {
-        score += 1;
-    }
-    if len >= 16 || passphrase {
-        score += 1;
-    }
-    if classes >= 3 || passphrase {
-        score += 1;
-    }
-    if common || len < 8 {
+    let estimate = zxcvbn(password, &[]);
+    let mut score = u8::from(estimate.score());
+    if is_repeated_or_low_diversity(password) {
         score = 0;
     }
-
-    let accepted = !common && (passphrase || (len >= 12 && classes >= 2) || (len >= 16 && classes >= 1));
+    let accepted = score >= MIN_ACCEPT_SCORE;
     let label = match score {
         0 => "Very weak",
         1 => "Weak",
@@ -64,10 +57,28 @@ pub fn evaluate(password: &str) -> PasswordStrength {
     };
     let message = if accepted {
         "This Master Password meets Strongbox requirements.".into()
-    } else if common {
-        "That Master Password is too common. Use a longer unique password or a 6-word passphrase.".into()
+    } else if is_repeated_or_low_diversity(password) {
+        "That Master Password is too easy to guess. Use a longer unique password or a 6-word passphrase.".into()
+    } else if let Some(feedback) = estimate.feedback() {
+        let warning = feedback.warning().map(|w| w.to_string()).unwrap_or_default();
+        let suggestions = feedback
+            .suggestions()
+            .iter()
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let detail = [warning, suggestions]
+            .into_iter()
+            .filter(|part| !part.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if detail.is_empty() {
+            "That Master Password is too easy to guess. Use a longer unique password or a 6-word passphrase.".into()
+        } else {
+            format!("That Master Password is too easy to guess. {detail}")
+        }
     } else {
-        "Use at least 12 characters with mixed character types, or a 6-word diceware passphrase.".into()
+        "That Master Password is too easy to guess. Use a longer unique password or a 6-word passphrase.".into()
     };
 
     PasswordStrength {
@@ -93,14 +104,37 @@ mod tests {
 
     #[test]
     fn refuses_common_and_short_passwords() {
-        assert!(!evaluate("password").accepted);
-        assert!(!evaluate("short").accepted);
-        assert!(!evaluate("123456789012").accepted);
+        for password in [
+            "password",
+            "short",
+            "123456789012",
+            "Password1234",
+            "aaaaaaaaaaaaaaaa",
+            "aaa aaa aaa aaa aaa aaa",
+        ] {
+            let result = evaluate(password);
+            assert!(!result.accepted);
+        }
+    }
+
+    #[test]
+    fn weak_passwords_are_never_rated_strong_or_excellent() {
+        for password in ["Password1234", "aaaaaaaaaaaaaaaa", "aaa aaa aaa aaa aaa aaa"] {
+            let result = evaluate(password);
+            assert!(!result.accepted, "{password} must be refused");
+            assert!(
+                result.label != "Strong" && result.label != "Excellent",
+                "{password} must not be rated Strong or Excellent, got {}",
+                result.label
+            );
+            assert!(result.score < 3, "{password} scored {}", result.score);
+        }
     }
 
     #[test]
     fn accepts_long_mixed_or_six_word_passphrase() {
         assert!(evaluate("MasterPassword-TEST").accepted);
-        assert!(evaluate("amber-anchor-apple-april-arbor-arrow").accepted);
+        assert!(evaluate("k9#mQ2!vL8pR4wXz7nT").accepted);
+        assert!(evaluate("abacus-abdomen-abdominal-abide-abiding-ability").accepted);
     }
 }
