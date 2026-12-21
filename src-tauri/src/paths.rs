@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 
 use crate::error::AppResult;
 
-/// Data directory for the vault. Override with `STRONGBOX_DATA_DIR` for tests.
+/// Data directory for the vault. Override with `STRONGBOX_DATA_DIR` in debug builds only.
 pub fn data_dir() -> AppResult<PathBuf> {
+    #[cfg(debug_assertions)]
     if let Ok(custom) = env::var("STRONGBOX_DATA_DIR") {
         let path = PathBuf::from(custom);
         fs::create_dir_all(&path)?;
@@ -44,7 +45,16 @@ pub fn hello_key_path(dir: &Path) -> PathBuf {
 /// Emergency Kit is stored outside the vault folder so a copied vault directory is not enough.
 pub fn emergency_kit_dir(data_dir: &Path) -> AppResult<PathBuf> {
     let default_dir = dirs::data_local_dir().map(|p| p.join("Strongbox"));
-    let custom = env::var("STRONGBOX_DATA_DIR").is_ok() || default_dir.as_ref() != Some(&data_dir.to_path_buf());
+    let custom = {
+        #[cfg(debug_assertions)]
+        {
+            env::var("STRONGBOX_DATA_DIR").is_ok() || default_dir.as_ref() != Some(&data_dir.to_path_buf())
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            default_dir.as_ref() != Some(&data_dir.to_path_buf())
+        }
+    };
     if custom {
         let parent = data_dir.parent().unwrap_or(data_dir);
         let path = parent.join(format!(
