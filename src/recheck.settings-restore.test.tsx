@@ -95,4 +95,43 @@ describe("Settings restore Continue reloads the restored vault", () => {
     expect(screen.queryByText("Old Login")).toBeNull();
     expect(await screen.findByText("Restored vault warning")).toBeTruthy();
   });
+
+  it("shows the failed Settings restore reason and safety copy path on the unlock screen", async () => {
+    const user = userEvent.setup();
+    let locked = false;
+    const failure = "Restore failed: disk full. The previous vault was put back. Safety copy is at C:\\Temp\\vault\\replaced-vault-4";
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "vault_status") return { ...unlocked, locked };
+      if (cmd === "list_items") return [{ id: "old-1", category: "login", favorite: false, title: "Old Login", subtitle: "old-user", url: "https://old.example", tags: [], updated_at: 1, has_totp: false }];
+      if (cmd === "list_tags") return [];
+      if (cmd === "get_settings") return settings;
+      if (cmd === "backup_health") {
+        return { newest_backup_at: 1, newest_age_days: 0, stale: false, primary_missing: false, secondary_configured: false, secondary_missing: false, secondary_reminder: false, pending_verify: false, warnings: [] };
+      }
+      if (cmd === "list_backups") return [];
+      if (cmd === "get_item_detail") {
+        return { id: "old-1", category: "login", favorite: false, created_at: 1, updated_at: 1, title: "Old Login", username: "old-user", url: "https://old.example", notes: "", tags: [], cardholder: "", card_expiry: "", has_notes: false, has_password: true, has_totp: false, has_card_number: false, has_card_cvv: false, has_card_pin: false, has_api_key: false, has_api_secret: false, has_license_key: false };
+      }
+      if (cmd === "touch_activity") return undefined;
+      if (cmd === "stored_secret_key_available") return true;
+      if (cmd === "restore_from_backup") {
+        locked = true;
+        throw new Error(failure);
+      }
+      throw new Error(`unexpected ${cmd}`);
+    });
+
+    render(<App />);
+    expect((await screen.findAllByText("Old Login")).length).toBeGreaterThan(0);
+    await user.click(await screen.findByRole("button", { name: "Settings / Backup" }));
+    await user.click(await screen.findByRole("button", { name: "Restore backup…" }));
+    expect(await screen.findByRole("heading", { name: "Restore from backup" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Choose backup file" }));
+    await user.type(screen.getByLabelText("Secret Key"), "A3-TESTKEY-TESTKEY-TESTK-TESTK-TESTK-TESTK");
+    await user.type(screen.getByLabelText("Master Password"), "MasterPassword-TEST");
+    await user.click(screen.getByRole("button", { name: "Restore vault" }));
+    expect(await screen.findByRole("heading", { name: "Unlock vault" })).toBeTruthy();
+    expect(screen.getByText(failure)).toBeTruthy();
+    expect(screen.getByText(/Safety copy is at C:\\Temp\\vault\\replaced-vault-4/)).toBeTruthy();
+  });
 });

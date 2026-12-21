@@ -58,7 +58,7 @@ describe("Smaller restore and notes behaviour", () => {
       if (cmd === "stored_secret_key_available") return true;
       if (cmd === "restore_from_backup") {
         locked = true;
-        throw new Error("Restore failed for test");
+        throw new Error("Restore failed: disk full. The previous vault was put back. Safety copy is at C:\\Temp\\vault\\replaced-vault-9");
       }
       throw new Error(`unexpected ${cmd}`);
     });
@@ -75,6 +75,8 @@ describe("Smaller restore and notes behaviour", () => {
     await user.type(password, "MasterPassword-TEST");
     await user.click(screen.getByRole("button", { name: "Restore vault" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Unlock vault" })).toBeTruthy());
+    expect(screen.getByText(/Restore failed: disk full/)).toBeTruthy();
+    expect(screen.getByText(/Safety copy is at C:\\Temp\\vault\\replaced-vault-9/)).toBeTruthy();
   });
 
   it("does not show notes on the item page until Reveal", async () => {

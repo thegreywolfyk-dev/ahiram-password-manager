@@ -42,6 +42,7 @@ export default function App() {
   const [desktop, setDesktop] = useState(true);
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [error, setError] = useState("");
+  const [restoreError, setRestoreError] = useState("");
   const [theme, setTheme] = useState<ThemeName>(loadTheme);
 
   useEffect(() => {
@@ -102,9 +103,9 @@ export default function App() {
     return <div className="app-frame">{banner}<SetupScreen onDone={refreshStatus} /></div>;
   }
   if (status.locked) {
-    return <div className="app-frame">{banner}<UnlockScreen status={status} onUnlocked={refreshStatus} /></div>;
+    return <div className="app-frame">{banner}<UnlockScreen status={status} restoreError={restoreError} onUnlocked={async () => { setRestoreError(""); return refreshStatus(); }} /></div>;
   }
-  return <div className="app-frame">{banner}<VaultApp status={status} onLocked={refreshStatus} theme={theme} onTheme={setTheme} /></div>;
+  return <div className="app-frame">{banner}<VaultApp status={status} onLocked={refreshStatus} onRestoreFailed={async (reason) => { setRestoreError(reason); return refreshStatus(); }} theme={theme} onTheme={setTheme} /></div>;
 }
 
 function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
@@ -221,7 +222,7 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
   );
 }
 
-function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; onDone: () => Promise<VaultStatus>; onFailed?: () => Promise<VaultStatus> | void }) {
+function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; onDone: () => Promise<VaultStatus>; onFailed?: (reason: string) => Promise<VaultStatus> | void }) {
   const [path, setPath] = useState("");
   const [password, setPassword] = useState("");
   const [secretKey, setSecretKey] = useState("");
@@ -263,8 +264,9 @@ function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; o
       }
       await onDone();
     } catch (e) {
-      setError(String(e));
-      if (onFailed) await onFailed();
+      const reason = e instanceof Error ? e.message : String(e);
+      setError(reason);
+      if (onFailed) await onFailed(reason);
     } finally {
       setBusy(false);
     }
@@ -304,7 +306,7 @@ function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; o
   );
 }
 
-function UnlockScreen({ status, onUnlocked }: { status: VaultStatus; onUnlocked: () => Promise<VaultStatus> }) {
+function UnlockScreen({ status, restoreError, onUnlocked }: { status: VaultStatus; restoreError?: string; onUnlocked: () => Promise<VaultStatus> }) {
   const [password, setPassword] = useState("");
   const [secretKey, setSecretKey] = useState("");
   const [needSecret, setNeedSecret] = useState(false);
@@ -365,6 +367,7 @@ function UnlockScreen({ status, onUnlocked }: { status: VaultStatus; onUnlocked:
           <button className="ghost" type="button" onClick={() => setDifferentSecret(true)}>Use a different Secret Key</button>
         )}
         {status.os?.notice && <div className="notice">{status.os.notice}</div>}
+        {restoreError && <div className="error">{restoreError}</div>}
         {error && <div className="error">{error}</div>}
         <button disabled={busy} onClick={unlock}>{busy ? "Unlocking…" : "Unlock"}</button>
         <button className="ghost" type="button" onClick={() => setRestoring(true)}>Restore from backup</button>
@@ -374,10 +377,11 @@ function UnlockScreen({ status, onUnlocked }: { status: VaultStatus; onUnlocked:
 }
 
 function VaultApp({
-  status, onLocked, theme, onTheme,
+  status, onLocked, onRestoreFailed, theme, onTheme,
 }: {
   status: VaultStatus;
   onLocked: () => Promise<VaultStatus>;
+  onRestoreFailed: (reason: string) => Promise<VaultStatus>;
   theme: ThemeName;
   onTheme: (theme: ThemeName) => void;
 }) {
@@ -494,7 +498,7 @@ function VaultApp({
           }
           return next;
         }}
-        onFailed={onLocked}
+        onFailed={onRestoreFailed}
       />
     );
   }
