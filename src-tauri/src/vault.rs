@@ -769,12 +769,22 @@ impl VaultService {
         let keep = PathBuf::from(&created.path);
         let primary = backup::default_primary_dir(&self.data_dir, &self.settings.backup_primary_dir);
         let _ = backup::delete_backups_except(&primary, Some(&keep));
-        if !self.settings.backup_secondary_dir.trim().is_empty() {
-            let _ = backup::delete_backups_except(Path::new(&self.settings.backup_secondary_dir), Some(&keep));
-        }
         let default_dir = crate::paths::backups_dir(&self.data_dir);
         if default_dir != primary {
             let _ = backup::delete_backups_except(&default_dir, Some(&keep));
+        }
+        if !self.settings.backup_secondary_dir.trim().is_empty() {
+            let secondary = PathBuf::from(self.settings.backup_secondary_dir.trim());
+            if !secondary.exists() {
+                let warning = "Secondary backup folder is missing or the drive is unplugged. Old backups there were left alone.";
+                let _ = backup::write_last_backup_error(&self.data_dir, warning);
+                return Err(AppError::msg(warning));
+            }
+            let secondary_created = self.create_secondary_backup()?;
+            if let Some(dek) = self.dek.as_ref() {
+                backup::verify_backup(Path::new(&secondary_created.path), dek.key())?;
+            }
+            let _ = backup::delete_backups_except(&secondary, Some(Path::new(&secondary_created.path)));
         }
         Ok(created)
     }
@@ -933,6 +943,11 @@ impl VaultService {
 
     pub fn stored_secret_key_available(&self) -> bool {
         dpapi::load_secret_key(&self.data_dir).ok().flatten().is_some()
+    }
+
+    pub fn verify_listed_backup_for_tests(&self, path: &str) -> AppResult<()> {
+        let dek = self.dek.as_ref().ok_or(AppError::Locked)?;
+        backup::verify_backup(Path::new(path), dek.key())
     }
 
     fn reload_summaries(&mut self) -> AppResult<()> {
