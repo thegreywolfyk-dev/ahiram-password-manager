@@ -12,9 +12,12 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("@tauri-apps/api/event", () => ({
   listen: async () => () => undefined,
 }));
+const confirmDialog = vi.fn();
+
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: (...args: unknown[]) => openDialog(...args),
   save: async () => null,
+  confirm: (...args: unknown[]) => confirmDialog(...args),
 }));
 
 const status = {
@@ -82,12 +85,12 @@ describe("Finding 2 restore confirmation", () => {
 
   it("asks before restoring and does not call restore when the user cancels", async () => {
     const user = userEvent.setup();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    confirmDialog.mockResolvedValue(false);
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Settings / Backup" }));
     await user.click(await screen.findByRole("button", { name: "Restore backup…" }));
-    expect(confirm).toHaveBeenCalled();
-    expect(String(confirm.mock.calls[0][0])).toMatch(/safety copy/i);
+    expect(confirmDialog).toHaveBeenCalled();
+    expect(String(confirmDialog.mock.calls[0][0])).toMatch(/safety copy/i);
     expect(openDialog).not.toHaveBeenCalled();
     expect(invoke.mock.calls.some((call) => call[0] === "restore_from_backup" || call[0] === "restore_backup")).toBe(false);
   });

@@ -11,9 +11,12 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("@tauri-apps/api/event", () => ({
   listen: async () => () => undefined,
 }));
+const confirmDialog = vi.fn();
+
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: async () => null,
   save: async () => null,
+  confirm: (...args: unknown[]) => confirmDialog(...args),
 }));
 
 const item = {
@@ -77,11 +80,11 @@ describe("Finding 8 delete confirmation and trash", () => {
 
   it("asks before deleting and does not delete when cancelled", async () => {
     const user = userEvent.setup();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    confirmDialog.mockResolvedValue(false);
     render(<App />);
     expect(await screen.findByText("Demo Login")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Delete" }));
-    expect(confirm).toHaveBeenCalled();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(confirmDialog).toHaveBeenCalled();
     expect(invoke.mock.calls.some((call) => call[0] === "delete_item")).toBe(false);
     await user.click(screen.getByRole("button", { name: "Trash" }));
     expect(await screen.findByRole("heading", { name: "Trash" })).toBeTruthy();

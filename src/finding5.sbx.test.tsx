@@ -15,6 +15,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: (...args: unknown[]) => openDialog(...args),
   save: async () => null,
+  confirm: async () => true,
 }));
 
 describe("Finding 5 restore accepts .sbx", () => {

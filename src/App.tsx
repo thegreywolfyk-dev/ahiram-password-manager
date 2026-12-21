@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { api, isDemoPreview, isTauri } from "./api";
 import { CategoryIcon, IconImport, IconLock, IconMoon, IconPlus, IconSearch, IconSettings, IconShield, IconStar, IconSun, IconVault } from "./icons";
 import {
@@ -251,7 +251,7 @@ function RestoreScreen({ onCancel, onDone }: { onCancel: () => void; onDone: () 
       setError("Secret Key and Master Password are required to open the backup.");
       return;
     }
-    const confirmed = window.confirm("Restore this backup onto this PC? Strongbox checks the Secret Key and Master Password before writing the vault.");
+    const confirmed = await confirm("Restore this backup onto this PC? Strongbox checks the Secret Key and Master Password before writing the vault.");
     if (!confirmed) return;
     setBusy(true);
     try {
@@ -692,9 +692,10 @@ function ItemDetail({
             {item.favorite ? "Unfavorite" : "Favorite"}
           </button>
           <button className="ghost" onClick={onEdit}>Edit</button>
-          <button className="danger" onClick={() => {
-            if (!window.confirm("Move this item to Trash? You can restore it for 30 days.")) return;
-            api.deleteItem(item.id).then(onDeleted);
+          <button className="danger" onClick={async () => {
+            if (!(await confirm("Move this item to Trash? You can restore it for 30 days."))) return;
+            await api.deleteItem(item.id);
+            await onDeleted();
           }}>Delete</button>
         </div>
       </div>
@@ -1112,7 +1113,7 @@ function SettingsPane({
           }
         }}>Export encrypted archive</button>
         <button className="ghost" onClick={async () => {
-          if (!window.confirm("Export a PLAIN CSV? This file is unencrypted and contains every password.")) return;
+          if (!(await confirm("Export a PLAIN CSV? This file is unencrypted and contains every password."))) return;
           if (!isTauri()) return;
           const path = await save({ defaultPath: "strongbox-export.csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
           if (path) {
@@ -1130,7 +1131,7 @@ function SettingsPane({
         }}>Save backup as…</button>
         <button className="ghost" onClick={async () => {
           if (!isTauri()) return;
-          const confirmed = window.confirm("Restore will replace the current vault. Strongbox keeps a dated safety copy of the vault being replaced. Continue?");
+          const confirmed = await confirm("Restore will replace the current vault. Strongbox keeps a dated safety copy of the vault being replaced. Continue?");
           if (!confirmed) return;
           const path = await open({ multiple: false, filters: [{ name: "Strongbox backup or encrypted export", extensions: ["db", "sbx"] }] });
           if (typeof path !== "string") return;
@@ -1283,7 +1284,7 @@ function ImportModal({ onClose, onImported }: { onClose: () => void; onImported:
 
   async function deleteCsv() {
     if (!csvPath) return;
-    const confirmed = window.confirm("Delete the plaintext CSV file now? This cannot be undone. On an SSD, delete does not guarantee forensic erasure.");
+    const confirmed = await confirm("Delete the plaintext CSV file now? This cannot be undone. On an SSD, delete does not guarantee forensic erasure.");
     if (!confirmed) return;
     try {
       await api.deleteImportCsv(csvPath);
