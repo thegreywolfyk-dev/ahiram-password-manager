@@ -573,31 +573,31 @@ impl VaultService {
         item.payload.cardholder = view.cardholder;
         item.payload.card_expiry = view.card_expiry;
         if let Some(value) = secrets.password {
-            item.payload.password = value;
+            item.payload.password = value.into();
         }
         if let Some(value) = secrets.notes {
-            item.payload.notes = value;
+            item.payload.notes = value.into();
         }
         if let Some(value) = secrets.totp {
-            item.payload.totp = value;
+            item.payload.totp = value.into();
         }
         if let Some(value) = secrets.card_number {
-            item.payload.card_number = value;
+            item.payload.card_number = value.into();
         }
         if let Some(value) = secrets.card_cvv {
-            item.payload.card_cvv = value;
+            item.payload.card_cvv = value.into();
         }
         if let Some(value) = secrets.card_pin {
-            item.payload.card_pin = value;
+            item.payload.card_pin = value.into();
         }
         if let Some(value) = secrets.api_key {
-            item.payload.api_key = value;
+            item.payload.api_key = value.into();
         }
         if let Some(value) = secrets.api_secret {
-            item.payload.api_secret = value;
+            item.payload.api_secret = value.into();
         }
         if let Some(value) = secrets.license_key {
-            item.payload.license_key = value;
+            item.payload.license_key = value.into();
         }
         self.save_item(item)
     }
@@ -640,7 +640,12 @@ impl VaultService {
     pub fn list_trash(&self) -> AppResult<Vec<ItemSummary>> {
         self.require_unlocked()?;
         let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
-        Ok(db::list_trash(conn)?.iter().map(|i| i.summary()).collect())
+        let mut items = db::list_trash(conn)?;
+        let summaries = items.iter().map(|i| i.summary()).collect();
+        for item in &mut items {
+            zeroize_payload(&mut item.payload);
+        }
+        Ok(summaries)
     }
 
     pub fn restore_item(&mut self, id: &str) -> AppResult<()> {
@@ -1137,11 +1142,7 @@ impl VaultService {
 
     fn reload_summaries(&mut self) -> AppResult<()> {
         let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
-        let mut items = db::list_items(conn)?;
-        self.summaries = items.iter().map(|i| i.summary()).collect();
-        for item in &mut items {
-            zeroize_payload(&mut item.payload);
-        }
+        self.summaries = db::list_summaries(conn)?;
         Ok(())
     }
 

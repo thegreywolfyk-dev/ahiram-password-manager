@@ -1,4 +1,90 @@
+use std::fmt;
+use std::ops::Deref;
+
 use serde::{Deserialize, Serialize};
+use zeroize::{Zeroize, ZeroizeOnDrop};
+
+/// Self-wiping secret text. Dropping or zeroizing clears the buffer.
+#[derive(Clone, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(transparent)]
+pub struct SecretText(String);
+
+impl SecretText {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl Deref for SecretText {
+    type Target = str;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl AsRef<str> for SecretText {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for SecretText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[secret]")
+    }
+}
+
+impl fmt::Display for SecretText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<String> for SecretText {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl From<&str> for SecretText {
+    fn from(value: &str) -> Self {
+        Self(value.to_string())
+    }
+}
+
+impl PartialEq for SecretText {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl PartialEq<str> for SecretText {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for SecretText {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl PartialEq<String> for SecretText {
+    fn eq(&self, other: &String) -> bool {
+        &self.0 == other
+    }
+}
+
+impl Eq for SecretText {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -30,37 +116,37 @@ impl Category {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, Zeroize)]
 pub struct ItemPayload {
     pub title: String,
     #[serde(default)]
     pub username: String,
     #[serde(default)]
-    pub password: String,
+    pub password: SecretText,
     #[serde(default)]
     pub url: String,
     #[serde(default)]
-    pub notes: String,
+    pub notes: SecretText,
     #[serde(default)]
-    pub totp: String,
+    pub totp: SecretText,
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default)]
     pub cardholder: String,
     #[serde(default)]
-    pub card_number: String,
+    pub card_number: SecretText,
     #[serde(default)]
     pub card_expiry: String,
     #[serde(default)]
-    pub card_cvv: String,
+    pub card_cvv: SecretText,
     #[serde(default)]
-    pub card_pin: String,
+    pub card_pin: SecretText,
     #[serde(default)]
-    pub api_key: String,
+    pub api_key: SecretText,
     #[serde(default)]
-    pub api_secret: String,
+    pub api_secret: SecretText,
     #[serde(default)]
-    pub license_key: String,
+    pub license_key: SecretText,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
