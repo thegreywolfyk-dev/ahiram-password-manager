@@ -48,14 +48,46 @@ fn future_dated_backup_does_not_retrigger_daily_backup() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
     let today = 1_700_000_000;
-    vault.set_now_for_tests(today);
+    let day = 86_400;
+    vault.set_now_for_tests(today - 5 * day);
     vault.create_vault("MasterPassword-TEST").unwrap();
-    vault.set_now_for_tests(today + 10 * 86_400);
+    vault.set_now_for_tests(today + 10 * day);
     vault.create_backup(None).unwrap();
     vault.set_now_for_tests(today);
     vault.lock();
-    let again = vault.run_daily_backup_if_needed().unwrap();
-    assert!(again.is_none(), "a future-dated backup must not restart the daily backup loop");
+
+    let before = vault.backup_health();
+    assert_eq!(
+        before.newest_age_days,
+        Some(5),
+        "a future-dated backup must not look like a backup from today"
+    );
+    assert!(
+        before.warnings.iter().any(|warning| warning.to_lowercase().contains("future")),
+        "health must warn that a future-dated backup exists, got {:?}",
+        before.warnings
+    );
+
+    let created = vault.run_daily_backup_if_needed().unwrap();
+    assert!(created.is_some(), "today's daily backup must still be created");
+    let second = vault.run_daily_backup_if_needed().unwrap();
+    assert!(second.is_none(), "the same day must not write a second daily backup");
+
+    let today_day = today.div_euclid(day);
+    let today_count = vault
+        .list_backups()
+        .unwrap()
+        .iter()
+        .filter(|backup| backup.created_at.div_euclid(day) == today_day)
+        .count();
+    assert_eq!(today_count, 1, "exactly one backup from today");
+
+    let after = vault.backup_health();
+    assert_eq!(after.newest_age_days, Some(0));
+    assert!(
+        after.warnings.iter().any(|warning| warning.to_lowercase().contains("future")),
+        "the future-dated backup warning stays after today's backup is written"
+    );
 }
 
 #[test]
