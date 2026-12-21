@@ -7,7 +7,15 @@ use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::header::{self, VaultHeader};
 use crate::models::{BackupHealth, BackupInfo};
-use crate::paths::{backups_dir, vault_db_path, vault_header_path};
+use crate::paths::{backups_dir, secret_key_path, vault_db_path, vault_header_path};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreSwapInterrupt {
+    None,
+    AfterSafetyCopy,
+    AfterDbReplaced,
+    AfterHeaderReplaced,
+}
 
 const DAY: i64 = 24 * 60 * 60;
 const STALE_DAYS: i64 = 3;
@@ -241,6 +249,22 @@ pub fn restore_backup_checked(
     master_password: Option<&str>,
     secret_key: Option<&str>,
 ) -> AppResult<Option<PathBuf>> {
+    restore_backup_checked_with_interrupt(
+        data_dir,
+        backup_path,
+        master_password,
+        secret_key,
+        RestoreSwapInterrupt::None,
+    )
+}
+
+pub fn restore_backup_checked_with_interrupt(
+    data_dir: &Path,
+    backup_path: &Path,
+    master_password: Option<&str>,
+    secret_key: Option<&str>,
+    interrupt: RestoreSwapInterrupt,
+) -> AppResult<Option<PathBuf>> {
     if !backup_path.exists() {
         return Err(AppError::msg("Backup file not found"));
     }
@@ -286,12 +310,36 @@ pub fn restore_backup_checked(
     };
 
     let swap = (|| -> AppResult<()> {
-        replace_live_vault(data_dir, &staging)?;
+        if interrupt == RestoreSwapInterrupt::AfterSafetyCopy {
+            return Err(AppError::msg("injected restore failure after safety copy"));
+        }
+        replace_live_db(data_dir, &staging)?;
+        if interrupt == RestoreSwapInterrupt::AfterDbReplaced {
+            return Err(AppError::msg("injected restore failure after database replace"));
+        }
+        replace_live_header(data_dir, &staging)?;
+        if interrupt == RestoreSwapInterrupt::AfterHeaderReplaced {
+            return Err(AppError::msg("injected restore failure after header replace"));
+        }
         header::recover_header(data_dir)?;
         Ok(())
     })();
     let _ = fs::remove_dir_all(&staging);
-    swap?;
+    if let Err(err) = swap {
+        if let Some(safety_dir) = safety.as_ref() {
+            if let Err(rollback_err) = rollback_from_safety(data_dir, safety_dir) {
+                return Err(AppError::msg(format!(
+                    "Restore failed: {err}. Could not put the safety copy back ({rollback_err}). Safety copy is at {}",
+                    safety_dir.display()
+                )));
+            }
+            return Err(AppError::msg(format!(
+                "Restore failed: {err}. The previous vault was put back. Safety copy is at {}",
+                safety_dir.display()
+            )));
+        }
+        return Err(err);
+    }
     Ok(safety)
 }
 
@@ -311,7 +359,14 @@ fn keep_safety_copy(data_dir: &Path) -> AppResult<PathBuf> {
     let stamp = timestamp_secs();
     let dest = data_dir.join(format!("replaced-vault-{stamp}"));
     fs::create_dir_all(&dest)?;
-    for name in ["vault.db", "vault.db-wal", "vault.db-shm", "vault.db-journal", "vault.header"] {
+    for name in [
+        "vault.db",
+        "vault.db-wal",
+        "vault.db-shm",
+        "vault.db-journal",
+        "vault.header",
+        "secret_key.dpapi",
+    ] {
         let src = data_dir.join(name);
         if src.exists() {
             fs::copy(&src, dest.join(name))?;
@@ -320,16 +375,42 @@ fn keep_safety_copy(data_dir: &Path) -> AppResult<PathBuf> {
     Ok(dest)
 }
 
-fn replace_live_vault(data_dir: &Path, staging: &Path) -> AppResult<()> {
+fn replace_with_copy(src: &Path, dest: &Path) -> AppResult<()> {
+    let next = dest.with_extension("restore-next");
+    fs::copy(src, &next)?;
+    crate::header::replace_file(&next, dest)?;
+    Ok(())
+}
+
+fn replace_live_db(data_dir: &Path, staging: &Path) -> AppResult<()> {
+    replace_with_copy(&vault_db_path(staging), &vault_db_path(data_dir))?;
     let dest_db = vault_db_path(data_dir);
-    for suffix in ["", "-wal", "-shm", "-journal"] {
+    for suffix in ["-wal", "-shm", "-journal"] {
         let p = PathBuf::from(format!("{}{suffix}", dest_db.display()));
         if p.exists() {
             fs::remove_file(p)?;
         }
     }
-    fs::copy(vault_db_path(staging), &dest_db)?;
-    fs::copy(vault_header_path(staging), vault_header_path(data_dir))?;
+    Ok(())
+}
+
+fn replace_live_header(data_dir: &Path, staging: &Path) -> AppResult<()> {
+    replace_with_copy(&vault_header_path(staging), &vault_header_path(data_dir))
+}
+
+fn rollback_from_safety(data_dir: &Path, safety: &Path) -> AppResult<()> {
+    if safety.join("vault.db").exists() {
+        replace_with_copy(&safety.join("vault.db"), &vault_db_path(data_dir))?;
+    }
+    if safety.join("vault.header").exists() {
+        replace_with_copy(&safety.join("vault.header"), &vault_header_path(data_dir))?;
+    }
+    let live_key = secret_key_path(data_dir);
+    let safety_key = safety.join("secret_key.dpapi");
+    if safety_key.exists() {
+        replace_with_copy(&safety_key, &live_key)?;
+    }
+    header::recover_header(data_dir)?;
     Ok(())
 }
 

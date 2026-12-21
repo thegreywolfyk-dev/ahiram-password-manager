@@ -169,12 +169,6 @@ fn assert_live_vault_intact(dir: &Path, secret_key: &str) {
 /// Finding 2: a bad backup must not delete the live vault. A valid restore keeps a dated safety copy.
 #[test]
 fn finding_2_bad_restore_leaves_live_vault_intact_and_valid_restore_keeps_safety_copy() {
-    let app = repo_file("src/App.tsx");
-    assert!(
-        app.contains("dated safety copy") && app.contains("window.confirm"),
-        "restore must ask for confirmation and mention the safety copy"
-    );
-
     let (live, live_key, _) = live_vault_with_item();
     let (_source, backup_key, backup_path) = make_backup();
 

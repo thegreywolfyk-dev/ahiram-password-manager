@@ -262,8 +262,10 @@ pub fn restore_from_backup(
     secret_key: String,
 ) -> AppResult<VaultStatus> {
     let mut vault = state.vault.lock();
-    vault.restore_from_backup(PathBuf::from(path).as_path(), &master_password, &secret_key)?;
-    vault.status()
+    let safety = vault.restore_from_backup(PathBuf::from(path).as_path(), &master_password, &secret_key)?;
+    let mut status = vault.status()?;
+    status.restore_safety_copy = safety.map(|path| path.display().to_string());
+    Ok(status)
 }
 
 #[tauri::command]

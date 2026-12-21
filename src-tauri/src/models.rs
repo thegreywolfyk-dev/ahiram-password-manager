@@ -324,6 +324,7 @@ pub struct VaultStatus {
     pub test_version_banner: bool,
     pub test_version_banner_text: String,
     pub os: crate::osinfo::OsCapabilities,
+    pub restore_safety_copy: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
