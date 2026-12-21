@@ -12,7 +12,6 @@ import {
   type CreateVaultResult,
   type DuplicatePolicy,
   type GeneratorOptions,
-  type HelloStatus,
   type ImportPreview,
   type ItemDetailView,
   type ItemSummary,
@@ -320,19 +319,6 @@ function UnlockScreen({ status, onUnlocked }: { status: VaultStatus; onUnlocked:
     }
   }
 
-  async function unlockHello() {
-    setBusy(true);
-    setError("");
-    try {
-      await api.unlockHello();
-      await onUnlocked();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="center-screen">
       <div className="auth-card">
@@ -361,15 +347,9 @@ function UnlockScreen({ status, onUnlocked }: { status: VaultStatus; onUnlocked:
         {!needSecret && !differentSecret && (
           <button className="ghost" type="button" onClick={() => setDifferentSecret(true)}>Use a different Secret Key</button>
         )}
-        {status.hello_requires_master_password && (
-          <div className="notice">Master Password is required after a Windows restart and at least every 14 days.</div>
-        )}
         {status.os?.notice && <div className="notice">{status.os.notice}</div>}
         {error && <div className="error">{error}</div>}
         <button disabled={busy} onClick={unlock}>{busy ? "Unlocking…" : "Unlock"}</button>
-        {status.hello_enabled && status.hello_available && !status.hello_requires_master_password && (
-          <button className="ghost" disabled={busy} onClick={unlockHello}>Unlock with Windows Hello</button>
-        )}
       </div>
     </div>
   );
@@ -994,14 +974,12 @@ function SettingsPane({
   status, onLocked, notify,
 }: { status: VaultStatus; onLocked: () => Promise<VaultStatus>; notify: (m: string) => void }) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
-  const [hello, setHello] = useState<HelloStatus | null>(null);
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [health, setHealth] = useState<BackupHealth | null>(null);
   const [totpWarning, setTotpWarning] = useState(false);
 
   const reload = useCallback(async () => {
     setSettings(await api.getSettings());
-    setHello(await api.helloStatus());
     setBackups(await api.listBackups());
     setHealth(await api.backupHealth());
   }, []);
@@ -1068,14 +1046,6 @@ function SettingsPane({
 
       <h3>Change Master Password</h3>
       <PasswordChangeForm notify={notify} />
-
-      <h3>Windows Hello</h3>
-      <p>{hello?.message}</p>
-      {hello?.available && !hello.enabled && (
-        <button onClick={() => api.enableHello().then((s) => { setHello(s); notify("Windows Hello enabled"); })}>
-          Enable Windows Hello unlock
-        </button>
-      )}
 
       <h3>Encrypted backups</h3>
       <p className="muted">Keep a backup off this disk if you can, for example a USB drive. Restore on a new PC needs the Secret Key and Master Password.</p>

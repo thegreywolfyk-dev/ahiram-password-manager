@@ -586,3 +586,28 @@ fn finding_8_trash_duplicate_merge_and_unreadable_items() {
     assert!(bad.error.as_deref().unwrap_or("").to_lowercase().contains("could not be read"));
     assert!(vault.get_item(&broken.id).is_err());
 }
+
+/// Finding 9: Windows Hello is removed so a DPAPI-wrapped DEK cannot bypass the Master Password.
+#[test]
+fn finding_9_windows_hello_is_removed() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    assert!(!root.join("src/hello.rs").exists());
+    let lib = fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    assert!(!lib.contains("unlock_hello"));
+    assert!(!lib.contains("enable_hello"));
+    assert!(!lib.contains("mod hello"));
+    let app = repo_file("src/App.tsx");
+    assert!(!app.contains("Windows Hello"));
+    assert!(!app.contains("unlockHello"));
+    let commands = fs::read_to_string(root.join("src/commands.rs")).unwrap();
+    assert!(!commands.contains("unlock_hello"));
+    assert!(!commands.contains("enable_hello"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+    vault.create_vault("MasterPassword-TEST").unwrap();
+    assert!(!dir.path().join("hello_dek.dpapi").exists());
+    let status = vault.status().unwrap();
+    assert!(!status.hello_enabled);
+    assert!(!status.hello_available);
+}

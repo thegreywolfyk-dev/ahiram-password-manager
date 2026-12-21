@@ -2,8 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::error::{AppError, AppResult};
-use crate::models::HelloStatus;
-use crate::paths::{hello_key_path, secret_key_path};
+use crate::paths::secret_key_path;
 
 pub fn current_boot_id() -> i64 {
     #[cfg(windows)]
@@ -18,25 +17,6 @@ pub fn current_boot_id() -> i64 {
     #[cfg(not(windows))]
     {
         0
-    }
-}
-
-pub fn status(data_dir: &Path, enabled_setting: bool) -> HelloStatus {
-    let available = hello_available();
-    let enabled = enabled_setting && hello_key_path(data_dir).exists();
-    let message = if available {
-        if enabled {
-            "Windows Hello unlock is enabled. Hello only confirms it is you; the vault key stays DPAPI-wrapped and is never derived from a PIN or biometric.".into()
-        } else {
-            "Windows Hello is available. It will confirm your identity, then Strongbox unwraps a DPAPI-protected vault key.".into()
-        }
-    } else {
-        "Windows Hello is not available here. Master Password unlock still works.".into()
-    };
-    HelloStatus {
-        available,
-        enabled,
-        message,
     }
 }
 
@@ -57,56 +37,14 @@ pub fn load_secret_key(data_dir: &Path) -> AppResult<Option<String>> {
     Ok(Some(text))
 }
 
-pub fn enable_hello(data_dir: &Path, vault_key: &[u8]) -> AppResult<()> {
-    if !hello_available() {
-        return Err(AppError::msg("Windows Hello is not available on this PC"));
-    }
-    if !verify_hello("Enable Windows Hello unlock for Strongbox")? {
-        return Err(AppError::msg("Windows Hello verification was cancelled"));
-    }
-    let protected = protect(vault_key)?;
-    fs::write(hello_key_path(data_dir), protected)?;
-    Ok(())
-}
-
-pub fn disable_hello(data_dir: &Path) -> AppResult<()> {
-    let path = hello_key_path(data_dir);
-    if path.exists() {
-        fs::remove_file(path)?;
-    }
-    Ok(())
-}
-
-pub fn unlock_with_hello(data_dir: &Path) -> AppResult<Vec<u8>> {
-    let path = hello_key_path(data_dir);
-    if !path.exists() {
-        return Err(AppError::msg("Windows Hello unlock is not enabled"));
-    }
-    if !verify_hello("Unlock Strongbox")? {
-        return Err(AppError::msg("Windows Hello verification failed"));
-    }
-    let blob = fs::read(path)?;
-    unprotect(&blob)
-}
-
-#[cfg(windows)]
-pub fn hello_available() -> bool {
-    windows_hello::available()
-}
-
-#[cfg(windows)]
-pub fn verify_hello(message: &str) -> AppResult<bool> {
-    windows_hello::verify(message)
-}
-
 #[cfg(windows)]
 pub fn windows_dpapi_protect(data: &[u8]) -> AppResult<Vec<u8>> {
-    windows_hello::dpapi_protect(data)
+    windows_dpapi::dpapi_protect(data)
 }
 
 #[cfg(windows)]
 pub fn windows_dpapi_unprotect(data: &[u8]) -> AppResult<Vec<u8>> {
-    windows_hello::dpapi_unprotect(data)
+    windows_dpapi::dpapi_unprotect(data)
 }
 
 #[cfg(windows)]
@@ -120,18 +58,7 @@ fn unprotect(data: &[u8]) -> AppResult<Vec<u8>> {
 }
 
 #[cfg(not(windows))]
-pub fn hello_available() -> bool {
-    false
-}
-
-#[cfg(not(windows))]
-pub fn verify_hello(_message: &str) -> AppResult<bool> {
-    Ok(false)
-}
-
-#[cfg(not(windows))]
 fn protect(data: &[u8]) -> AppResult<Vec<u8>> {
-    // Test / non-Windows fallback: store a marked blob. Production builds are Windows.
     let mut out = b"PLAINTEST:".to_vec();
     out.extend_from_slice(data);
     Ok(out)
@@ -145,38 +72,12 @@ fn unprotect(data: &[u8]) -> AppResult<Vec<u8>> {
 }
 
 #[cfg(windows)]
-mod windows_hello {
+mod windows_dpapi {
     use super::*;
-    use windows::core::HSTRING;
-    use windows::Security::Credentials::UI::{
-        UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability,
-    };
     use windows::Win32::Foundation::{LocalFree, HLOCAL};
     use windows::Win32::Security::Cryptography::{
         CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB,
     };
-
-    pub fn available() -> bool {
-        match UserConsentVerifier::CheckAvailabilityAsync() {
-            Ok(op) => match op.get() {
-                Ok(UserConsentVerifierAvailability::Available) => true,
-                _ => false,
-            },
-            Err(_) => false,
-        }
-    }
-
-    pub fn verify(message: &str) -> AppResult<bool> {
-        if !available() {
-            return Ok(false);
-        }
-        let op = UserConsentVerifier::RequestVerificationAsync(&HSTRING::from(message))
-            .map_err(|e| AppError::msg(format!("Windows Hello request failed: {e}")))?;
-        let result = op
-            .get()
-            .map_err(|e| AppError::msg(format!("Windows Hello verification failed: {e}")))?;
-        Ok(result == UserConsentVerificationResult::Verified)
-    }
 
     pub fn dpapi_protect(data: &[u8]) -> AppResult<Vec<u8>> {
         unsafe {
@@ -218,14 +119,9 @@ mod tests {
     #[test]
     fn dpapi_blob_does_not_contain_plaintext_secret() {
         let secret = b"A3-TESTSECRETKEYVALUE0000000001";
-        let blob = windows_hello::dpapi_protect(secret).unwrap();
+        let blob = windows_dpapi::dpapi_protect(secret).unwrap();
         assert!(!blob.windows(secret.len()).any(|w| w == secret));
-        let plain = windows_hello::dpapi_unprotect(&blob).unwrap();
+        let plain = windows_dpapi::dpapi_unprotect(&blob).unwrap();
         assert_eq!(plain, secret);
-    }
-
-    #[test]
-    fn hello_availability_check_does_not_panic_in_vm() {
-        let _ = windows_hello::available();
     }
 }
