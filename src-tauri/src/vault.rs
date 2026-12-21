@@ -174,16 +174,25 @@ impl VaultService {
     pub fn unlock(&mut self, master_password: &str, secret_key: Option<&str>) -> AppResult<()> {
         let header = header::read_header(&self.data_dir)?;
         let stored = hello::load_secret_key(&self.data_dir)?;
-        let key_input = match secret_key {
-            Some(value) if !value.trim().is_empty() => value.to_string(),
-            _ => stored.ok_or_else(|| {
+        let provided = secret_key
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| value.to_string());
+        let key_input = match provided.as_deref() {
+            Some(value) => value.to_string(),
+            None => stored.ok_or_else(|| {
                 AppError::msg("Secret Key is required to unlock this vault on a new folder or PC")
             })?,
         };
         let kek = derive_kek(master_password, &key_input, &header.salt()?, &header.kdf)?;
         let dek = unwrap_dek(&kek, &header.wrap_nonce()?, &header.wrapped_dek()?)?;
         check_verifier(&dek, &header.verifier_nonce()?, &header.verifier_ct()?)?;
-        self.finish_unlock(dek, true)
+        self.finish_unlock(dek, true)?;
+        if let Some(value) = provided {
+            let normalized = normalize_secret_key(&value)?;
+            hello::store_secret_key(&self.data_dir, &format_secret_key(&normalized))?;
+        }
+        Ok(())
     }
 
     pub fn unlock_with_hello(&mut self) -> AppResult<()> {
@@ -716,6 +725,28 @@ impl VaultService {
     pub fn restore_backup(&mut self, backup_path: &Path) -> AppResult<()> {
         self.lock();
         backup::restore_backup(&self.data_dir, backup_path)
+    }
+
+    /// Restore a backup on this PC, prove the Secret Key and Master Password open it,
+    /// then save that Secret Key with DPAPI so later unlocks do not need the Emergency Kit.
+    pub fn restore_from_backup(
+        &mut self,
+        backup_path: &Path,
+        master_password: &str,
+        secret_key: &str,
+    ) -> AppResult<()> {
+        let empty = !header::header_path(&self.data_dir).exists() && !vault_db_path(&self.data_dir).exists();
+        self.restore_backup(backup_path)?;
+        if let Err(err) = self.unlock(master_password, Some(secret_key)) {
+            self.lock();
+            if empty {
+                let _ = fs::remove_file(vault_db_path(&self.data_dir));
+                let _ = fs::remove_file(header::header_path(&self.data_dir));
+                let _ = fs::remove_file(crate::paths::secret_key_path(&self.data_dir));
+            }
+            return Err(err);
+        }
+        Ok(())
     }
 
     pub fn save_emergency_kit(&mut self, secret_key: &str) -> AppResult<String> {

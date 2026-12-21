@@ -352,6 +352,7 @@ export const demoApi = {
   exportPlaintextCsv: async (path: string) => ({ path, encrypted: false, warning: "This CSV is unencrypted." }),
   importEncryptedArchive: async () => demoApi.status(),
   restoreBackup: async () => undefined,
+  restoreFromBackup: async () => demoApi.status(),
   saveEmergencyKit: async () => "C:\\Users\\Ada\\Documents\\Strongbox Emergency Kit\\Strongbox-Emergency-Kit.pdf",
   deleteEmergencyKit: async () => undefined,
   openEmergencyKit: async () => "kit.html",

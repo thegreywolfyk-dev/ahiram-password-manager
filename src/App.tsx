@@ -117,6 +117,7 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
   const [kitPath, setKitPath] = useState("");
   const [savedKit, setSavedKit] = useState(false);
   const [strength, setStrength] = useState<PasswordStrength | null>(null);
+  const [restoring, setRestoring] = useState(false);
 
   useEffect(() => {
     if (!password) {
@@ -125,6 +126,10 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
     }
     api.passwordStrength(password).then(setStrength).catch(() => setStrength(null));
   }, [password]);
+
+  if (restoring) {
+    return <RestoreScreen onCancel={() => setRestoring(false)} onDone={onDone} />;
+  }
 
   async function fillDiceware() {
     const phrase = await api.generateDiceware();
@@ -211,6 +216,76 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
         <label>Confirm Master Password<input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></label>
         {error && <div className="error">{error}</div>}
         <button disabled={busy} onClick={submit}>{busy ? "Creating vault…" : "Create vault"}</button>
+        <button className="ghost" type="button" onClick={() => setRestoring(true)}>Restore from backup</button>
+      </div>
+    </div>
+  );
+}
+
+function RestoreScreen({ onCancel, onDone }: { onCancel: () => void; onDone: () => Promise<VaultStatus> }) {
+  const [path, setPath] = useState("");
+  const [password, setPassword] = useState("");
+  const [secretKey, setSecretKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function pickBackup() {
+    setError("");
+    if (!isTauri()) {
+      setPath("C:\\Users\\Ada\\Documents\\strongbox-backup-demo.db");
+      return;
+    }
+    const chosen = await open({
+      multiple: false,
+      filters: [{ name: "Strongbox backup", extensions: ["db"] }],
+    });
+    if (typeof chosen === "string") setPath(chosen);
+  }
+
+  async function submit() {
+    setError("");
+    if (!path) {
+      setError("Choose a backup file first.");
+      return;
+    }
+    if (!secretKey.trim() || !password) {
+      setError("Secret Key and Master Password are required to open the backup.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.restoreFromBackup(path, password, secretKey);
+      await onDone();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="center-screen">
+      <div className="auth-card">
+        <div className="brand-lockup">
+          <div className="brand-mark"><IconVault size={18} /></div>
+          <div>
+            <div className="brand">Strongbox</div>
+            <div className="sidebar-os">Restore on this PC</div>
+          </div>
+        </div>
+        <h1>Restore from backup</h1>
+        <p className="muted">Choose the backup, then enter the Secret Key from your Emergency Kit and the Master Password. Strongbox checks that they open the backup before saving the Secret Key on this PC.</p>
+        <button className="ghost" type="button" onClick={pickBackup}>{path ? "Choose a different backup" : "Choose backup file"}</button>
+        {path && <p className="muted">{path}</p>}
+        <label>Secret Key
+          <input value={secretKey} onChange={(e) => setSecretKey(e.target.value)} placeholder="A3-XXXXXX-XXXXXX-…" />
+        </label>
+        <label>Master Password
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        {error && <div className="error">{error}</div>}
+        <button disabled={busy} onClick={submit}>{busy ? "Restoring…" : "Restore vault"}</button>
+        <button className="ghost" type="button" onClick={onCancel}>Back</button>
       </div>
     </div>
   );
@@ -220,6 +295,7 @@ function UnlockScreen({ status, onUnlocked }: { status: VaultStatus; onUnlocked:
   const [password, setPassword] = useState("");
   const [secretKey, setSecretKey] = useState("");
   const [needSecret, setNeedSecret] = useState(false);
+  const [differentSecret, setDifferentSecret] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -227,11 +303,13 @@ function UnlockScreen({ status, onUnlocked }: { status: VaultStatus; onUnlocked:
     api.storedSecretKeyAvailable().then((ok) => setNeedSecret(!ok)).catch(() => setNeedSecret(true));
   }, []);
 
+  const showSecret = needSecret || differentSecret;
+
   async function unlock() {
     setBusy(true);
     setError("");
     try {
-      await api.unlock(password, needSecret ? secretKey : undefined);
+      await api.unlock(password, showSecret ? secretKey : undefined);
       await onUnlocked();
     } catch (e) {
       setError(String(e));
@@ -273,10 +351,13 @@ function UnlockScreen({ status, onUnlocked }: { status: VaultStatus; onUnlocked:
             onKeyDown={(e) => e.key === "Enter" && unlock()}
           />
         </label>
-        {needSecret && (
+        {showSecret && (
           <label>Secret Key
             <input value={secretKey} onChange={(e) => setSecretKey(e.target.value)} placeholder="A3-XXXXXX-XXXXXX-…" />
           </label>
+        )}
+        {!needSecret && !differentSecret && (
+          <button className="ghost" type="button" onClick={() => setDifferentSecret(true)}>Use a different Secret Key</button>
         )}
         {status.hello_requires_master_password && (
           <div className="notice">Master Password is required after a Windows restart and at least every 14 days.</div>

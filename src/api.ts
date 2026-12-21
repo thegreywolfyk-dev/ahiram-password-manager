@@ -87,6 +87,8 @@ const native = {
   backupHealth: () => invoke<BackupHealth>("backup_health"),
   refreshBackupsAfterPasswordChange: () => invoke<BackupInfo>("refresh_backups_after_password_change"),
   restoreBackup: (path: string) => invoke<void>("restore_backup", { path }),
+  restoreFromBackup: (path: string, masterPassword: string, secretKey: string) =>
+    invoke<VaultStatus>("restore_from_backup", { path, masterPassword, secretKey }),
   exportEncrypted: (path: string) => invoke<ExportResult>("export_encrypted", { path }),
   exportPlaintextCsv: (path: string) => invoke<ExportResult>("export_plaintext_csv", { path }),
   importEncryptedArchive: (path: string, masterPassword: string, secretKey: string) =>
