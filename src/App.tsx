@@ -1246,10 +1246,10 @@ function SettingsPane({
         }}>Export plain CSV</button>
         <button className="ghost" onClick={async () => {
           if (!isTauri()) return;
-          const path = await save({ defaultPath: "strongbox-backup.db", filters: [{ name: "Strongbox backup", extensions: ["db"] }] });
-          if (path) {
-            await api.createBackup(path);
-            notify("Backup saved");
+          const folder = await open({ directory: true, multiple: false, title: "Choose a folder for the backup" });
+          if (typeof folder === "string") {
+            await api.createBackup(folder);
+            notify("Backup saved in the chosen folder");
           }
         }}>Save backup as…</button>
         <button className="ghost" onClick={async () => {

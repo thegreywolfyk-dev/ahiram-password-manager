@@ -763,11 +763,23 @@ impl VaultService {
         let dest = destination
             .map(Path::to_path_buf)
             .unwrap_or_else(|| backup::default_primary_dir(&self.data_dir, &self.settings.backup_primary_dir));
+        if dest.is_file()
+            || dest
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .map(|ext| ext.eq_ignore_ascii_case("db") || ext.eq_ignore_ascii_case("sbx"))
+                .unwrap_or(false)
+        {
+            return Err(AppError::msg(
+                "Choose a folder for Save backup as. Strongbox writes the backup files inside that folder.",
+            ));
+        }
+        let prune = destination.is_none();
         let info = backup::create_backup_verified_at(
             &self.data_dir,
             &dest,
             self.settings.backup_keep,
-            true,
+            prune,
             self.now(),
             self.dek.as_ref().map(|d| d.key()),
         )?;
