@@ -103,13 +103,6 @@ pub fn copy_secret_to_clipboard(state: State<AppState>, item_id: String, field: 
 }
 
 #[tauri::command]
-pub fn save_item(state: State<AppState>, item: VaultItem) -> AppResult<ItemDetailView> {
-    let mut vault = state.vault.lock();
-    let saved = vault.save_item(item)?;
-    vault.get_item_detail(&saved.id)
-}
-
-#[tauri::command]
 pub fn delete_item(state: State<AppState>, id: String) -> AppResult<()> {
     state.vault.lock().delete_item(&id)
 }
@@ -167,18 +160,6 @@ pub fn export_encrypted(state: State<AppState>, path: String) -> AppResult<Expor
 #[tauri::command]
 pub fn export_plaintext_csv(state: State<AppState>, path: String) -> AppResult<ExportResult> {
     state.vault.lock().export_plaintext_csv(PathBuf::from(path).as_path())
-}
-
-#[tauri::command]
-pub fn import_encrypted_archive(
-    state: State<AppState>,
-    path: String,
-    master_password: String,
-    secret_key: String,
-) -> AppResult<VaultStatus> {
-    let mut vault = state.vault.lock();
-    vault.import_encrypted_archive(PathBuf::from(path).as_path(), &master_password, &secret_key)?;
-    vault.status()
 }
 
 #[tauri::command]
@@ -247,11 +228,6 @@ pub fn create_backup(state: State<AppState>, destination: Option<String>) -> App
 #[tauri::command]
 pub fn list_backups(state: State<AppState>) -> AppResult<Vec<BackupInfo>> {
     state.vault.lock().list_backups()
-}
-
-#[tauri::command]
-pub fn restore_backup(state: State<AppState>, path: String) -> AppResult<()> {
-    state.vault.lock().restore_backup(PathBuf::from(path).as_path())
 }
 
 #[tauri::command]

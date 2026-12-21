@@ -427,7 +427,7 @@ pub fn delete_backups_except(dir: &Path, keep_path: Option<&Path>) -> AppResult<
     let mut n = 0;
     for backup in backups {
         if let Some(keep) = keep_path {
-            if Path::new(&backup.path) == keep {
+            if paths_equal(Path::new(&backup.path), keep) {
                 continue;
             }
         }
@@ -498,9 +498,9 @@ pub fn health(
     }
 }
 
-fn prune_backups(dir: &Path, _keep: u32) -> AppResult<()> {
+fn prune_backups(dir: &Path, keep: u32) -> AppResult<()> {
     let backups = list_backups_in(dir)?;
-    let keep_paths = retention_keep_set(&backups);
+    let keep_paths = retention_keep_set(&backups, keep);
     for backup in backups {
         if keep_paths.contains(&backup.path) {
             continue;
@@ -513,22 +513,23 @@ fn prune_backups(dir: &Path, _keep: u32) -> AppResult<()> {
     Ok(())
 }
 
-fn retention_keep_set(backups: &[BackupInfo]) -> std::collections::HashSet<String> {
+fn retention_keep_set(backups: &[BackupInfo], keep_count: u32) -> std::collections::HashSet<String> {
+    let daily_keep = keep_count.max(1) as usize;
+    let monthly_keep = if keep_count >= DAILY_KEEP as u32 { MONTHLY_KEEP } else { 0 };
     let mut keep = std::collections::HashSet::new();
     let mut seen_days = std::collections::HashSet::new();
     let mut seen_months = std::collections::HashSet::new();
     for backup in backups {
         let day = backup.created_at.div_euclid(DAY);
-        if seen_days.len() < DAILY_KEEP && seen_days.insert(day) {
+        if seen_days.len() < daily_keep && seen_days.insert(day) {
             keep.insert(backup.path.clone());
             continue;
         }
         if seen_days.contains(&day) {
-            // Extra copies from the same day are not needed once one daily is kept.
             continue;
         }
         let month = month_key(backup.created_at);
-        if seen_months.len() < MONTHLY_KEEP && seen_months.insert(month) {
+        if seen_months.len() < monthly_keep && seen_months.insert(month) {
             keep.insert(backup.path.clone());
         }
     }
@@ -560,8 +561,20 @@ fn info_for(path: &Path) -> AppResult<BackupInfo> {
 }
 
 pub fn newest_backup_is_from_day(dir: &Path, now: i64) -> bool {
+    let today = now.div_euclid(DAY);
     list_backups_in(dir)
         .ok()
-        .and_then(|b| b.first().map(|i| i.created_at.div_euclid(DAY) == now.div_euclid(DAY)))
+        .map(|backups| backups.iter().any(|backup| backup.created_at.div_euclid(DAY) >= today))
         .unwrap_or(false)
+}
+
+pub fn paths_equal(left: &Path, right: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        left.to_string_lossy().eq_ignore_ascii_case(&right.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        left == right
+    }
 }
