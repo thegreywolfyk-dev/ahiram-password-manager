@@ -456,10 +456,16 @@ pub fn health(
     let primary_missing = !primary_dir.trim().is_empty() && !primary.exists();
     let secondary_configured = !secondary_dir.trim().is_empty();
     let secondary_missing = secondary_configured && !Path::new(secondary_dir).exists();
-    let mut newest = list_backups_in(&primary).ok().and_then(|b| b.first().map(|i| i.created_at));
+    let mut newest = list_backups_in(&primary)
+        .ok()
+        .and_then(|backups| newest_usable_created_at(&backups, now));
     if newest.is_none() {
-        newest = list_backups(data_dir).ok().and_then(|b| b.first().map(|i| i.created_at));
+        newest = list_backups(data_dir)
+            .ok()
+            .and_then(|backups| newest_usable_created_at(&backups, now));
     }
+    let future_dated = has_future_dated_backup(&primary, now)
+        || (!paths_equal(&primary, &backups_dir(data_dir)) && has_future_dated_backup(&backups_dir(data_dir), now));
     let newest_age_days = newest.map(|t| ((now - t).max(0)) / DAY);
     let stale = newest_age_days.map(|d| d > STALE_DAYS).unwrap_or(true);
     let secondary_reminder = secondary_configured
@@ -474,6 +480,9 @@ pub fn health(
     }
     if stale {
         warnings.push("The newest encrypted backup is more than 3 days old, or no backup exists yet.".into());
+    }
+    if future_dated {
+        warnings.push("A backup is dated in the future. It is ignored, so it does not count as today's backup.".into());
     }
     if secondary_reminder {
         warnings.push("Monthly reminder: update the secondary unplugged backup drive.".into());
@@ -564,7 +573,23 @@ pub fn newest_backup_is_from_day(dir: &Path, now: i64) -> bool {
     let today = now.div_euclid(DAY);
     list_backups_in(dir)
         .ok()
-        .map(|backups| backups.iter().any(|backup| backup.created_at.div_euclid(DAY) >= today))
+        .map(|backups| backups.iter().any(|backup| backup.created_at.div_euclid(DAY) == today))
+        .unwrap_or(false)
+}
+
+fn newest_usable_created_at(backups: &[BackupInfo], now: i64) -> Option<i64> {
+    let today = now.div_euclid(DAY);
+    backups
+        .iter()
+        .find(|backup| backup.created_at.div_euclid(DAY) <= today)
+        .map(|backup| backup.created_at)
+}
+
+fn has_future_dated_backup(dir: &Path, now: i64) -> bool {
+    let today = now.div_euclid(DAY);
+    list_backups_in(dir)
+        .ok()
+        .map(|backups| backups.iter().any(|backup| backup.created_at.div_euclid(DAY) > today))
         .unwrap_or(false)
 }
 
