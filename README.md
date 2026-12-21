@@ -287,7 +287,8 @@ Screenshots of the running app were taken with that made-up demo vault. Password
 - Journal mode is DELETE with `secure_delete`. `SQLITE_TEMP_STORE=3` and `PRAGMA temp_store = MEMORY` keep SQLite temp files in RAM.
 - The Secret Key is stored for same-PC unlock with Windows DPAPI, not as plaintext in SQLite or beside the vault.
 - Windows Hello only confirms the user. The DEK is DPAPI-wrapped; a PIN or biometric is never used as an encryption key.
-- Locking the vault drops the in-memory DEK; sensitive buffers are zeroized, and Windows `VirtualLock` is applied to key material where the OS allows it.
+- Locking the vault drops the in-memory DEK. Item secrets use self-wiping `SecretText` buffers, Master Password and Secret Key command inputs use `Zeroizing<String>`, and Windows `VirtualLock` is applied to key material where the OS allows it. SQLCipher still decrypts database pages in its own memory while the vault is open.
+- Saving or listing items rebuilds summaries from titles, usernames, URLs, and tags only. Full item secrets are decrypted when you reveal, copy, edit, export, or run Watchtower.
 - The UI receives item summaries and a detail view without password, card, API, or license secret values. Reveal and copy of those fields happen in Rust. **Edit** loads the full item, including secrets, into React. Notes are included in the detail view.
 - Search uses in-memory summaries only.
 - The main window asks Windows to exclude it from screen capture, except when `STRONGBOX_ALLOW_CAPTURE=1` is set for local screenshots.

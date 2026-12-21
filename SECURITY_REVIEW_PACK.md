@@ -108,12 +108,14 @@ Every place a secret is held, passed, or copied is listed below. "Secret" here m
 | Location | What is held | Lifetime |
 | --- | --- | --- |
 | `crypto.rs` `VaultKey`, `SecretBytes` | DEK and secret byte buffers | Zeroized on drop |
+| `models.rs` `SecretText` | Item passwords, notes, TOTP seeds, card numbers, CVV, PIN, API secrets, license keys | Zeroized on drop |
+| `commands.rs` Master Password / Secret Key inputs | Unlock, create, change-password, restore, and Emergency Kit re-auth strings | Wrapped in `Zeroizing<String>` for the command call |
 | `crypto.rs` `derive_kek` | KEK bytes | Caller-owned; used to wrap/unwrap the DEK |
 | `memprotect.rs` `LockedDek` | DEK, with `VirtualLock` when Windows allows | Drop unlocks and zeroizes |
 | `vault.rs` `VaultService.dek` | Unlocked DEK | Dropped on lock |
-| `vault.rs` `VaultService.summaries` | Titles, usernames, URLs, tags. No passwords | Cleared on lock |
+| `vault.rs` `VaultService.summaries` | Titles, usernames, URLs, tags. No passwords | Cleared on lock. Rebuilt without decrypting full item secrets |
 | `vault.rs` `pending_imports` | Full parsed CSV items, including passwords | Zeroized and cleared on lock or commit |
-| `db.rs` `open_encrypted` | Hex encoding of the DEK in a local `String` passed to `PRAGMA key` | Lives for the open call. This string is not explicitly zeroized |
+| `db.rs` `open_encrypted` | Hex encoding of the DEK in a local `String` passed to `PRAGMA key` | Zeroized after the open call. SQLCipher still holds the key while the connection is open |
 | `hello.rs` | DPAPI plaintext during protect/unprotect of Secret Key or DEK | Returned to caller |
 | `clipboard.rs` `LAST_SECRET_HASH` | SHA-256 of the last copied secret, not the secret itself | Zeroized after clear |
 | `clipboard.rs` Windows clipboard | The copied secret text, plus history-exclusion formats | Cleared after the timeout if the hash still matches, and on lock if unchanged |
@@ -186,7 +188,7 @@ React does not receive item passwords for the normal detail pane. Copy of a stor
 - This review pack is not an independent audit.
 - Malware running as the signed-in user can read the unlocked vault.
 - `get_item_for_edit` sends secrets to React. Reveal also sends one field to React.
-- The SQLCipher key hex string in `db.rs` is not zeroized after `PRAGMA key`.
+- SQLCipher keeps the vault key in its own memory while a connection is open. Strongbox zeroizes the temporary hex string after `PRAGMA key`, but it cannot wipe SQLCipher's internal buffers.
 - Hello unlock was not proven on this VM.
 - Sleep and workstation-lock auto-lock were not proven on this VM.
 - Deleting a plaintext CSV on an SSD does not guarantee forensic erasure.
@@ -299,7 +301,7 @@ Use this table for review findings. Status is one of: Open, Fixed, Accepted risk
 | F-07 | This build VM is Windows Server 2022 build 20348, not Windows 10 Home or Windows 11 | Medium | Needs live PC test | OS command output is recorded above | |
 | F-08 | **Edit** sends the full item, including secrets, to React | Medium | Open | `get_item_for_edit` returns `VaultItem`. Detail view and copy keep secrets in Rust | |
 | F-09 | Item notes are included in the detail view sent to React | Low | Open | `ItemDetailView.notes` | |
-| F-10 | SQLCipher key hex in `db.rs` is not zeroized after open | Low | Open | `let key_hex = hex::encode(dek.0)` | |
+| F-10 | SQLCipher key hex in `db.rs` is not zeroized after open | Low | Fixed | Temporary hex and pragma strings are zeroized after `PRAGMA key` / `PRAGMA rekey` | |
 | F-11 | Clipboard wipe on an actual workstation lock was not live-tested | Low | Needs live PC test | Copy, history exclusion, and hash clear were live-tested | |
 | F-12 | Import modal needs an inner scroll on a 1024×768 desktop to show Duplicate handling and the pinned buttons together | Low | Open | Footer buttons stay visible; preview content scrolls | |
 | F-13 | | | | | |

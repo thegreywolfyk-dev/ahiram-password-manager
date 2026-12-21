@@ -1,19 +1,35 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Deserialize;
+use zeroize::Zeroize;
 
 use crate::crypto::VaultKey;
 use crate::error::{AppError, AppResult};
-use crate::models::{AppSettings, Category, ItemPayload, VaultItem};
+use crate::models::{AppSettings, Category, ItemPayload, ItemSummary, VaultItem};
+
+static FULL_ITEM_MATERIALIZATIONS: AtomicUsize = AtomicUsize::new(0);
+
+pub fn reset_full_item_materializations_for_tests() {
+    FULL_ITEM_MATERIALIZATIONS.store(0, Ordering::SeqCst);
+}
+
+pub fn full_item_materializations_for_tests() -> usize {
+    FULL_ITEM_MATERIALIZATIONS.load(Ordering::SeqCst)
+}
 
 pub fn open_encrypted(path: &Path, dek: &VaultKey) -> AppResult<Connection> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let conn = Connection::open(path)?;
-    let key_hex = hex::encode(dek.0);
-    conn.pragma_update(None, "key", format!("x'{key_hex}'"))
-        .map_err(|e| AppError::msg(format!("SQLCipher key failed: {e}")))?;
+    let mut key_hex = hex::encode(dek.0);
+    let mut key_pragma = format!("x'{key_hex}'");
+    key_hex.zeroize();
+    let keyed = conn.pragma_update(None, "key", &key_pragma);
+    key_pragma.zeroize();
+    keyed.map_err(|e| AppError::msg(format!("SQLCipher key failed: {e}")))?;
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
         .map_err(|_| AppError::AuthFailed)?;
     conn.execute_batch(
@@ -39,9 +55,12 @@ pub fn open_encrypted(path: &Path, dek: &VaultKey) -> AppResult<Connection> {
 }
 
 pub fn rekey(conn: &Connection, new_dek: &VaultKey) -> AppResult<()> {
-    let key_hex = hex::encode(new_dek.0);
-    conn.pragma_update(None, "rekey", format!("x'{key_hex}'"))
-        .map_err(|_| AppError::msg("Could not change the vault key"))?;
+    let mut key_hex = hex::encode(new_dek.0);
+    let mut key_pragma = format!("x'{key_hex}'");
+    key_hex.zeroize();
+    let rekeyed = conn.pragma_update(None, "rekey", &key_pragma);
+    key_pragma.zeroize();
+    rekeyed.map_err(|_| AppError::msg("Could not change the vault key"))?;
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
         .map_err(|_| AppError::msg("Vault could not be reopened after changing the vault key"))?;
     Ok(())
@@ -160,11 +179,94 @@ pub fn list_items(conn: &Connection) -> AppResult<Vec<VaultItem>> {
     Ok(out)
 }
 
-fn row_to_item(r: &rusqlite::Row<'_>) -> rusqlite::Result<VaultItem> {
+#[derive(Default, Deserialize)]
+struct SummaryPayload {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    username: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    totp: String,
+}
+
+pub fn list_summaries(conn: &Connection) -> AppResult<Vec<ItemSummary>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, category, favorite, created_at, updated_at, payload FROM items WHERE deleted_at IS NULL",
+    )?;
+    let rows = stmt.query_map([], row_to_summary)?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+fn row_to_summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<ItemSummary> {
     let category_raw: String = r.get(1)?;
-    let payload_raw: String = r.get(5)?;
-    match serde_json::from_str::<ItemPayload>(&payload_raw) {
-        Ok(payload) => Ok(VaultItem {
+    let mut payload_raw: String = r.get(5)?;
+    let category = Category::parse(&category_raw).unwrap_or(Category::Login);
+    let summary = match serde_json::from_str::<SummaryPayload>(&payload_raw) {
+        Ok(payload) => {
+            let subtitle = match category {
+                Category::Login => {
+                    if !payload.username.is_empty() {
+                        payload.username.clone()
+                    } else {
+                        payload.url.clone()
+                    }
+                }
+                Category::Card => "Payment card".into(),
+                Category::ApiKey => {
+                    if !payload.username.is_empty() {
+                        payload.username.clone()
+                    } else {
+                        "API key".into()
+                    }
+                }
+                Category::Note => "Secure note".into(),
+            };
+            ItemSummary {
+                id: r.get(0)?,
+                category,
+                favorite: r.get::<_, i64>(2)? != 0,
+                title: payload.title,
+                subtitle,
+                url: payload.url,
+                tags: payload.tags,
+                updated_at: r.get(4)?,
+                has_totp: !payload.totp.trim().is_empty(),
+                unreadable: false,
+                error: None,
+            }
+        }
+        Err(_) => ItemSummary {
+            id: r.get(0)?,
+            category,
+            favorite: r.get::<_, i64>(2)? != 0,
+            title: "Unreadable item".into(),
+            subtitle: String::new(),
+            url: String::new(),
+            tags: Vec::new(),
+            updated_at: r.get(4)?,
+            has_totp: false,
+            unreadable: true,
+            error: Some("This item could not be read. It is shown as an error so a blank save cannot overwrite it.".into()),
+        },
+    };
+    payload_raw.zeroize();
+    Ok(summary)
+}
+
+fn row_to_item(r: &rusqlite::Row<'_>) -> rusqlite::Result<VaultItem> {
+    FULL_ITEM_MATERIALIZATIONS.fetch_add(1, Ordering::SeqCst);
+    let category_raw: String = r.get(1)?;
+    let mut payload_raw: String = r.get(5)?;
+    let item = match serde_json::from_str::<ItemPayload>(&payload_raw) {
+        Ok(payload) => VaultItem {
             id: r.get(0)?,
             category: Category::parse(&category_raw).unwrap_or(Category::Login),
             favorite: r.get::<_, i64>(2)? != 0,
@@ -172,8 +274,8 @@ fn row_to_item(r: &rusqlite::Row<'_>) -> rusqlite::Result<VaultItem> {
             updated_at: r.get(4)?,
             payload,
             unreadable: false,
-        }),
-        Err(_) => Ok(VaultItem {
+        },
+        Err(_) => VaultItem {
             id: r.get(0)?,
             category: Category::parse(&category_raw).unwrap_or(Category::Login),
             favorite: r.get::<_, i64>(2)? != 0,
@@ -184,8 +286,10 @@ fn row_to_item(r: &rusqlite::Row<'_>) -> rusqlite::Result<VaultItem> {
                 ..Default::default()
             },
             unreadable: true,
-        }),
-    }
+        },
+    };
+    payload_raw.zeroize();
+    Ok(item)
 }
 
 pub fn load_settings(conn: &Connection) -> AppResult<AppSettings> {

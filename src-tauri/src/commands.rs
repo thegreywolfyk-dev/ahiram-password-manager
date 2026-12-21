@@ -7,6 +7,8 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
+use zeroize::Zeroizing;
+
 use crate::error::{AppError, AppResult};
 use crate::generator;
 use crate::models::*;
@@ -23,13 +25,16 @@ pub fn vault_status(state: State<AppState>) -> AppResult<VaultStatus> {
 
 #[tauri::command]
 pub fn create_vault(state: State<AppState>, master_password: String) -> AppResult<CreateVaultResult> {
+    let master_password = Zeroizing::new(master_password);
     state.vault.lock().create_vault(&master_password)
 }
 
 #[tauri::command]
 pub fn unlock_vault(state: State<AppState>, master_password: String, secret_key: Option<String>) -> AppResult<VaultStatus> {
+    let master_password = Zeroizing::new(master_password);
+    let secret_key = secret_key.map(Zeroizing::new);
     let mut vault = state.vault.lock();
-    vault.unlock(&master_password, secret_key.as_deref())?;
+    vault.unlock(&master_password, secret_key.as_ref().map(|value| value.as_str()))?;
     vault.status()
 }
 
@@ -192,10 +197,13 @@ pub fn change_master_password(
     secret_key: Option<String>,
     rotate_vault_key: Option<bool>,
 ) -> AppResult<()> {
+    let current_password = Zeroizing::new(current_password);
+    let new_password = Zeroizing::new(new_password);
+    let secret_key = secret_key.map(Zeroizing::new);
     state.vault.lock().change_master_password_and_rotate_key(
         &current_password,
         &new_password,
-        secret_key.as_deref(),
+        secret_key.as_ref().map(|value| value.as_str()),
         rotate_vault_key.unwrap_or(false),
     )
 }
@@ -240,6 +248,8 @@ pub fn restore_from_backup(
     master_password: String,
     secret_key: String,
 ) -> AppResult<VaultStatus> {
+    let master_password = Zeroizing::new(master_password);
+    let secret_key = Zeroizing::new(secret_key);
     let mut vault = state.vault.lock();
     let safety = vault.restore_from_backup(PathBuf::from(path).as_path(), &master_password, &secret_key)?;
     let mut status = vault.status()?;
@@ -254,15 +264,18 @@ pub fn save_emergency_kit(
     secret_key: Option<String>,
     master_password: Option<String>,
 ) -> AppResult<EmergencyKitSaveResult> {
+    let secret_key = secret_key.map(Zeroizing::new);
+    let master_password = master_password.map(Zeroizing::new);
     state.vault.lock().save_emergency_kit(
         PathBuf::from(path).as_path(),
-        secret_key.as_deref(),
-        master_password.as_deref(),
+        secret_key.as_ref().map(|value| value.as_str()),
+        master_password.as_ref().map(|value| value.as_str()),
     )
 }
 
 #[tauri::command]
 pub fn view_emergency_kit(state: State<AppState>, master_password: String) -> AppResult<EmergencyKitView> {
+    let master_password = Zeroizing::new(master_password);
     state.vault.lock().view_emergency_kit(&master_password)
 }
 

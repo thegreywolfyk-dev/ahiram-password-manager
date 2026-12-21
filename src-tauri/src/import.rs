@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io::Cursor;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{Category, ItemPayload, VaultItem};
+use crate::models::{Category, ItemPayload, SecretText, VaultItem};
 
 #[derive(Debug, Clone)]
 pub struct ParsedImport {
@@ -192,19 +192,19 @@ fn row_to_item(
             payload: ItemPayload {
                 title: text_field(headers, record, &["title"]),
                 username: text_field(headers, record, &["username"]),
-                password: secret_field(headers, record, &["password"]),
+                password: SecretText::from(secret_field(headers, record, &["password"])),
                 url: text_field(headers, record, &["url"]),
-                notes: secret_field(headers, record, &["notes"]),
-                totp: secret_field(headers, record, &["totp"]),
+                notes: SecretText::from(secret_field(headers, record, &["notes"])),
+                totp: SecretText::from(secret_field(headers, record, &["totp"])),
                 tags,
                 cardholder: text_field(headers, record, &["cardholder"]),
-                card_number: secret_field(headers, record, &["card_number"]),
+                card_number: SecretText::from(secret_field(headers, record, &["card_number"])),
                 card_expiry: text_field(headers, record, &["card_expiry"]),
-                card_cvv: secret_field(headers, record, &["card_cvv"]),
-                card_pin: secret_field(headers, record, &["card_pin"]),
-                api_key: secret_field(headers, record, &["api_key"]),
-                api_secret: secret_field(headers, record, &["api_secret"]),
-                license_key: secret_field(headers, record, &["license_key"]),
+                card_cvv: SecretText::from(secret_field(headers, record, &["card_cvv"])),
+                card_pin: SecretText::from(secret_field(headers, record, &["card_pin"])),
+                api_key: SecretText::from(secret_field(headers, record, &["api_key"])),
+                api_secret: SecretText::from(secret_field(headers, record, &["api_secret"])),
+                license_key: SecretText::from(secret_field(headers, record, &["license_key"])),
             },
         });
     }
@@ -225,10 +225,10 @@ fn row_to_item(
         payload: ItemPayload {
             title: if title.trim().is_empty() { "Imported item".into() } else { title },
             username,
-            password,
+            password: SecretText::from(password),
             url,
-            notes,
-            totp,
+            notes: SecretText::from(notes),
+            totp: SecretText::from(totp),
             tags,
             ..Default::default()
         },
