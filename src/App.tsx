@@ -396,6 +396,7 @@ function VaultApp({
   const [showQuickSearch, setShowQuickSearch] = useState(false);
   const [totpEnabled, setTotpEnabled] = useState(false);
   const [toast, setToast] = useState("");
+  const [health, setHealth] = useState<BackupHealth | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
@@ -403,6 +404,7 @@ function VaultApp({
     setAllItems(everything);
     setTags(await api.listTags());
     setTotpEnabled((await api.getSettings()).totp_enabled);
+    setHealth(await api.backupHealth());
     if (view.kind === "watchtower" || view.kind === "settings") {
       return;
     }
@@ -474,6 +476,11 @@ function VaultApp({
 
   return (
     <div className="app-shell">
+      {health?.warnings?.length ? (
+        <div className="backup-warnings" role="status">
+          {health.warnings.map((warning) => <div key={warning} className="notice">{warning}</div>)}
+        </div>
+      ) : null}
       <aside className="sidebar">
         <div className="sidebar-brand">
           <div className="brand-mark"><IconVault size={18} /></div>

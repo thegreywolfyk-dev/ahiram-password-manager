@@ -464,3 +464,47 @@ fn finding_6_cleanup_leaves_unrelated_db_files_and_verifies_before_delete() {
         "fresh backup must be written and verified before old backups are deleted"
     );
 }
+
+/// Finding 7: pending backup checks survive unlock, errors are kept, and warnings belong on the main screen.
+#[test]
+fn finding_7_pending_verify_survives_unlock_and_warnings_are_not_settings_only() {
+    let app = repo_file("src/App.tsx");
+    assert!(
+        app.contains("backup-warnings") && app.contains("api.backupHealth()"),
+        "backup warnings must appear on the main screen"
+    );
+    let backup_src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/backup.rs")).unwrap();
+    assert!(backup_src.contains(".db.tmp"), "backups must be written to a temporary name first");
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    vault
+        .save_item(sample_item("Pending Item", "pending-user", "Made-up-Pending-77!", "note"))
+        .unwrap();
+    vault.lock();
+
+    vault.set_now_for_tests(strongbox_lib::vault::now_secs() + 2 * 24 * 60 * 60);
+    vault.run_daily_backup_if_needed().unwrap();
+    let pending_path = dir.path().join("pending_backup_verify.txt");
+    assert!(pending_path.exists(), "pending verify state must live outside the vault");
+    let pending = fs::read_to_string(&pending_path).unwrap();
+    assert!(!pending.trim().is_empty());
+
+    vault
+        .unlock("MasterPassword-TEST", Some(&created.secret_key))
+        .unwrap();
+    assert!(
+        !pending_path.exists() || fs::read_to_string(&pending_path).unwrap().trim().is_empty(),
+        "unlock must verify the pending backup instead of overwriting the reminder"
+    );
+
+    let mut settings = vault.settings().unwrap();
+    settings.backup_primary_dir = dir.path().join("missing-usb-drive").display().to_string();
+    settings.backup_secondary_dir = dir.path().join("missing-offline-drive").display().to_string();
+    settings.last_secondary_backup_at = 0;
+    vault.update_settings(settings).unwrap();
+    let health = vault.backup_health();
+    assert!(health.warnings.iter().any(|w| w.to_lowercase().contains("unplugged") || w.to_lowercase().contains("missing")));
+    assert!(health.primary_missing || health.secondary_missing);
+}

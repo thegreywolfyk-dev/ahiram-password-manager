@@ -236,8 +236,12 @@ impl VaultService {
             header::write_header_atomic(&self.data_dir, &header)?;
         }
         self.touch();
-        let _ = self.verify_pending_backup();
-        let _ = self.run_daily_backup_if_needed();
+        if let Err(err) = self.verify_pending_backup() {
+            let _ = backup::write_last_backup_error(&self.data_dir, &err.to_string());
+        }
+        if let Err(err) = self.run_daily_backup_if_needed() {
+            let _ = backup::write_last_backup_error(&self.data_dir, &err.to_string());
+        }
         Ok(())
     }
 
@@ -581,10 +585,15 @@ impl VaultService {
         let dest = destination
             .map(Path::to_path_buf)
             .unwrap_or_else(|| backup::default_primary_dir(&self.data_dir, &self.settings.backup_primary_dir));
-        let info = backup::create_backup_in_at(&self.data_dir, &dest, self.settings.backup_keep, true, self.now())?;
-        if let Some(dek) = self.dek.as_ref() {
-            backup::verify_backup(Path::new(&info.path), dek.key())?;
-        }
+        let info = backup::create_backup_verified_at(
+            &self.data_dir,
+            &dest,
+            self.settings.backup_keep,
+            true,
+            self.now(),
+            self.dek.as_ref().map(|d| d.key()),
+        )?;
+        backup::write_last_backup_error(&self.data_dir, "")?;
         Ok(info)
     }
 
@@ -597,10 +606,14 @@ impl VaultService {
             db::checkpoint(conn)?;
         }
         let dest = PathBuf::from(&self.settings.backup_secondary_dir);
-        let info = backup::create_backup_in_at(&self.data_dir, &dest, self.settings.backup_keep, true, self.now())?;
-        if let Some(dek) = self.dek.as_ref() {
-            backup::verify_backup(Path::new(&info.path), dek.key())?;
-        }
+        let info = backup::create_backup_verified_at(
+            &self.data_dir,
+            &dest,
+            self.settings.backup_keep,
+            true,
+            self.now(),
+            self.dek.as_ref().map(|d| d.key()),
+        )?;
         self.settings.last_secondary_backup_at = self.now();
         self.settings.last_secondary_reminder_at = self.now();
         if let Some(conn) = self.conn.as_ref() {
@@ -622,7 +635,7 @@ impl VaultService {
             &self.settings.backup_secondary_dir,
             self.settings.last_secondary_backup_at,
             self.settings.last_secondary_reminder_at,
-            &self.settings.pending_backup_verify,
+            &backup::read_pending_verify(&self.data_dir),
             self.now(),
         )
     }
@@ -638,32 +651,40 @@ impl VaultService {
         if let Some(conn) = self.conn.as_ref() {
             let _ = db::checkpoint(conn);
         }
-        let info = backup::create_backup_in_at(&self.data_dir, &dest, self.settings.backup_keep.max(14), true, self.now())?;
-        if let Some(dek) = self.dek.as_ref() {
-            backup::verify_backup(Path::new(&info.path), dek.key())?;
-            self.settings.pending_backup_verify.clear();
-        } else {
-            self.settings.pending_backup_verify = info.path.clone();
+        let unlocked = self.dek.is_some();
+        match backup::create_backup_verified_at(
+            &self.data_dir,
+            &dest,
+            self.settings.backup_keep.max(14),
+            true,
+            self.now(),
+            self.dek.as_ref().map(|d| d.key()),
+        ) {
+            Ok(info) => {
+                if unlocked {
+                    backup::write_pending_verify(&self.data_dir, "")?;
+                } else {
+                    backup::write_pending_verify(&self.data_dir, &info.path)?;
+                }
+                backup::write_last_backup_error(&self.data_dir, "")?;
+                Ok(Some(info))
+            }
+            Err(err) => {
+                let _ = backup::write_last_backup_error(&self.data_dir, &err.to_string());
+                Err(err)
+            }
         }
-        save_local_settings(&self.data_dir, &self.settings)?;
-        if let Some(conn) = self.conn.as_ref() {
-            let _ = db::save_settings(conn, &self.settings);
-        }
-        Ok(Some(info))
     }
 
     fn verify_pending_backup(&mut self) -> AppResult<()> {
-        if self.settings.pending_backup_verify.trim().is_empty() {
+        let pending = backup::read_pending_verify(&self.data_dir);
+        if pending.trim().is_empty() {
             return Ok(());
         }
-        let path = PathBuf::from(&self.settings.pending_backup_verify);
+        let path = PathBuf::from(pending.trim());
         if let Some(dek) = self.dek.as_ref() {
             backup::verify_backup(&path, dek.key())?;
-            self.settings.pending_backup_verify.clear();
-            if let Some(conn) = self.conn.as_ref() {
-                db::save_settings(conn, &self.settings)?;
-            }
-            save_local_settings(&self.data_dir, &self.settings)?;
+            backup::write_pending_verify(&self.data_dir, "")?;
         }
         Ok(())
     }

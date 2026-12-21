@@ -90,8 +90,61 @@ pub fn create_backup_in_at(data_dir: &Path, dest_dir: &Path, keep: u32, prune: b
     let stamp = timestamp_name_at(now);
     let dest_db = dest_dir.join(format!("{stamp}.db"));
     let dest_header = dest_dir.join(format!("{stamp}.header"));
-    fs::copy(&source_db, &dest_db)?;
-    fs::copy(&source_header, &dest_header)?;
+    let tmp_db = dest_dir.join(format!("{stamp}.db.tmp"));
+    let tmp_header = dest_dir.join(format!("{stamp}.header.tmp"));
+    let write_tmp = (|| -> AppResult<()> {
+        fs::copy(&source_db, &tmp_db)?;
+        fs::copy(&source_header, &tmp_header)?;
+        Ok(())
+    })();
+    if let Err(err) = write_tmp {
+        let _ = fs::remove_file(&tmp_db);
+        let _ = fs::remove_file(&tmp_header);
+        return Err(err);
+    }
+    crate::header::replace_file(&tmp_db, &dest_db)?;
+    crate::header::replace_file(&tmp_header, &dest_header)?;
+    write_backup_meta(&dest_db, now)?;
+    if prune {
+        prune_backups(dest_dir, keep)?;
+    }
+    info_for(&dest_db)
+}
+
+pub fn create_backup_verified_at(
+    data_dir: &Path,
+    dest_dir: &Path,
+    keep: u32,
+    prune: bool,
+    now: i64,
+    dek: Option<&VaultKey>,
+) -> AppResult<BackupInfo> {
+    let source_db = vault_db_path(data_dir);
+    let source_header = vault_header_path(data_dir);
+    if !source_db.exists() || !source_header.exists() {
+        return Err(AppError::NoVault);
+    }
+    if !dest_dir.exists() {
+        fs::create_dir_all(dest_dir).map_err(|_| {
+            AppError::msg("Backup folder is missing or the drive is unplugged")
+        })?;
+    }
+    let stamp = timestamp_name_at(now);
+    let dest_db = dest_dir.join(format!("{stamp}.db"));
+    let dest_header = dest_dir.join(format!("{stamp}.header"));
+    let tmp_db = dest_dir.join(format!("{stamp}.db.tmp"));
+    let tmp_header = dest_dir.join(format!("{stamp}.header.tmp"));
+    fs::copy(&source_db, &tmp_db)?;
+    fs::copy(&source_header, &tmp_header)?;
+    if let Some(dek) = dek {
+        if let Err(err) = verify_backup_pair(&tmp_db, &tmp_header, dek) {
+            let _ = fs::remove_file(&tmp_db);
+            let _ = fs::remove_file(&tmp_header);
+            return Err(err);
+        }
+    }
+    crate::header::replace_file(&tmp_db, &dest_db)?;
+    crate::header::replace_file(&tmp_header, &dest_header)?;
     write_backup_meta(&dest_db, now)?;
     if prune {
         prune_backups(dest_dir, keep)?;
@@ -100,7 +153,10 @@ pub fn create_backup_in_at(data_dir: &Path, dest_dir: &Path, keep: u32, prune: b
 }
 
 pub fn verify_backup(backup_db: &Path, dek: &VaultKey) -> AppResult<()> {
-    let header_path = backup_db.with_extension("header");
+    verify_backup_pair(backup_db, &backup_db.with_extension("header"), dek)
+}
+
+pub fn verify_backup_pair(backup_db: &Path, header_path: &Path, dek: &VaultKey) -> AppResult<()> {
     if !backup_db.exists() || !header_path.exists() {
         return Err(AppError::msg("Backup is missing its .db or .header file"));
     }
@@ -110,6 +166,46 @@ pub fn verify_backup(backup_db: &Path, dek: &VaultKey) -> AppResult<()> {
     conn.query_row("SELECT count(*) FROM items", [], |r| r.get::<_, i64>(0))
         .map_err(|_| AppError::msg("Backup could not be decrypted"))?;
     db::checkpoint(&conn)?;
+    Ok(())
+}
+
+pub fn pending_verify_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("pending_backup_verify.txt")
+}
+
+pub fn last_backup_error_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("last_backup_error.txt")
+}
+
+pub fn read_pending_verify(data_dir: &Path) -> String {
+    fs::read_to_string(pending_verify_path(data_dir)).unwrap_or_default()
+}
+
+pub fn write_pending_verify(data_dir: &Path, path: &str) -> AppResult<()> {
+    if path.trim().is_empty() {
+        let p = pending_verify_path(data_dir);
+        if p.exists() {
+            fs::remove_file(p)?;
+        }
+        return Ok(());
+    }
+    fs::write(pending_verify_path(data_dir), path)?;
+    Ok(())
+}
+
+pub fn read_last_backup_error(data_dir: &Path) -> String {
+    fs::read_to_string(last_backup_error_path(data_dir)).unwrap_or_default()
+}
+
+pub fn write_last_backup_error(data_dir: &Path, message: &str) -> AppResult<()> {
+    if message.trim().is_empty() {
+        let p = last_backup_error_path(data_dir);
+        if p.exists() {
+            fs::remove_file(p)?;
+        }
+        return Ok(());
+    }
+    fs::write(last_backup_error_path(data_dir), message)?;
     Ok(())
 }
 
@@ -303,6 +399,10 @@ pub fn health(
     }
     if !pending_verify.is_empty() {
         warnings.push("A backup was written while the vault was locked and will be verified on the next unlock.".into());
+    }
+    let last_error = read_last_backup_error(data_dir);
+    if !last_error.trim().is_empty() {
+        warnings.push(format!("Last backup error: {}", last_error.trim()));
     }
     BackupHealth {
         newest_backup_at: newest,
