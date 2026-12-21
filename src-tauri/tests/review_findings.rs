@@ -637,3 +637,57 @@ fn finding_10_sleep_and_session_lock_messages_and_boxed_dek() {
     let lock_at = new_fn.find("lock_bytes").unwrap();
     assert!(box_at < lock_at, "the DEK must be boxed before VirtualLock");
 }
+
+/// Finding 11: edit loads only non-secret fields and saving sends only changed secrets.
+#[test]
+fn finding_11_edit_does_not_return_or_require_plaintext_secrets() {
+    let app = repo_file("src/App.tsx");
+    assert!(app.contains("unchanged"));
+    assert!(app.contains("Replace"));
+    assert!(app.contains("saveItemEdit"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+    vault.create_vault("MasterPassword-TEST").unwrap();
+    let saved = vault
+        .save_item(sample_item(
+            "Edit Login",
+            "edit-user",
+            "Made-up-Edit-Password-12!",
+            "secret-edit-note",
+        ))
+        .unwrap();
+    let view = vault.get_item_for_edit(&saved.id).unwrap();
+    let json = serde_json::to_string(&view).unwrap();
+    assert!(!json.contains("Made-up-Edit-Password-12!"));
+    assert!(!json.contains("secret-edit-note"));
+    assert!(!json.contains("JBSWY3DPEHPK3PXP"));
+    assert!(view.has_password);
+    assert!(view.has_notes);
+    assert_eq!(view.username, "edit-user");
+
+    let mut edited = view.clone();
+    edited.title = "Edit Login renamed".into();
+    vault
+        .save_item_edit(edited, strongbox_lib::models::ItemSecretPatch::default())
+        .unwrap();
+    let kept = vault.get_item(&saved.id).unwrap();
+    assert_eq!(kept.payload.title, "Edit Login renamed");
+    assert_eq!(kept.payload.password, "Made-up-Edit-Password-12!");
+    assert_eq!(kept.payload.notes, "secret-edit-note");
+    assert!(kept.payload.totp.contains("JBSWY3DPEHPK3PXP"));
+
+    let view = vault.get_item_for_edit(&saved.id).unwrap();
+    vault
+        .save_item_edit(
+            view,
+            strongbox_lib::models::ItemSecretPatch {
+                password: Some("Made-up-Edit-Password-NEW!".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let changed = vault.get_item(&saved.id).unwrap();
+    assert_eq!(changed.payload.password, "Made-up-Edit-Password-NEW!");
+    assert_eq!(changed.payload.notes, "secret-edit-note");
+}

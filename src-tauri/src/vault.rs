@@ -428,6 +428,66 @@ impl VaultService {
         Ok(code)
     }
 
+    pub fn get_item_for_edit(&self, id: &str) -> AppResult<ItemEditView> {
+        let mut item = self.get_item(id)?;
+        let view = item.edit_view();
+        zeroize_payload(&mut item.payload);
+        Ok(view)
+    }
+
+    pub fn save_item_edit(&mut self, view: ItemEditView, secrets: ItemSecretPatch) -> AppResult<VaultItem> {
+        self.require_unlocked()?;
+        let mut item = if view.id.trim().is_empty() {
+            VaultItem {
+                id: String::new(),
+                category: view.category,
+                favorite: view.favorite,
+                created_at: 0,
+                updated_at: 0,
+                unreadable: false,
+                payload: ItemPayload::default(),
+            }
+        } else {
+            self.get_item(&view.id)?
+        };
+        item.category = view.category;
+        item.favorite = view.favorite;
+        item.payload.title = view.title;
+        item.payload.username = view.username;
+        item.payload.url = view.url;
+        item.payload.tags = view.tags;
+        item.payload.cardholder = view.cardholder;
+        item.payload.card_expiry = view.card_expiry;
+        if let Some(value) = secrets.password {
+            item.payload.password = value;
+        }
+        if let Some(value) = secrets.notes {
+            item.payload.notes = value;
+        }
+        if let Some(value) = secrets.totp {
+            item.payload.totp = value;
+        }
+        if let Some(value) = secrets.card_number {
+            item.payload.card_number = value;
+        }
+        if let Some(value) = secrets.card_cvv {
+            item.payload.card_cvv = value;
+        }
+        if let Some(value) = secrets.card_pin {
+            item.payload.card_pin = value;
+        }
+        if let Some(value) = secrets.api_key {
+            item.payload.api_key = value;
+        }
+        if let Some(value) = secrets.api_secret {
+            item.payload.api_secret = value;
+        }
+        if let Some(value) = secrets.license_key {
+            item.payload.license_key = value;
+        }
+        self.save_item(item)
+    }
+
     pub fn save_item(&mut self, mut item: VaultItem) -> AppResult<VaultItem> {
         self.require_unlocked()?;
         if item.unreadable {

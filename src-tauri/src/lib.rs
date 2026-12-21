@@ -116,6 +116,7 @@ pub fn run() {
             commands::list_tags,
             commands::get_item_detail,
             commands::get_item_for_edit,
+            commands::save_item_edit,
             commands::reveal_secret,
             commands::copy_secret_to_clipboard,
             commands::save_item,

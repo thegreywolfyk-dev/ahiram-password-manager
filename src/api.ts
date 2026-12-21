@@ -10,6 +10,8 @@ import type {
   ImportCommitResult,
   ImportPreview,
   ItemDetailView,
+  ItemEditView,
+  ItemSecretPatch,
   PasswordStrength,
   ItemSummary,
   TotpCode,
@@ -50,7 +52,9 @@ const native = {
     }),
   listTags: () => invoke<string[]>("list_tags"),
   getItemDetail: (id: string) => invoke<ItemDetailView>("get_item_detail", { id }),
-  getItemForEdit: (id: string) => invoke<VaultItem>("get_item_for_edit", { id }),
+  getItemForEdit: (id: string) => invoke<ItemEditView>("get_item_for_edit", { id }),
+  saveItemEdit: (item: ItemEditView, secrets: ItemSecretPatch) =>
+    invoke<ItemDetailView>("save_item_edit", { item, secrets }),
   revealSecret: (id: string, field: string) => invoke<string>("reveal_secret", { id, field }),
   copySecret: (itemId: string, field: string) =>
     invoke<void>("copy_secret_to_clipboard", { itemId, field }),
