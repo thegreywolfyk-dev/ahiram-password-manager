@@ -59,10 +59,12 @@ pub struct VaultService {
     kit_path: PathBuf,
     boot_id_override: Option<i64>,
     now_override: Option<i64>,
+    restore_recovery_notice: Option<String>,
 }
 
 impl VaultService {
     pub fn new(data_dir: PathBuf) -> Self {
+        let restore_recovery_notice = backup::recover_interrupted_restore(&data_dir).ok().flatten();
         let _ = header::recover_header(&data_dir);
         let kit_path = read_saved_emergency_kit_path(&data_dir).unwrap_or_default();
         let settings = load_local_settings(&data_dir);
@@ -78,6 +80,7 @@ impl VaultService {
             kit_path,
             boot_id_override: None,
             now_override: None,
+            restore_recovery_notice,
         }
     }
 
@@ -135,6 +138,7 @@ impl VaultService {
             test_version_banner_text: TEST_VERSION_BANNER_TEXT.into(),
             os: osinfo::capabilities(),
             restore_safety_copy: None,
+            restore_recovery_notice: self.restore_recovery_notice.clone(),
         })
     }
 
