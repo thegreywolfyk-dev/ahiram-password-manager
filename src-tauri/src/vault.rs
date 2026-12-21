@@ -735,18 +735,14 @@ impl VaultService {
         master_password: &str,
         secret_key: &str,
     ) -> AppResult<()> {
-        let empty = !header::header_path(&self.data_dir).exists() && !vault_db_path(&self.data_dir).exists();
-        self.restore_backup(backup_path)?;
-        if let Err(err) = self.unlock(master_password, Some(secret_key)) {
-            self.lock();
-            if empty {
-                let _ = fs::remove_file(vault_db_path(&self.data_dir));
-                let _ = fs::remove_file(header::header_path(&self.data_dir));
-                let _ = fs::remove_file(crate::paths::secret_key_path(&self.data_dir));
-            }
-            return Err(err);
-        }
-        Ok(())
+        self.lock();
+        backup::restore_backup_checked(
+            &self.data_dir,
+            backup_path,
+            Some(master_password),
+            Some(secret_key),
+        )?;
+        self.unlock(master_password, Some(secret_key))
     }
 
     pub fn save_emergency_kit(&mut self, secret_key: &str) -> AppResult<String> {
