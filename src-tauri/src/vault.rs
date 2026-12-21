@@ -1,0 +1,885 @@
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use parking_lot::Mutex;
+use rusqlite::Connection;
+use uuid::Uuid;
+use zeroize::Zeroize;
+
+use crate::backup;
+use crate::clipboard;
+use crate::config::{TEST_VERSION_BANNER, TEST_VERSION_BANNER_TEXT};
+use crate::crypto::{
+    self, check_verifier, derive_kek, format_secret_key, generate_secret_key, make_verifier,
+    normalize_secret_key, unwrap_dek, vault_id_from_secret_key, wrap_dek, KdfParams, VaultKey, SALT_LEN,
+};
+use crate::db;
+use crate::emergency_kit;
+use crate::error::{AppError, AppResult};
+use crate::export;
+use crate::header::{
+    self, VaultHeader, VAULT_FORMAT_VERSION,
+};
+use crate::hello;
+use crate::import::{self, duplicate_key, ParsedImport};
+use crate::memprotect::LockedDek;
+use crate::models::*;
+use crate::osinfo;
+use crate::password_strength;
+use crate::paths::{self, emergency_kit_html_path, emergency_kit_path, local_settings_path, vault_db_path};
+use crate::totp;
+use crate::watchtower;
+
+const HELLO_MAX_AGE_SECS: i64 = 14 * 24 * 60 * 60;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RotationInterrupt {
+    None,
+    AfterNextWritten,
+    AfterHeaderReplaced,
+}
+
+pub struct PendingImport {
+    pub parsed: ParsedImport,
+    pub source_path: Option<PathBuf>,
+}
+
+pub struct VaultService {
+    pub data_dir: PathBuf,
+    conn: Option<Connection>,
+    dek: Option<LockedDek>,
+    summaries: Vec<ItemSummary>,
+    settings: AppSettings,
+    pending_imports: HashMap<String, PendingImport>,
+    last_activity: i64,
+    kdf_override: Option<KdfParams>,
+    kit_path: PathBuf,
+    boot_id_override: Option<i64>,
+}
+
+impl VaultService {
+    pub fn new(data_dir: PathBuf) -> Self {
+        let kit_path = emergency_kit_path(&data_dir).unwrap_or_else(|_| data_dir.join("Strongbox-Emergency-Kit.pdf"));
+        let settings = load_local_settings(&data_dir);
+        Self {
+            data_dir,
+            conn: None,
+            dek: None,
+            summaries: Vec::new(),
+            settings,
+            pending_imports: HashMap::new(),
+            last_activity: now_secs(),
+            kdf_override: None,
+            kit_path,
+            boot_id_override: None,
+        }
+    }
+
+    pub fn for_tests(data_dir: PathBuf) -> Self {
+        let mut svc = Self::new(data_dir);
+        svc.kdf_override = Some(KdfParams::for_tests());
+        svc
+    }
+
+    pub fn set_boot_id_for_tests(&mut self, boot_id: i64) {
+        self.boot_id_override = Some(boot_id);
+    }
+
+    fn boot_id(&self) -> i64 {
+        self.boot_id_override.unwrap_or_else(hello::current_boot_id)
+    }
+
+    pub fn status(&self) -> AppResult<VaultStatus> {
+        let initialized = header::header_path(&self.data_dir).exists() && vault_db_path(&self.data_dir).exists();
+        let hello = hello::status(&self.data_dir, self.settings.hello_enabled);
+        let mut hello_requires_master_password = false;
+        let vault_id = if initialized {
+            let header = header::read_header(&self.data_dir).ok();
+            if let Some(h) = header.as_ref() {
+                hello_requires_master_password = hello_needs_master_password(h, self.boot_id());
+            }
+            header.map(|h| h.vault_id)
+        } else {
+            None
+        };
+        Ok(VaultStatus {
+            initialized,
+            locked: self.dek.is_none(),
+            vault_id,
+            hello_available: hello.available,
+            hello_enabled: hello.enabled && !hello_requires_master_password,
+            hello_requires_master_password,
+            data_dir: self.data_dir.display().to_string(),
+            test_version_banner: TEST_VERSION_BANNER,
+            test_version_banner_text: TEST_VERSION_BANNER_TEXT.into(),
+            os: osinfo::capabilities(),
+        })
+    }
+
+    pub fn create_vault(&mut self, master_password: &str) -> AppResult<CreateVaultResult> {
+        password_strength::require_strong(master_password)?;
+        fs::create_dir_all(&self.data_dir)?;
+        if header::header_path(&self.data_dir).exists() {
+            return Err(AppError::VaultExists);
+        }
+        let secret_key = generate_secret_key();
+        let normalized = normalize_secret_key(&secret_key)?;
+        let vault_id = vault_id_from_secret_key(&normalized);
+        let salt = crypto::random_bytes(SALT_LEN);
+        let kdf = self.kdf_override.clone().unwrap_or_else(KdfParams::production);
+        let kek = derive_kek(master_password, &secret_key, &salt, &kdf)?;
+        let dek = VaultKey::generate();
+        let (wrap_nonce, wrapped_dek) = wrap_dek(&kek, &dek)?;
+        let (verifier_nonce, verifier_ct) = make_verifier(&dek)?;
+        let created_at = now_secs();
+
+        let header = VaultHeader {
+            vault_format_version: VAULT_FORMAT_VERSION,
+            vault_id: vault_id.clone(),
+            salt_hex: hex::encode(&salt),
+            kdf,
+            wrap_nonce_hex: hex::encode(&wrap_nonce),
+            wrapped_dek_hex: hex::encode(&wrapped_dek),
+            verifier_nonce_hex: hex::encode(&verifier_nonce),
+            verifier_ct_hex: hex::encode(&verifier_ct),
+            created_at,
+            last_master_password_at: created_at,
+            last_boot_id: self.boot_id(),
+        };
+        header::write_header_atomic(&self.data_dir, &header)?;
+
+        let conn = db::open_encrypted(&vault_db_path(&self.data_dir), &dek)?;
+        db::save_settings(&conn, &AppSettings::default())?;
+        db::checkpoint(&conn)?;
+
+        hello::store_secret_key(&self.data_dir, &format_secret_key(&normalized))?;
+        save_local_settings(&self.data_dir, &AppSettings::default())?;
+
+        self.conn = Some(conn);
+        self.dek = Some(LockedDek::new(dek));
+        self.summaries.clear();
+        self.settings = AppSettings::default();
+        self.touch();
+        let _ = self.run_daily_backup_if_needed();
+
+        Ok(CreateVaultResult {
+            secret_key: format_secret_key(&normalized),
+            vault_id,
+            created_at: format_unix(created_at),
+        })
+    }
+
+    pub fn unlock(&mut self, master_password: &str, secret_key: Option<&str>) -> AppResult<()> {
+        let header = header::read_header(&self.data_dir)?;
+        let stored = hello::load_secret_key(&self.data_dir)?;
+        let key_input = match secret_key {
+            Some(value) if !value.trim().is_empty() => value.to_string(),
+            _ => stored.ok_or_else(|| {
+                AppError::msg("Secret Key is required to unlock this vault on a new folder or PC")
+            })?,
+        };
+        let kek = derive_kek(master_password, &key_input, &header.salt()?, &header.kdf)?;
+        let dek = unwrap_dek(&kek, &header.wrap_nonce()?, &header.wrapped_dek()?)?;
+        check_verifier(&dek, &header.verifier_nonce()?, &header.verifier_ct()?)?;
+        self.finish_unlock(dek, true)
+    }
+
+    pub fn unlock_with_hello(&mut self) -> AppResult<()> {
+        let header = header::read_header(&self.data_dir)?;
+        if hello_needs_master_password(&header, self.boot_id()) {
+            return Err(AppError::msg(
+                "Master Password is required after a Windows restart and at least every 14 days",
+            ));
+        }
+        let mut raw = hello::unlock_with_hello(&self.data_dir)?;
+        let dek = VaultKey::from_slice(&raw)?;
+        raw.zeroize();
+        check_verifier(&dek, &header.verifier_nonce()?, &header.verifier_ct()?)?;
+        self.finish_unlock(dek, false)
+    }
+
+    fn finish_unlock(&mut self, dek: VaultKey, full_master_password: bool) -> AppResult<()> {
+        let conn = db::open_encrypted(&vault_db_path(&self.data_dir), &dek)?;
+        self.settings = db::load_settings(&conn).unwrap_or_else(|_| load_local_settings(&self.data_dir));
+        save_local_settings(&self.data_dir, &self.settings)?;
+        self.dek = Some(LockedDek::new(dek));
+        self.conn = Some(conn);
+        self.reload_summaries()?;
+        if full_master_password {
+            let mut header = header::read_header(&self.data_dir)?;
+            header.last_master_password_at = now_secs();
+            header.last_boot_id = self.boot_id();
+            header::write_header_atomic(&self.data_dir, &header)?;
+        }
+        self.touch();
+        let _ = self.verify_pending_backup();
+        let _ = self.run_daily_backup_if_needed();
+        Ok(())
+    }
+
+    pub fn lock(&mut self) {
+        let _ = clipboard::clear_copied_secret_if_unchanged();
+        if let Some(conn) = self.conn.take() {
+            let _ = db::checkpoint(&conn);
+        }
+        self.dek.take();
+        self.summaries.clear();
+        for pending in self.pending_imports.values_mut() {
+            for item in &mut pending.parsed.items {
+                zeroize_payload(&mut item.payload);
+            }
+        }
+        self.pending_imports.clear();
+    }
+
+    pub fn touch(&mut self) {
+        self.last_activity = now_secs();
+    }
+
+    pub fn maybe_autolock(&mut self) -> bool {
+        if self.dek.is_none() {
+            return false;
+        }
+        let minutes = self.settings.auto_lock_minutes.max(1) as i64;
+        if now_secs() - self.last_activity >= minutes * 60 {
+            self.lock();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn settings(&self) -> AppResult<AppSettings> {
+        Ok(self.settings.clone())
+    }
+
+    pub fn update_settings(&mut self, settings: AppSettings) -> AppResult<AppSettings> {
+        self.require_unlocked()?;
+        let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
+        db::save_settings(conn, &settings)?;
+        save_local_settings(&self.data_dir, &settings)?;
+        if !settings.hello_enabled {
+            hello::disable_hello(&self.data_dir)?;
+        }
+        self.settings = settings.clone();
+        self.touch();
+        Ok(settings)
+    }
+
+    pub fn enable_hello(&mut self) -> AppResult<HelloStatus> {
+        self.require_unlocked()?;
+        let dek = self.dek.as_ref().ok_or(AppError::Locked)?;
+        hello::enable_hello(&self.data_dir, dek.expose())?;
+        self.settings.hello_enabled = true;
+        if let Some(conn) = self.conn.as_ref() {
+            db::save_settings(conn, &self.settings)?;
+        }
+        save_local_settings(&self.data_dir, &self.settings)?;
+        Ok(hello::status(&self.data_dir, true))
+    }
+
+    pub fn change_master_password(
+        &mut self,
+        current_password: &str,
+        new_password: &str,
+        secret_key: Option<&str>,
+    ) -> AppResult<()> {
+        self.change_master_password_with_interrupt(current_password, new_password, secret_key, RotationInterrupt::None)
+    }
+
+    pub fn change_master_password_with_interrupt(
+        &mut self,
+        current_password: &str,
+        new_password: &str,
+        secret_key: Option<&str>,
+        interrupt: RotationInterrupt,
+    ) -> AppResult<()> {
+        self.require_unlocked()?;
+        password_strength::require_strong(new_password)?;
+        let mut header = header::read_header(&self.data_dir)?;
+        let stored = hello::load_secret_key(&self.data_dir)?;
+        let key_input = match secret_key {
+            Some(value) if !value.trim().is_empty() => value.to_string(),
+            _ => stored.ok_or_else(|| AppError::msg("Secret Key is required to change the Master Password"))?,
+        };
+        let current_kek = derive_kek(current_password, &key_input, &header.salt()?, &header.kdf)?;
+        let unwrapped = unwrap_dek(&current_kek, &header.wrap_nonce()?, &header.wrapped_dek()?)?;
+        let current_dek = self.dek.as_ref().ok_or(AppError::Locked)?;
+        if unwrapped.0 != *current_dek.expose() {
+            return Err(AppError::AuthFailed);
+        }
+
+        let new_salt = crypto::random_bytes(SALT_LEN);
+        let new_kek = derive_kek(new_password, &key_input, &new_salt, &header.kdf)?;
+        let (wrap_nonce, wrapped_dek) = wrap_dek(&new_kek, current_dek.key())?;
+        header.salt_hex = hex::encode(new_salt);
+        header.wrap_nonce_hex = hex::encode(wrap_nonce);
+        header.wrapped_dek_hex = hex::encode(wrapped_dek);
+        header.last_master_password_at = now_secs();
+
+        header::write_header_next_only(&self.data_dir, &header)?;
+        if interrupt == RotationInterrupt::AfterNextWritten {
+            return Err(AppError::msg("simulated interrupt after writing next header"));
+        }
+        header::promote_next_header(&self.data_dir)?;
+        if interrupt == RotationInterrupt::AfterHeaderReplaced {
+            return Err(AppError::msg("simulated interrupt after replacing header"));
+        }
+        let bak = header::header_bak_path(&self.data_dir);
+        if bak.exists() {
+            fs::remove_file(bak)?;
+        }
+        self.touch();
+        Ok(())
+    }
+
+    pub fn list_items(&self, query: Option<&str>, category: Option<&str>, tag: Option<&str>, favorites_only: bool) -> AppResult<Vec<ItemSummary>> {
+        self.require_unlocked()?;
+        let q = query.unwrap_or("").trim().to_lowercase();
+        let mut out = Vec::new();
+        for item in &self.summaries {
+            if favorites_only && !item.favorite {
+                continue;
+            }
+            if let Some(cat) = category {
+                if item.category.as_str() != cat {
+                    continue;
+                }
+            }
+            if let Some(tag) = tag {
+                if !item.tags.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
+                    continue;
+                }
+            }
+            if !q.is_empty() {
+                let hay = format!("{} {} {} {}", item.title, item.subtitle, item.url, item.tags.join(" ")).to_lowercase();
+                if !hay.contains(&q) {
+                    continue;
+                }
+            }
+            out.push(item.clone());
+        }
+        out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        Ok(out)
+    }
+
+    pub fn all_tags(&self) -> AppResult<Vec<String>> {
+        self.require_unlocked()?;
+        let mut tags: Vec<String> = self.summaries.iter().flat_map(|i| i.tags.clone()).collect();
+        tags.sort_by_key(|t| t.to_lowercase());
+        tags.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        Ok(tags)
+    }
+
+    pub fn get_item(&self, id: &str) -> AppResult<VaultItem> {
+        self.require_unlocked()?;
+        let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
+        db::get_item(conn, id)
+    }
+
+    pub fn get_item_detail(&self, id: &str) -> AppResult<ItemDetailView> {
+        let mut item = self.get_item(id)?;
+        let view = item.detail_view();
+        zeroize_payload(&mut item.payload);
+        Ok(view)
+    }
+
+    pub fn reveal_secret(&self, id: &str, field: &str) -> AppResult<String> {
+        let mut item = self.get_item(id)?;
+        let value = item
+            .secret_field(field)
+            .ok_or_else(|| AppError::msg("Unknown secret field"))?
+            .to_string();
+        zeroize_payload(&mut item.payload);
+        Ok(value)
+    }
+
+    pub fn copy_secret_to_clipboard(&self, id: &str, field: &str) -> AppResult<()> {
+        let settings = self.settings.clone();
+        if field == "totp_code" {
+            if !self.settings.totp_enabled {
+                return Err(AppError::msg("Two-factor codes are turned off in Settings"));
+            }
+            let mut item = self.get_item(id)?;
+            let code = totp::current_code(&item.payload.totp, now_secs() as u64)?;
+            zeroize_payload(&mut item.payload);
+            return clipboard::copy_secret(&code.code, settings.clipboard_clear_seconds);
+        }
+        let mut value = self.reveal_secret(id, field)?;
+        let secret = matches!(
+            field,
+            "password" | "card_number" | "card_cvv" | "card_pin" | "api_key" | "api_secret" | "license_key" | "totp" | "notes"
+        );
+        let result = if secret {
+            clipboard::copy_secret(&value, settings.clipboard_clear_seconds)
+        } else {
+            clipboard::copy_plain(&value)
+        };
+        value.zeroize();
+        result
+    }
+
+    pub fn totp_code(&self, id: &str) -> AppResult<TotpCode> {
+        if !self.settings.totp_enabled {
+            return Err(AppError::msg("Two-factor codes are turned off in Settings"));
+        }
+        let mut item = self.get_item(id)?;
+        let code = totp::current_code(&item.payload.totp, now_secs() as u64)?;
+        zeroize_payload(&mut item.payload);
+        Ok(code)
+    }
+
+    pub fn save_item(&mut self, mut item: VaultItem) -> AppResult<VaultItem> {
+        self.require_unlocked()?;
+        if item.payload.title.trim().is_empty() {
+            return Err(AppError::msg("Title is required"));
+        }
+        let now = now_secs();
+        if item.id.trim().is_empty() {
+            item.id = Uuid::new_v4().to_string();
+            item.created_at = now;
+        } else if let Ok(existing) = self.get_item(&item.id) {
+            item.created_at = existing.created_at;
+        } else {
+            item.created_at = now;
+        }
+        item.updated_at = now;
+        let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
+        db::upsert_item(conn, &item)?;
+        db::checkpoint(conn)?;
+        self.reload_summaries()?;
+        self.touch();
+        Ok(item)
+    }
+
+    pub fn delete_item(&mut self, id: &str) -> AppResult<()> {
+        self.require_unlocked()?;
+        let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
+        db::delete_item(conn, id)?;
+        self.reload_summaries()?;
+        self.touch();
+        Ok(())
+    }
+
+    pub fn toggle_favorite(&mut self, id: &str) -> AppResult<ItemDetailView> {
+        let mut item = self.get_item(id)?;
+        item.favorite = !item.favorite;
+        self.save_item(item)?;
+        self.get_item_detail(id)
+    }
+
+    pub fn watchtower(&self) -> AppResult<WatchtowerReport> {
+        self.require_unlocked()?;
+        let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
+        let mut items = db::list_items(conn)?;
+        let report = watchtower::analyze(&items);
+        for item in &mut items {
+            zeroize_payload(&mut item.payload);
+        }
+        Ok(report)
+    }
+
+    pub fn preview_import(&mut self, csv_text: &str, source_path: Option<PathBuf>) -> AppResult<ImportPreview> {
+        self.require_unlocked()?;
+        let parsed = import::parse_csv(csv_text, now_secs())?;
+        let existing = self.load_all_items()?;
+        let existing_keys: HashMap<String, ()> = existing.iter().map(|i| (duplicate_key(i), ())).collect();
+        let mut duplicates = Vec::new();
+        for item in &parsed.items {
+            if existing_keys.contains_key(&duplicate_key(item)) {
+                duplicates.push(ImportDuplicate {
+                    title: item.payload.title.clone(),
+                    username: item.payload.username.clone(),
+                    url: item.payload.url.clone(),
+                });
+            }
+        }
+        let sample_titles = parsed.items.iter().take(8).map(|i| i.payload.title.clone()).collect();
+        let import_id = Uuid::new_v4().to_string();
+        let preview = ImportPreview {
+            import_id: import_id.clone(),
+            format: parsed.format.clone(),
+            total: parsed.items.len() + parsed.skipped,
+            importable: parsed.items.len(),
+            skipped: parsed.skipped,
+            duplicates,
+            sample_titles,
+            source_path: source_path.as_ref().map(|p| p.display().to_string()),
+        };
+        self.pending_imports.insert(import_id, PendingImport { parsed, source_path });
+        Ok(preview)
+    }
+
+    pub fn commit_import(&mut self, import_id: &str, policy: DuplicatePolicy) -> AppResult<ImportCommitResult> {
+        self.require_unlocked()?;
+        let pending = self
+            .pending_imports
+            .remove(import_id)
+            .ok_or_else(|| AppError::msg("Import preview expired. Choose the CSV again."))?;
+        let existing = self.load_all_items()?;
+        let mut imported = 0usize;
+        let mut skipped = pending.parsed.skipped;
+        let mut overwritten = 0usize;
+        for mut incoming in pending.parsed.items {
+            let key = duplicate_key(&incoming);
+            if let Some(found) = existing.iter().find(|i| duplicate_key(i) == key).cloned() {
+                match policy {
+                    DuplicatePolicy::Skip => {
+                        skipped += 1;
+                        continue;
+                    }
+                    DuplicatePolicy::Overwrite => {
+                        incoming.id = found.id;
+                        incoming.created_at = found.created_at;
+                        incoming.favorite = incoming.favorite || found.favorite;
+                        self.save_item(incoming)?;
+                        overwritten += 1;
+                        continue;
+                    }
+                    DuplicatePolicy::KeepBoth => {}
+                }
+            }
+            incoming.id.clear();
+            self.save_item(incoming)?;
+            imported += 1;
+        }
+        let _ = self.run_daily_backup_if_needed();
+        Ok(ImportCommitResult {
+            imported,
+            skipped,
+            overwritten,
+            source_path: pending.source_path.map(|p| p.display().to_string()),
+            plaintext_csv_warning: "The CSV file on disk still contains unencrypted passwords. Delete it now if you no longer need it. Deleting a file on an SSD does not guarantee forensic erasure.".into(),
+        })
+    }
+
+    pub fn create_backup(&mut self, destination: Option<&Path>) -> AppResult<BackupInfo> {
+        self.require_unlocked()?;
+        if let Some(conn) = self.conn.as_ref() {
+            db::checkpoint(conn)?;
+        }
+        let dest = destination
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| backup::default_primary_dir(&self.data_dir, &self.settings.backup_primary_dir));
+        let info = backup::create_backup_in(&self.data_dir, &dest, self.settings.backup_keep, true)?;
+        if let Some(dek) = self.dek.as_ref() {
+            backup::verify_backup(Path::new(&info.path), dek.key())?;
+        }
+        Ok(info)
+    }
+
+    pub fn create_secondary_backup(&mut self) -> AppResult<BackupInfo> {
+        self.require_unlocked()?;
+        if self.settings.backup_secondary_dir.trim().is_empty() {
+            return Err(AppError::msg("Choose a secondary backup folder first"));
+        }
+        if let Some(conn) = self.conn.as_ref() {
+            db::checkpoint(conn)?;
+        }
+        let dest = PathBuf::from(&self.settings.backup_secondary_dir);
+        let info = backup::create_backup_in(&self.data_dir, &dest, self.settings.backup_keep, true)?;
+        if let Some(dek) = self.dek.as_ref() {
+            backup::verify_backup(Path::new(&info.path), dek.key())?;
+        }
+        self.settings.last_secondary_backup_at = now_secs();
+        self.settings.last_secondary_reminder_at = now_secs();
+        if let Some(conn) = self.conn.as_ref() {
+            db::save_settings(conn, &self.settings)?;
+        }
+        save_local_settings(&self.data_dir, &self.settings)?;
+        Ok(info)
+    }
+
+    pub fn list_backups(&self) -> AppResult<Vec<BackupInfo>> {
+        let dir = backup::default_primary_dir(&self.data_dir, &self.settings.backup_primary_dir);
+        backup::list_backups_in(&dir)
+    }
+
+    pub fn backup_health(&self) -> BackupHealth {
+        backup::health(
+            &self.data_dir,
+            &self.settings.backup_primary_dir,
+            &self.settings.backup_secondary_dir,
+            self.settings.last_secondary_backup_at,
+            self.settings.last_secondary_reminder_at,
+            &self.settings.pending_backup_verify,
+            now_secs(),
+        )
+    }
+
+    pub fn run_daily_backup_if_needed(&mut self) -> AppResult<Option<BackupInfo>> {
+        if !header::header_path(&self.data_dir).exists() {
+            return Ok(None);
+        }
+        let health = self.backup_health();
+        let due = health.newest_age_days.map(|d| d >= 1).unwrap_or(true);
+        if !due {
+            return Ok(None);
+        }
+        if let Some(conn) = self.conn.as_ref() {
+            let _ = db::checkpoint(conn);
+        }
+        let dest = backup::default_primary_dir(&self.data_dir, &self.settings.backup_primary_dir);
+        let info = backup::create_backup_in(&self.data_dir, &dest, self.settings.backup_keep.max(14), true)?;
+        if let Some(dek) = self.dek.as_ref() {
+            backup::verify_backup(Path::new(&info.path), dek.key())?;
+            self.settings.pending_backup_verify.clear();
+        } else {
+            self.settings.pending_backup_verify = info.path.clone();
+        }
+        save_local_settings(&self.data_dir, &self.settings)?;
+        if let Some(conn) = self.conn.as_ref() {
+            let _ = db::save_settings(conn, &self.settings);
+        }
+        Ok(Some(info))
+    }
+
+    fn verify_pending_backup(&mut self) -> AppResult<()> {
+        if self.settings.pending_backup_verify.trim().is_empty() {
+            return Ok(());
+        }
+        let path = PathBuf::from(&self.settings.pending_backup_verify);
+        if let Some(dek) = self.dek.as_ref() {
+            backup::verify_backup(&path, dek.key())?;
+            self.settings.pending_backup_verify.clear();
+            if let Some(conn) = self.conn.as_ref() {
+                db::save_settings(conn, &self.settings)?;
+            }
+            save_local_settings(&self.data_dir, &self.settings)?;
+        }
+        Ok(())
+    }
+
+    pub fn refresh_backups_after_password_change(&mut self) -> AppResult<BackupInfo> {
+        self.require_unlocked()?;
+        let primary = backup::default_primary_dir(&self.data_dir, &self.settings.backup_primary_dir);
+        let _ = backup::delete_backups_in(&primary);
+        if !self.settings.backup_secondary_dir.trim().is_empty() {
+            let _ = backup::delete_backups_in(Path::new(&self.settings.backup_secondary_dir));
+        }
+        let _ = backup::delete_backups_in(&crate::paths::backups_dir(&self.data_dir));
+        self.create_backup(None)
+    }
+
+    pub fn export_encrypted(&mut self, dest: &Path) -> AppResult<ExportResult> {
+        self.require_unlocked()?;
+        if let Some(conn) = self.conn.as_ref() {
+            db::checkpoint(conn)?;
+        }
+        export::write_encrypted_archive(&self.data_dir, dest)?;
+        Ok(ExportResult {
+            path: dest.display().to_string(),
+            encrypted: true,
+            warning: "This archive is encrypted with your current Master Password and Secret Key.".into(),
+        })
+    }
+
+    pub fn export_plaintext_csv(&mut self, dest: &Path) -> AppResult<ExportResult> {
+        self.require_unlocked()?;
+        let mut items = self.load_all_items()?;
+        export::write_plaintext_csv(dest, &items)?;
+        for item in &mut items {
+            zeroize_payload(&mut item.payload);
+        }
+        Ok(ExportResult {
+            path: dest.display().to_string(),
+            encrypted: false,
+            warning: "This CSV is unencrypted. Anyone who opens the file can read every password. Delete it after use. Deleting a file on an SSD does not guarantee forensic erasure.".into(),
+        })
+    }
+
+    pub fn import_encrypted_archive(
+        &mut self,
+        archive: &Path,
+        master_password: &str,
+        secret_key: &str,
+    ) -> AppResult<()> {
+        if header::header_path(&self.data_dir).exists() || vault_db_path(&self.data_dir).exists() {
+            return Err(AppError::msg("Encrypted import needs an empty folder with no existing vault"));
+        }
+        export::read_encrypted_archive(archive, &self.data_dir)?;
+        self.unlock(master_password, Some(secret_key))
+    }
+
+    pub fn import_strongbox_csv_items(&mut self, items: Vec<VaultItem>) -> AppResult<usize> {
+        self.require_unlocked()?;
+        let mut count = 0;
+        for item in items {
+            self.save_item(item)?;
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    pub fn restore_backup(&mut self, backup_path: &Path) -> AppResult<()> {
+        self.lock();
+        backup::restore_backup(&self.data_dir, backup_path)
+    }
+
+    pub fn save_emergency_kit(&mut self, secret_key: &str) -> AppResult<String> {
+        let header = header::read_header(&self.data_dir)?;
+        let kit_path = emergency_kit_path(&self.data_dir)?;
+        let html_path = emergency_kit_html_path(&self.data_dir)?;
+        emergency_kit::write_emergency_kit_pdf(
+            &kit_path,
+            &header.vault_id,
+            secret_key,
+            &format_unix(header.created_at),
+            &self.data_dir.display().to_string(),
+        )?;
+        emergency_kit::write_emergency_kit_html(
+            &html_path,
+            &header.vault_id,
+            secret_key,
+            &format_unix(header.created_at),
+        )?;
+        self.kit_path = kit_path.clone();
+        Ok(kit_path.display().to_string())
+    }
+
+    pub fn delete_emergency_kit_files(&self) -> AppResult<()> {
+        let pdf = emergency_kit_path(&self.data_dir)?;
+        let html = emergency_kit_html_path(&self.data_dir)?;
+        if pdf.exists() {
+            fs::remove_file(pdf)?;
+        }
+        if html.exists() {
+            fs::remove_file(html)?;
+        }
+        Ok(())
+    }
+
+    pub fn emergency_kit_path(&self) -> PathBuf {
+        self.kit_path.clone()
+    }
+
+    pub fn stored_secret_key_available(&self) -> bool {
+        hello::load_secret_key(&self.data_dir).ok().flatten().is_some()
+    }
+
+    fn reload_summaries(&mut self) -> AppResult<()> {
+        let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
+        let mut items = db::list_items(conn)?;
+        self.summaries = items.iter().map(|i| i.summary()).collect();
+        for item in &mut items {
+            zeroize_payload(&mut item.payload);
+        }
+        Ok(())
+    }
+
+    fn load_all_items(&self) -> AppResult<Vec<VaultItem>> {
+        let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
+        db::list_items(conn)
+    }
+
+    fn require_unlocked(&self) -> AppResult<()> {
+        if self.dek.is_none() {
+            Err(AppError::Locked)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl Drop for VaultService {
+    fn drop(&mut self) {
+        self.lock();
+    }
+}
+
+fn hello_needs_master_password(header: &VaultHeader, boot_id: i64) -> bool {
+    if header.last_boot_id != boot_id {
+        return true;
+    }
+    now_secs() - header.last_master_password_at >= HELLO_MAX_AGE_SECS
+}
+
+fn zeroize_payload(payload: &mut ItemPayload) {
+    payload.title.zeroize();
+    payload.username.zeroize();
+    payload.password.zeroize();
+    payload.url.zeroize();
+    payload.notes.zeroize();
+    payload.totp.zeroize();
+    for tag in &mut payload.tags {
+        tag.zeroize();
+    }
+    payload.cardholder.zeroize();
+    payload.card_number.zeroize();
+    payload.card_expiry.zeroize();
+    payload.card_cvv.zeroize();
+    payload.card_pin.zeroize();
+    payload.api_key.zeroize();
+    payload.api_secret.zeroize();
+    payload.license_key.zeroize();
+}
+
+pub fn now_secs() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
+}
+
+fn format_unix(secs: i64) -> String {
+    if secs < 0 {
+        return secs.to_string();
+    }
+    let days = secs.div_euclid(86_400);
+    let tod = secs.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    let hour = tod / 3600;
+    let minute = (tod % 3600) / 60;
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02} UTC")
+}
+
+/// Convert days since Unix epoch to a UTC civil date. Public-domain algorithm.
+fn civil_from_days(days: i64) -> (i32, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    (year as i32, m as u32, d as u32)
+}
+
+fn load_local_settings(data_dir: &Path) -> AppSettings {
+    let path = local_settings_path(data_dir);
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_local_settings(data_dir: &Path, settings: &AppSettings) -> AppResult<()> {
+    fs::create_dir_all(data_dir)?;
+    fs::write(local_settings_path(data_dir), serde_json::to_vec_pretty(settings)?)?;
+    Ok(())
+}
+
+pub type SharedVault = Mutex<VaultService>;
+
+pub fn open_default() -> AppResult<SharedVault> {
+    let dir = paths::data_dir()?;
+    Ok(Mutex::new(VaultService::new(dir)))
+}
+
+pub fn delete_plaintext_csv(path: &Path) -> AppResult<()> {
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ext != "csv" {
+        return Err(AppError::msg("Only CSV import files can be deleted with this action"));
+    }
+    if !path.exists() {
+        return Err(AppError::msg("CSV file was not found"));
+    }
+    fs::remove_file(path)?;
+    Ok(())
+}

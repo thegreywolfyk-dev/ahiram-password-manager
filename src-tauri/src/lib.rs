@@ -1,0 +1,150 @@
+pub mod backup;
+pub mod clipboard;
+pub mod commands;
+pub mod config;
+pub mod crypto;
+pub mod db;
+pub mod emergency_kit;
+pub mod error;
+pub mod export;
+pub mod generator;
+pub mod header;
+pub mod hello;
+pub mod import;
+pub mod memprotect;
+pub mod models;
+pub mod osinfo;
+pub mod password_strength;
+pub mod paths;
+pub mod session;
+pub mod totp;
+pub mod vault;
+pub mod watchtower;
+pub mod wordlist;
+
+use std::sync::Arc;
+
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+use crate::commands::{protect_window_from_capture, register_shortcut, show_main_window, spawn_autolock, AppState};
+use crate::vault::open_default;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let vault = Arc::new(open_default().expect("failed to open Strongbox data directory"));
+    let vault_for_setup = vault.clone();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        show_main_window(app);
+                    }
+                })
+                .build(),
+        )
+        .manage(AppState { vault: vault.clone() })
+        .setup(move |app| {
+            spawn_autolock(app.handle().clone(), vault_for_setup.clone());
+            protect_window_from_capture(app.handle());
+
+            let show = MenuItem::with_id(app, "show", "Open Strongbox", true, None::<&str>)?;
+            let lock = MenuItem::with_id(app, "lock", "Lock vault", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show, &lock, &quit])?;
+
+            let vault_for_tray = vault_for_setup.clone();
+            let _tray = TrayIconBuilder::new()
+                .menu(&menu)
+                .tooltip("Strongbox")
+                .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "show" => show_main_window(app),
+                    "lock" => {
+                        vault_for_tray.lock().lock();
+                        let _ = app.emit("vault-locked", ());
+                        show_main_window(app);
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        show_main_window(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+
+            let shortcut = vault_for_setup
+                .lock()
+                .settings()
+                .map(|s| s.quick_search_shortcut)
+                .unwrap_or_else(|_| "Ctrl+Shift+Space".into());
+            register_shortcut(app.handle(), &shortcut);
+            let _ = app.global_shortcut();
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::vault_status,
+            commands::create_vault,
+            commands::unlock_vault,
+            commands::unlock_hello,
+            commands::lock_vault,
+            commands::touch_activity,
+            commands::stored_secret_key_available,
+            commands::list_items,
+            commands::list_tags,
+            commands::get_item_detail,
+            commands::get_item_for_edit,
+            commands::reveal_secret,
+            commands::copy_secret_to_clipboard,
+            commands::save_item,
+            commands::delete_item,
+            commands::toggle_favorite,
+            commands::generate_secret,
+            commands::generate_diceware,
+            commands::password_strength,
+            commands::totp_code,
+            commands::copy_generated_secret,
+            commands::preview_import,
+            commands::commit_import,
+            commands::delete_import_csv,
+            commands::change_master_password,
+            commands::watchtower_report,
+            commands::get_settings,
+            commands::update_settings,
+            commands::hello_status,
+            commands::enable_hello,
+            commands::create_backup,
+            commands::create_secondary_backup,
+            commands::list_backups,
+            commands::backup_health,
+            commands::refresh_backups_after_password_change,
+            commands::restore_backup,
+            commands::export_encrypted,
+            commands::export_plaintext_csv,
+            commands::import_encrypted_archive,
+            commands::save_emergency_kit,
+            commands::delete_emergency_kit,
+            commands::seed_demo_items,
+            commands::preview_sample_import,
+            commands::open_emergency_kit,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Strongbox");
+}

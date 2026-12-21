@@ -1,0 +1,36 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Dependencies
+node_modules
+dist
+dist-ssr
+
+# Rust
+src-tauri/target
+src-tauri/gen
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Local vault data (never commit real vaults)
+*.db
+*.db-wal
+*.db-shm
+*.header
+*.header.next
+*.header.bak
+secret_key.dpapi
+hello_dek.dpapi
+Strongbox-Emergency-Kit.pdf
+Strongbox-Emergency-Kit.html
