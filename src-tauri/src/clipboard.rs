@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
@@ -10,6 +10,23 @@ use crate::error::{AppError, AppResult};
 
 static COPY_GENERATION: AtomicU64 = AtomicU64::new(0);
 static LAST_SECRET_HASH: Mutex<Option<[u8; 32]>> = Mutex::new(None);
+const CLIPBOARD_RETRY_FOR: Duration = Duration::from_secs(5);
+const CLIPBOARD_RETRY_EVERY: Duration = Duration::from_millis(50);
+
+fn with_clipboard_retry<T>(mut op: impl FnMut() -> AppResult<T>) -> AppResult<T> {
+    let started = Instant::now();
+    loop {
+        match op() {
+            Ok(value) => return Ok(value),
+            Err(err) => {
+                if started.elapsed() >= CLIPBOARD_RETRY_FOR {
+                    return Err(err);
+                }
+                thread::sleep(CLIPBOARD_RETRY_EVERY);
+            }
+        }
+    }
+}
 
 pub fn hash_clipboard_text(value: &str) -> [u8; 32] {
     let digest = Sha256::digest(value.as_bytes());
@@ -36,10 +53,10 @@ pub fn copy_secret(value: &str, clear_after_secs: u32) -> AppResult<()> {
         if COPY_GENERATION.load(Ordering::SeqCst) != generation {
             return;
         }
-        if let Ok(current) = get_clipboard() {
+        if let Ok(current) = with_clipboard_retry(get_clipboard) {
             // Never wipe newer text the user copied after the secret.
             if should_clear_clipboard(&current, &expected_hash) {
-                let _ = set_clipboard("");
+                let _ = with_clipboard_retry(|| set_clipboard(""));
             }
         }
         let mut last = LAST_SECRET_HASH.lock();
@@ -70,6 +87,12 @@ pub fn clipboard_history_exclusion_formats_present() -> AppResult<bool> {
     }
 }
 
+/// Hold the clipboard open so tests can prove the retry path waits and then succeeds.
+#[cfg(windows)]
+pub fn hold_clipboard_open_for_tests(hold_for: Duration) -> AppResult<()> {
+    windows_clipboard::hold_open(hold_for)
+}
+
 pub fn clear_copied_secret_if_unchanged() -> AppResult<()> {
     let expected = {
         let last = LAST_SECRET_HASH.lock();
@@ -78,9 +101,9 @@ pub fn clear_copied_secret_if_unchanged() -> AppResult<()> {
     let Some(expected_hash) = expected else {
         return Ok(());
     };
-    if let Ok(current) = get_clipboard() {
+    if let Ok(current) = with_clipboard_retry(get_clipboard) {
         if should_clear_clipboard(&current, &expected_hash) {
-            set_clipboard("")?;
+            with_clipboard_retry(|| set_clipboard(""))?;
         }
     }
     let mut last = LAST_SECRET_HASH.lock();
@@ -209,6 +232,15 @@ mod windows_clipboard {
             }
             let _ = CloseClipboard();
             Ok(present)
+        }
+    }
+
+    pub fn hold_open(hold_for: Duration) -> AppResult<()> {
+        unsafe {
+            OpenClipboard(HWND(ptr::null_mut())).map_err(|e| AppError::msg(format!("OpenClipboard failed: {e}")))?;
+            thread::sleep(hold_for);
+            let _ = CloseClipboard();
+            Ok(())
         }
     }
 
