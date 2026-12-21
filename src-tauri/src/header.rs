@@ -140,6 +140,20 @@ pub fn rekey_staging_path(data_dir: &Path) -> PathBuf {
     data_dir.join("vault.rekey.db")
 }
 
+/// Remove an unfinished re-encrypted copy together with its journal. SQLite would replay a
+/// journal left by an earlier attempt into the next copy and damage it.
+pub fn remove_rekey_staging(data_dir: &Path) -> AppResult<()> {
+    for suffix in ["", "-journal", "-wal", "-shm"] {
+        let mut path = rekey_staging_path(data_dir).into_os_string();
+        path.push(suffix);
+        let path = PathBuf::from(path);
+        if path.exists() {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn rekey_marker_path(data_dir: &Path) -> PathBuf {
     data_dir.join("rekey-in-progress.json")
 }
@@ -163,7 +177,7 @@ fn recover_interrupted_rekey(data_dir: &Path) -> AppResult<()> {
     let marker_path = rekey_marker_path(data_dir);
     if !marker_path.exists() {
         // Without a marker nothing went live, so a leftover copy is only an unfinished attempt.
-        let _ = fs::remove_file(rekey_staging_path(data_dir));
+        let _ = remove_rekey_staging(data_dir);
         return Ok(());
     }
     let next = header_next_path(data_dir);
@@ -184,10 +198,7 @@ fn recover_interrupted_rekey(data_dir: &Path) -> AppResult<()> {
             "A vault key change was interrupted and the vault file is not one Strongbox recognizes. Nothing was deleted. Restore from a backup.",
         ));
     }
-    let staging = rekey_staging_path(data_dir);
-    if staging.exists() {
-        fs::remove_file(staging)?;
-    }
+    remove_rekey_staging(data_dir)?;
     fs::remove_file(marker_path)?;
     Ok(())
 }

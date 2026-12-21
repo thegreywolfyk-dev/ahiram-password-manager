@@ -90,11 +90,11 @@ pub fn migrate_legacy_vault_with_interrupt(new_dir: &Path, legacy_dir: &Path, in
     Ok(true)
 }
 
-/// Tell the user when an old copy of the vault could not be deleted.
+/// Tell the user when vault files are still in the old folder after a move.
 pub fn leftover_notice(new_dir: &Path, legacy_dir: &Path) -> Option<String> {
     if new_dir.join(MOVED_MARKER).exists() && vault_present(legacy_dir) {
         return Some(format!(
-            "Your vault was moved to {}. An old copy could not be deleted from {}. Strongbox will try again at the next start.",
+            "Your vault was moved to {}. Vault files that could not be deleted are still in {}. Strongbox removes only the copy it moved, and will try again at the next start.",
             new_dir.display(),
             legacy_dir.display()
         ));

@@ -359,7 +359,8 @@ pub fn restore_backup_checked_with_interrupt(
         let _ = clear_restore_marker(data_dir);
         return Err(err);
     }
-    clear_restore_marker(data_dir)?;
+    // The restore is complete. If the marker cannot be removed now, unlocking removes it.
+    let _ = clear_restore_marker(data_dir);
     Ok(safety)
 }
 
@@ -375,7 +376,9 @@ fn write_restore_marker(data_dir: &Path, safety: &Path, state: &str) -> AppResul
     header::write_file_durable(&restore_marker_path(data_dir), &serde_json::to_vec_pretty(&body)?)
 }
 
-fn clear_restore_marker(data_dir: &Path) -> AppResult<()> {
+/// Must also run once a vault has opened. A marker left behind would make a later start put
+/// the old vault back over newer changes.
+pub fn clear_restore_marker(data_dir: &Path) -> AppResult<()> {
     let path = restore_marker_path(data_dir);
     if path.exists() {
         fs::remove_file(path)?;
@@ -489,7 +492,8 @@ fn rollback_from_safety(data_dir: &Path, safety: &Path) -> AppResult<()> {
             replace_with_copy(&saved, &live)?;
         }
     }
-    header::recover_header(data_dir)?;
+    // The files are back. A problem they already had is reported by the next status check.
+    let _ = header::recover_header(data_dir);
     Ok(())
 }
 

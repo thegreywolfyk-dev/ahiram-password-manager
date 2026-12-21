@@ -250,6 +250,12 @@ impl VaultService {
 
     fn finish_unlock(&mut self, dek: VaultKey, full_master_password: bool) -> AppResult<()> {
         let conn = db::open_encrypted(&vault_db_path(&self.data_dir), &dek)?;
+        // The vault opens, so an earlier restore needs no undoing. This must succeed, because
+        // the marker would otherwise bring the old vault back at a later start.
+        backup::clear_restore_marker(&self.data_dir).map_err(|err| {
+            AppError::msg(format!("The vault is fine, but a leftover restore file could not be removed. Try again. {err}"))
+        })?;
+        self.restore_recovery_notice = None;
         self.settings = db::load_settings(&conn).unwrap_or_else(|_| load_local_settings(&self.data_dir));
         save_local_settings(&self.data_dir, &self.settings)?;
         self.dek = Some(LockedDek::new(dek));
@@ -462,7 +468,7 @@ impl VaultService {
             (_, Err(err)) => {
                 self.lock();
                 Err(AppError::msg(format!(
-                    "The vault was locked because it could not be reopened after the key change: {err}"
+                    "The vault was locked because it could not be reopened after the key change. Unlock with your new Master Password, or the old one if that is refused. {err}"
                 )))
             }
         }
@@ -477,9 +483,7 @@ impl VaultService {
         };
         let live = vault_db_path(&self.data_dir);
         let staging = header::rekey_staging_path(&self.data_dir);
-        if staging.exists() {
-            fs::remove_file(&staging)?;
-        }
+        header::remove_rekey_staging(&self.data_dir)?;
         fs::copy(&live, &staging)?;
         {
             let old_dek = self.dek.as_ref().ok_or(AppError::Locked)?;
@@ -517,10 +521,6 @@ impl VaultService {
     /// Returns whether that is the new key.
     fn reopen_after_key_change(&mut self, new_dek: VaultKey) -> AppResult<bool> {
         header::recover_header(&self.data_dir)?;
-        let staging = header::rekey_staging_path(&self.data_dir);
-        if staging.exists() {
-            let _ = fs::remove_file(staging);
-        }
         let header = header::read_header(&self.data_dir)?;
         let is_new = check_verifier(&new_dek, &header.verifier_nonce()?, &header.verifier_ct()?).is_ok();
         if is_new {

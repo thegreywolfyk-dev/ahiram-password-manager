@@ -53,17 +53,9 @@ pub fn copy_secret(value: &str, clear_after_secs: u32) -> AppResult<()> {
         if COPY_GENERATION.load(Ordering::SeqCst) != generation {
             return;
         }
-        if let Ok(current) = with_clipboard_retry(get_clipboard) {
-            // Never wipe newer text the user copied after the secret.
-            if should_clear_clipboard(&current, &expected_hash) {
-                let _ = with_clipboard_retry(|| set_clipboard(""));
-            }
-        }
-        let mut last = LAST_SECRET_HASH.lock();
-        if let Some(prev) = last.as_mut() {
-            prev.zeroize();
-        }
-        *last = None;
+        // Leaves newer text alone. If the clipboard stays busy, the hash is kept, so the next
+        // lock or quit tries again.
+        let _ = clear_copied_secret_if_unchanged();
     });
     Ok(())
 }

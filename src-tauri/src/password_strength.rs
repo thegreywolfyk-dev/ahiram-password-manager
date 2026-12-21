@@ -49,10 +49,11 @@ pub fn evaluate(password: &str) -> PasswordStrength {
         score = 0;
     }
     let long_enough = password.chars().count() >= MIN_LENGTH;
-    if !long_enough {
+    let accepted = long_enough && score >= MIN_ACCEPT_SCORE;
+    if !accepted {
+        // Never call a refused password "Strong".
         score = score.min(2);
     }
-    let accepted = score >= MIN_ACCEPT_SCORE;
     let label = match score {
         0 => "Very weak",
         1 => "Weak",

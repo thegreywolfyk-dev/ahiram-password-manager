@@ -336,7 +336,7 @@ fn lock_clears_in_memory_access() {
 fn master_password_change_rejects_old_password_and_keeps_items() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let created = vault.create_vault("OldMasterPassword").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-OLD").unwrap();
     vault
         .save_item(sample_item(
             "Rotation Login",
@@ -347,12 +347,12 @@ fn master_password_change_rejects_old_password_and_keeps_items() {
         .unwrap();
 
     vault
-        .change_master_password("OldMasterPassword", "NewMasterPassword", Some(&created.secret_key))
+        .change_master_password("Copper-Meadow-Lantern-91-OLD", "Violet-Harbor-Cactus-58-NEW", Some(&created.secret_key))
         .unwrap();
     vault.lock();
 
-    assert!(vault.unlock("OldMasterPassword", Some(&created.secret_key)).is_err());
-    vault.unlock("NewMasterPassword", Some(&created.secret_key)).unwrap();
+    assert!(vault.unlock("Copper-Meadow-Lantern-91-OLD", Some(&created.secret_key)).is_err());
+    vault.unlock("Violet-Harbor-Cactus-58-NEW", Some(&created.secret_key)).unwrap();
     let items = vault.list_items(Some("rotate-user"), None, None, false).unwrap();
     assert_eq!(items.len(), 1);
     let item = vault.get_item(&items[0].id).unwrap();
@@ -364,13 +364,13 @@ fn master_password_change_rejects_old_password_and_keeps_items() {
 fn interrupted_rotation_after_next_header_keeps_old_password() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let created = vault.create_vault("OldMasterPassword").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-OLD").unwrap();
     vault
         .save_item(sample_item("Keep", "keep-user", "keep-password", "note"))
         .unwrap();
     let err = vault.change_master_password_with_interrupt(
-        "OldMasterPassword",
-        "NewMasterPassword",
+        "Copper-Meadow-Lantern-91-OLD",
+        "Violet-Harbor-Cactus-58-NEW",
         Some(&created.secret_key),
         RotationInterrupt::AfterNextWritten,
     );
@@ -378,8 +378,8 @@ fn interrupted_rotation_after_next_header_keeps_old_password() {
     drop(vault);
 
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    assert!(vault.unlock("NewMasterPassword", Some(&created.secret_key)).is_err());
-    vault.unlock("OldMasterPassword", Some(&created.secret_key)).unwrap();
+    assert!(vault.unlock("Violet-Harbor-Cactus-58-NEW", Some(&created.secret_key)).is_err());
+    vault.unlock("Copper-Meadow-Lantern-91-OLD", Some(&created.secret_key)).unwrap();
     let items = vault.list_items(Some("keep-user"), None, None, false).unwrap();
     assert_eq!(items.len(), 1);
 }
@@ -388,13 +388,13 @@ fn interrupted_rotation_after_next_header_keeps_old_password() {
 fn interrupted_rotation_after_header_replace_uses_new_password() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let created = vault.create_vault("OldMasterPassword").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-OLD").unwrap();
     vault
         .save_item(sample_item("Keep", "keep-user", "keep-password", "note"))
         .unwrap();
     let err = vault.change_master_password_with_interrupt(
-        "OldMasterPassword",
-        "NewMasterPassword",
+        "Copper-Meadow-Lantern-91-OLD",
+        "Violet-Harbor-Cactus-58-NEW",
         Some(&created.secret_key),
         RotationInterrupt::AfterHeaderReplaced,
     );
@@ -402,8 +402,8 @@ fn interrupted_rotation_after_header_replace_uses_new_password() {
     drop(vault);
 
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    assert!(vault.unlock("OldMasterPassword", Some(&created.secret_key)).is_err());
-    vault.unlock("NewMasterPassword", Some(&created.secret_key)).unwrap();
+    assert!(vault.unlock("Copper-Meadow-Lantern-91-OLD", Some(&created.secret_key)).is_err());
+    vault.unlock("Violet-Harbor-Cactus-58-NEW", Some(&created.secret_key)).unwrap();
     let items = vault.list_items(Some("keep-user"), None, None, false).unwrap();
     assert_eq!(items.len(), 1);
     let item = vault.get_item(&items[0].id).unwrap();

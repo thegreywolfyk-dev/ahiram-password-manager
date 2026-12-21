@@ -131,3 +131,17 @@ fn a_backup_can_be_restored_over_an_unfinished_key_change() {
     restarted.lock();
     restarted.unlock(OLD, None).unwrap();
 }
+
+#[test]
+fn a_journal_left_by_an_earlier_attempt_does_not_spoil_the_next_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = new_vault(dir.path());
+    fs::write(dir.path().join("vault.rekey.db"), b"half-written copy").unwrap();
+    fs::write(dir.path().join("vault.rekey.db-journal"), b"journal of the half-written copy").unwrap();
+
+    vault.rotate_key_with_interrupt_for_tests(OLD, NEW, RotationInterrupt::None).unwrap();
+    assert_item_readable(&vault);
+    assert!(!dir.path().join("vault.rekey.db-journal").exists());
+    vault.lock();
+    vault.unlock(NEW, None).unwrap();
+}
