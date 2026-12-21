@@ -64,7 +64,7 @@ This VM is **Windows Server 2022 Datacenter, build 20348**. It is real Windows. 
 - `vault.header` stores the vault format version, Argon2id parameters, salt, wrapped DEK, and Hello policy timestamps. It does not store item secrets
 - Changing the Master Password re-wraps the DEK with a new KEK, fresh salt, and current Argon2id parameters. **Change the vault key too** creates a new DEK and re-encrypts the vault so an old backup plus the old password cannot open the current vault
 - Weak Master Passwords are refused on create and change using the zxcvbn estimator. A live strength meter and a 6-word EFF diceware generator are shown
-- Local vault in `%LocalAppData%\Strongbox` (override with `STRONGBOX_DATA_DIR`)
+- Local vault in `%LocalAppData%\StrongboxData` (override with `STRONGBOX_DATA_DIR`). The program folder `%LocalAppData%\Strongbox` is separate, so deleting the program files by hand cannot remove the vault. On first launch, an existing vault and backups in the old program folder are copied into `StrongboxData`, checked, and only then removed from the old folder.
 - Secret Key stored with Windows DPAPI, never as plaintext beside `vault.db`
 - Emergency Kit is shown at setup. Strongbox writes one printable PDF only when you choose a save location, warns about cloud-synced folders, and lets you view or delete the kit later from Settings after re-entering the Master Password
 - Auto-lock after 5 minutes of inactivity, plus a Lock button. Sleep and workstation-lock detection are implemented and still need a live test on a real PC
@@ -211,7 +211,7 @@ $env:STRONGBOX_DATA_DIR = "$env:TEMP\strongbox-dev"
 npm run tauri dev
 ```
 
-`STRONGBOX_DATA_DIR` keeps test data out of `%LocalAppData%\Strongbox`.
+`STRONGBOX_DATA_DIR` keeps test data out of `%LocalAppData%\StrongboxData`.
 
 Screenshot blocking makes ordinary screen capture of the window black. For local screenshots only:
 

@@ -62,7 +62,7 @@ Strongbox is a single-user offline desktop app.
 - Crypto: `argon2` Argon2id and `aes-gcm` AES-256-GCM in `crypto.rs`. No custom cipher.
 - Vault file: SQLCipher via `rusqlite` `bundled-sqlcipher-vendored-openssl` in `db.rs`.
 - Header: unencrypted `vault.header` in `header.rs` holds format version, KDF parameters, salt, wrapped DEK, and verifier. It does not hold item secrets.
-- Local files: `%LocalAppData%\Strongbox`, or `STRONGBOX_DATA_DIR`.
+- Local files: `%LocalAppData%\StrongboxData`, or `STRONGBOX_DATA_DIR`. The installer program folder remains `%LocalAppData%\Strongbox`.
 
 Key hierarchy:
 
