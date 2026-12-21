@@ -254,6 +254,18 @@ pub fn restore_backup(state: State<AppState>, path: String) -> AppResult<()> {
 }
 
 #[tauri::command]
+pub fn restore_from_backup(
+    state: State<AppState>,
+    path: String,
+    master_password: String,
+    secret_key: String,
+) -> AppResult<VaultStatus> {
+    let mut vault = state.vault.lock();
+    vault.restore_from_backup(PathBuf::from(path).as_path(), &master_password, &secret_key)?;
+    vault.status()
+}
+
+#[tauri::command]
 pub fn save_emergency_kit(state: State<AppState>, secret_key: String) -> AppResult<String> {
     state.vault.lock().save_emergency_kit(&secret_key)
 }

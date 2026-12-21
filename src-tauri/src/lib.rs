@@ -136,6 +136,7 @@ pub fn run() {
             commands::backup_health,
             commands::refresh_backups_after_password_change,
             commands::restore_backup,
+            commands::restore_from_backup,
             commands::export_encrypted,
             commands::export_plaintext_csv,
             commands::import_encrypted_archive,
