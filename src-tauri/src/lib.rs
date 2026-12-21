@@ -51,6 +51,12 @@ pub fn run() {
         .manage(AppState { vault: vault.clone() })
         .setup(move |app| {
             spawn_autolock(app.handle().clone(), vault_for_setup.clone());
+            let vault_for_power = vault_for_setup.clone();
+            let app_for_power = app.handle().clone();
+            crate::session::start_lock_listener(move || {
+                vault_for_power.lock().lock();
+                let _ = app_for_power.emit("vault-locked", ());
+            });
             protect_window_from_capture(app.handle());
 
             let show = MenuItem::with_id(app, "show", "Open Strongbox", true, None::<&str>)?;
