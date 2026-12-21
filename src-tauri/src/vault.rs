@@ -228,6 +228,9 @@ impl VaultService {
         save_local_settings(&self.data_dir, &self.settings)?;
         self.dek = Some(LockedDek::new(dek));
         self.conn = Some(conn);
+        if let Some(conn) = self.conn.as_ref() {
+            let _ = db::purge_expired_trash(conn, self.now());
+        }
         self.reload_summaries()?;
         if full_master_password {
             let mut header = header::read_header(&self.data_dir)?;
@@ -398,7 +401,11 @@ impl VaultService {
     pub fn get_item(&self, id: &str) -> AppResult<VaultItem> {
         self.require_unlocked()?;
         let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
-        db::get_item(conn, id)
+        let item = db::get_item(conn, id)?;
+        if item.unreadable {
+            return Err(AppError::msg("This item could not be read"));
+        }
+        Ok(item)
     }
 
     pub fn get_item_detail(&self, id: &str) -> AppResult<ItemDetailView> {
@@ -455,6 +462,9 @@ impl VaultService {
 
     pub fn save_item(&mut self, mut item: VaultItem) -> AppResult<VaultItem> {
         self.require_unlocked()?;
+        if item.unreadable {
+            return Err(AppError::msg("This item could not be read and cannot be saved"));
+        }
         if item.payload.title.trim().is_empty() {
             return Err(AppError::msg("Title is required"));
         }
@@ -479,9 +489,34 @@ impl VaultService {
     pub fn delete_item(&mut self, id: &str) -> AppResult<()> {
         self.require_unlocked()?;
         let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
-        db::delete_item(conn, id)?;
+        db::delete_item_at(conn, id, self.now())?;
         self.reload_summaries()?;
         self.touch();
+        Ok(())
+    }
+
+    pub fn list_trash(&self) -> AppResult<Vec<ItemSummary>> {
+        self.require_unlocked()?;
+        let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
+        Ok(db::list_trash(conn)?.iter().map(|i| i.summary()).collect())
+    }
+
+    pub fn restore_item(&mut self, id: &str) -> AppResult<()> {
+        self.require_unlocked()?;
+        let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
+        db::restore_deleted_item(conn, id)?;
+        self.reload_summaries()?;
+        self.touch();
+        Ok(())
+    }
+
+    pub fn corrupt_item_payload_for_tests(&self, id: &str) -> AppResult<()> {
+        self.require_unlocked()?;
+        let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
+        conn.execute(
+            "UPDATE items SET payload = ?1 WHERE id = ?2",
+            rusqlite::params!["{not-valid-json", id],
+        )?;
         Ok(())
     }
 
@@ -507,10 +542,13 @@ impl VaultService {
         self.require_unlocked()?;
         let parsed = import::parse_csv(csv_text, now_secs())?;
         let existing = self.load_all_items()?;
-        let existing_keys: HashMap<String, ()> = existing.iter().map(|i| (duplicate_key(i), ())).collect();
+        let existing_keys: HashMap<String, ()> = existing
+            .iter()
+            .filter_map(|i| duplicate_key(i).map(|k| (k, ())))
+            .collect();
         let mut duplicates = Vec::new();
         for item in &parsed.items {
-            if existing_keys.contains_key(&duplicate_key(item)) {
+            if duplicate_key(item).as_ref().map(|k| existing_keys.contains_key(k)).unwrap_or(false) {
                 duplicates.push(ImportDuplicate {
                     title: item.payload.title.clone(),
                     username: item.payload.username.clone(),
@@ -546,17 +584,15 @@ impl VaultService {
         let mut overwritten = 0usize;
         for mut incoming in pending.parsed.items {
             let key = duplicate_key(&incoming);
-            if let Some(found) = existing.iter().find(|i| duplicate_key(i) == key).cloned() {
+            if let Some(found) = key.as_ref().and_then(|k| existing.iter().find(|i| duplicate_key(i).as_ref() == Some(k)).cloned()) {
                 match policy {
                     DuplicatePolicy::Skip => {
                         skipped += 1;
                         continue;
                     }
                     DuplicatePolicy::Overwrite => {
-                        incoming.id = found.id;
-                        incoming.created_at = found.created_at;
-                        incoming.favorite = incoming.favorite || found.favorite;
-                        self.save_item(incoming)?;
+                        let merged = import::merge_nonempty(&found, incoming);
+                        self.save_item(merged)?;
                         overwritten += 1;
                         continue;
                     }

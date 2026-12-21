@@ -112,6 +112,16 @@ pub fn delete_item(state: State<AppState>, id: String) -> AppResult<()> {
 }
 
 #[tauri::command]
+pub fn list_trash(state: State<AppState>) -> AppResult<Vec<ItemSummary>> {
+    state.vault.lock().list_trash()
+}
+
+#[tauri::command]
+pub fn restore_item(state: State<AppState>, id: String) -> AppResult<()> {
+    state.vault.lock().restore_item(&id)
+}
+
+#[tauri::command]
 pub fn toggle_favorite(state: State<AppState>, id: String) -> AppResult<ItemDetailView> {
     state.vault.lock().toggle_favorite(&id)
 }
@@ -326,6 +336,7 @@ fn demo_items() -> Vec<VaultItem> {
             favorite: false,
             created_at: now,
             updated_at: now,
+            unreadable: false,
             payload: ItemPayload {
                 title: "Visa Everyday".into(),
                 cardholder: "Ada Lovelace".into(),
@@ -342,6 +353,7 @@ fn demo_items() -> Vec<VaultItem> {
             favorite: false,
             created_at: now,
             updated_at: now,
+            unreadable: false,
             payload: ItemPayload {
                 title: "AWS Production".into(),
                 username: "ada-admin".into(),
@@ -357,6 +369,7 @@ fn demo_items() -> Vec<VaultItem> {
             favorite: false,
             created_at: now,
             updated_at: now,
+            unreadable: false,
             payload: ItemPayload {
                 title: "Recovery codes".into(),
                 notes: "Store printed recovery codes with the Emergency Kit, not in email.".into(),
@@ -383,6 +396,7 @@ fn demo_login(
         favorite,
         created_at: now,
         updated_at: now,
+        unreadable: false,
         payload: ItemPayload {
             title: title.into(),
             username: username.into(),

@@ -262,6 +262,8 @@ export const demoApi = {
     const idx = records.findIndex((r) => r.id === id);
     if (idx >= 0) records.splice(idx, 1);
   },
+  listTrash: async () => [],
+  restoreItem: async () => undefined,
   toggleFavorite: async (id: string) => {
     const item = find(id);
     item.favorite = !item.favorite;

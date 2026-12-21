@@ -58,6 +58,8 @@ const native = {
     invoke<void>("copy_secret_to_clipboard", { itemId, field }),
   saveItem: (item: VaultItem) => invoke<ItemDetailView>("save_item", { item }),
   deleteItem: (id: string) => invoke<void>("delete_item", { id }),
+  listTrash: () => invoke<ItemSummary[]>("list_trash"),
+  restoreItem: (id: string) => invoke<void>("restore_item", { id }),
   toggleFavorite: (id: string) => invoke<ItemDetailView>("toggle_favorite", { id }),
   generate: (options: GeneratorOptions) => invoke<string>("generate_secret", { options }),
   generateDiceware: () => invoke<string>("generate_diceware"),

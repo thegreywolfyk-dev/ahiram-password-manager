@@ -180,6 +180,7 @@ fn row_to_item(
             favorite,
             created_at,
             updated_at,
+            unreadable: false,
             payload: ItemPayload {
                 title: field(headers, record, &["title"]).to_string(),
                 username: field(headers, record, &["username"]).to_string(),
@@ -212,6 +213,7 @@ fn row_to_item(
         favorite,
         created_at: now,
         updated_at: now,
+        unreadable: false,
         payload: ItemPayload {
             title: if title.trim().is_empty() { "Imported item".into() } else { title },
             username,
@@ -225,13 +227,54 @@ fn row_to_item(
     })
 }
 
-pub fn duplicate_key(item: &VaultItem) -> String {
-    format!(
-        "{}|{}|{}",
-        item.category.as_str(),
-        item.payload.url.trim().to_ascii_lowercase(),
-        item.payload.username.trim().to_ascii_lowercase()
-    )
+pub fn duplicate_key(item: &VaultItem) -> Option<String> {
+    let title = item.payload.title.trim().to_ascii_lowercase();
+    let url = item.payload.url.trim().to_ascii_lowercase();
+    let username = item.payload.username.trim().to_ascii_lowercase();
+    if title.is_empty() && url.is_empty() && username.is_empty() {
+        return None;
+    }
+    if url.is_empty() && username.is_empty() && title.is_empty() {
+        return None;
+    }
+    // Notes and cards usually have no website or username. Matching only those empty
+    // fields would collapse every note into one duplicate. Title is required, and a
+    // match is refused when every identifying field is empty.
+    if title.is_empty() {
+        return None;
+    }
+    Some(format!("{}|{}|{}|{}", item.category.as_str(), title, url, username))
+}
+
+pub fn merge_nonempty(existing: &VaultItem, mut incoming: VaultItem) -> VaultItem {
+    incoming.id = existing.id.clone();
+    incoming.created_at = existing.created_at;
+    incoming.favorite = incoming.favorite || existing.favorite;
+    macro_rules! keep {
+        ($field:ident) => {
+            if incoming.payload.$field.trim().is_empty() {
+                incoming.payload.$field = existing.payload.$field.clone();
+            }
+        };
+    }
+    keep!(title);
+    keep!(username);
+    keep!(password);
+    keep!(url);
+    keep!(notes);
+    keep!(totp);
+    keep!(cardholder);
+    keep!(card_number);
+    keep!(card_expiry);
+    keep!(card_cvv);
+    keep!(card_pin);
+    keep!(api_key);
+    keep!(api_secret);
+    keep!(license_key);
+    if incoming.payload.tags.is_empty() {
+        incoming.payload.tags = existing.payload.tags.clone();
+    }
+    incoming
 }
 
 #[cfg(test)]
