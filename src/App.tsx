@@ -1248,8 +1248,20 @@ function SettingsPane({
           if (path) {
             try {
               setActionError("");
-              const result = await api.exportPlaintextCsv(path);
+              let result = await api.exportPlaintextCsv(path);
+              if (result.needs_skip_confirmation) {
+                const names = (result.damaged_items || []).map((item) => `${item.title} (${item.id})`).join(", ");
+                const skip = await confirmDialog(`These items could not be read: ${names}. Skip them and export the rest of the vault?`);
+                if (!skip) {
+                  setActionError(result.warning);
+                  return;
+                }
+                result = await api.exportPlaintextCsv(path, true);
+              }
               window.alert(result.warning);
+              if (result.skipped_items && result.skipped_items.length > 0) {
+                setActionError(`Skipped damaged items: ${result.skipped_items.map((item) => `${item.title} (${item.id})`).join(", ")}`);
+              }
             } catch (e) {
               setActionError(String(e));
             }

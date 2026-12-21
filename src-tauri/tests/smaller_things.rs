@@ -146,8 +146,10 @@ fn csv_export_errors_when_an_item_is_unreadable() {
     vault.lock();
     vault.unlock("MasterPassword-TEST", None).unwrap();
     let dest = dir.path().join("export.csv");
-    let err = vault.export_plaintext_csv(&dest).expect_err("unreadable items must not export as blanks");
-    assert!(err.to_string().to_lowercase().contains("could not be read"));
+    let blocked = vault.export_plaintext_csv(&dest).unwrap();
+    assert!(blocked.needs_skip_confirmation, "unreadable items must not export as blanks");
+    assert_eq!(blocked.damaged_items.len(), 1);
+    assert_eq!(blocked.damaged_items[0].id, saved.id);
     assert!(!dest.exists() || fs::read_to_string(&dest).unwrap().trim().is_empty());
 }
 

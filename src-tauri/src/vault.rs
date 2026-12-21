@@ -927,37 +927,73 @@ impl VaultService {
             path: dest.display().to_string(),
             encrypted: true,
             warning: "This archive is encrypted with your current Master Password and Secret Key.".into(),
+            damaged_items: Vec::new(),
+            skipped_items: Vec::new(),
+            needs_skip_confirmation: false,
         })
     }
 
     pub fn export_plaintext_csv(&mut self, dest: &Path) -> AppResult<ExportResult> {
+        self.export_plaintext_csv_with_skip(dest, false)
+    }
+
+    pub fn export_plaintext_csv_with_skip(&mut self, dest: &Path, skip_damaged: bool) -> AppResult<ExportResult> {
         self.require_unlocked()?;
         let mut items = self.load_all_items()?;
-        let unreadable: Vec<String> = items
+        let damaged: Vec<DamagedExportItem> = items
             .iter()
             .filter(|item| item.unreadable)
-            .map(|item| {
-                if item.payload.title.trim().is_empty() {
+            .map(|item| DamagedExportItem {
+                id: item.id.clone(),
+                title: if item.payload.title.trim().is_empty() {
                     item.id.clone()
                 } else {
                     item.payload.title.clone()
-                }
+                },
             })
             .collect();
-        if !unreadable.is_empty() {
-            return Err(AppError::msg(format!(
-                "CSV export stopped because these items could not be read: {}",
-                unreadable.join(", ")
-            )));
+        if !damaged.is_empty() && !skip_damaged {
+            for item in &mut items {
+                zeroize_payload(&mut item.payload);
+            }
+            let listed = damaged
+                .iter()
+                .map(|item| format!("{} ({})", item.title, item.id))
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Ok(ExportResult {
+                path: dest.display().to_string(),
+                encrypted: false,
+                warning: format!(
+                    "CSV export found damaged items: {listed}. Skip them to export the rest of the vault."
+                ),
+                damaged_items: damaged,
+                skipped_items: Vec::new(),
+                needs_skip_confirmation: true,
+            });
         }
+        let skipped = damaged;
+        items.retain(|item| !item.unreadable);
         export::write_plaintext_csv(dest, &items)?;
         for item in &mut items {
             zeroize_payload(&mut item.payload);
         }
+        let mut warning = "This CSV is unencrypted. Anyone who opens the file can read every password. Delete it after use. Deleting a file on an SSD does not guarantee forensic erasure.".to_string();
+        if !skipped.is_empty() {
+            let listed = skipped
+                .iter()
+                .map(|item| format!("{} ({})", item.title, item.id))
+                .collect::<Vec<_>>()
+                .join(", ");
+            warning.push_str(&format!(" Skipped damaged items: {listed}."));
+        }
         Ok(ExportResult {
             path: dest.display().to_string(),
             encrypted: false,
-            warning: "This CSV is unencrypted. Anyone who opens the file can read every password. Delete it after use. Deleting a file on an SSD does not guarantee forensic erasure.".into(),
+            warning,
+            damaged_items: skipped.clone(),
+            skipped_items: skipped,
+            needs_skip_confirmation: false,
         })
     }
 

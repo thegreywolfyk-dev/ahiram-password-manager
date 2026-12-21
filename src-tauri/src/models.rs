@@ -435,6 +435,18 @@ pub struct ExportResult {
     pub path: String,
     pub encrypted: bool,
     pub warning: String,
+    #[serde(default)]
+    pub damaged_items: Vec<DamagedExportItem>,
+    #[serde(default)]
+    pub skipped_items: Vec<DamagedExportItem>,
+    #[serde(default)]
+    pub needs_skip_confirmation: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DamagedExportItem {
+    pub id: String,
+    pub title: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
