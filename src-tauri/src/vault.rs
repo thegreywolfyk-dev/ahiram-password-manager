@@ -176,19 +176,26 @@ impl VaultService {
         })
     }
 
-    pub fn unlock(&mut self, master_password: &str, secret_key: Option<&str>) -> AppResult<()> {
-        let header = header::read_header(&self.data_dir)?;
-        let stored = dpapi::load_secret_key(&self.data_dir)?;
+    fn resolve_secret_key(&self, secret_key: Option<&str>, missing: &str) -> AppResult<(String, Option<String>)> {
         let provided = secret_key
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(|value| value.to_string());
-        let key_input = match provided.as_deref() {
-            Some(value) => value.to_string(),
-            None => stored.ok_or_else(|| {
-                AppError::msg("Secret Key is required to unlock this vault on a new folder or PC")
-            })?,
-        };
+        if let Some(value) = provided {
+            return Ok((value.clone(), Some(value)));
+        }
+        match dpapi::load_secret_key(&self.data_dir) {
+            Ok(Some(stored)) => Ok((stored, None)),
+            _ => Err(AppError::msg(missing)),
+        }
+    }
+
+    pub fn unlock(&mut self, master_password: &str, secret_key: Option<&str>) -> AppResult<()> {
+        let header = header::read_header(&self.data_dir)?;
+        let (key_input, provided) = self.resolve_secret_key(
+            secret_key,
+            "Secret Key is required to unlock this vault on a new folder or PC",
+        )?;
         let kek = derive_kek(master_password, &key_input, &header.salt()?, &header.kdf)?;
         let dek = unwrap_dek(&kek, &header.wrap_nonce()?, &header.wrapped_dek()?)?;
         check_verifier(&dek, &header.verifier_nonce()?, &header.verifier_ct()?)?;
@@ -296,11 +303,10 @@ impl VaultService {
         self.require_unlocked()?;
         password_strength::require_strong(new_password)?;
         let mut header = header::read_header(&self.data_dir)?;
-        let stored = dpapi::load_secret_key(&self.data_dir)?;
-        let key_input = match secret_key {
-            Some(value) if !value.trim().is_empty() => value.to_string(),
-            _ => stored.ok_or_else(|| AppError::msg("Secret Key is required to change the Master Password"))?,
-        };
+        let (key_input, _) = self.resolve_secret_key(
+            secret_key,
+            "Secret Key is required to change the Master Password",
+        )?;
         let current_kek = derive_kek(current_password, &key_input, &header.salt()?, &header.kdf)?;
         let unwrapped = unwrap_dek(&current_kek, &header.wrap_nonce()?, &header.wrapped_dek()?)?;
         let current_dek = self.dek.as_ref().ok_or(AppError::Locked)?;
