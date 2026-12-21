@@ -414,7 +414,9 @@ pub fn spawn_autolock(app: AppHandle, vault: Arc<SharedVault>) {
             } else {
                 guard.maybe_autolock()
             };
-            let _ = guard.run_daily_backup_if_needed();
+            if let Err(err) = guard.run_daily_backup_if_needed() {
+                let _ = crate::backup::write_last_backup_error(&guard.data_dir, &err.to_string());
+            }
             drop(guard);
             if locked {
                 let _ = app.emit("vault-locked", ());
