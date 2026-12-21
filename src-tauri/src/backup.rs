@@ -329,6 +329,12 @@ pub fn restore_backup_checked_with_interrupt(
         if interrupt == RestoreSwapInterrupt::AfterHeaderReplaced {
             return Err(AppError::msg("injected restore failure after header replace"));
         }
+        // An unfinished key change belongs to the vault that was just replaced.
+        for path in [header::rekey_marker_path(data_dir), header::header_next_path(data_dir)] {
+            if path.exists() {
+                fs::remove_file(path)?;
+            }
+        }
         header::recover_header(data_dir)?;
         Ok(())
     })();
@@ -425,6 +431,8 @@ fn keep_safety_copy(data_dir: &Path) -> AppResult<PathBuf> {
         "vault.db-journal",
         "vault.header",
         "secret_key.dpapi",
+        "vault.header.next",
+        "rekey-in-progress.json",
     ] {
         let src = data_dir.join(name);
         if src.exists() {
@@ -468,6 +476,12 @@ fn rollback_from_safety(data_dir: &Path, safety: &Path) -> AppResult<()> {
     let safety_key = safety.join("secret_key.dpapi");
     if safety_key.exists() {
         replace_with_copy(&safety_key, &live_key)?;
+    }
+    for live in [header::header_next_path(data_dir), header::rekey_marker_path(data_dir)] {
+        let saved = safety.join(live.file_name().unwrap_or_default());
+        if saved.exists() {
+            replace_with_copy(&saved, &live)?;
+        }
     }
     header::recover_header(data_dir)?;
     Ok(())

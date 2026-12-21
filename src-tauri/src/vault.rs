@@ -40,6 +40,15 @@ pub enum RotationInterrupt {
     None,
     AfterNextWritten,
     AfterHeaderReplaced,
+    /// Key change only: stop as a power cut would, leaving every file as it is.
+    CrashAfterRekeyStaged,
+    CrashAfterRekeyMarker,
+    CrashAfterRekeyDbReplaced,
+    CrashAfterRekeyHeaderReplaced,
+    /// Key change only: report an error at this point and let the app recover by itself.
+    FailAfterRekeyStaged,
+    FailAfterRekeyMarker,
+    FailAfterRekeyDbReplaced,
 }
 
 pub struct PendingImport {
@@ -119,7 +128,11 @@ impl VaultService {
     }
 
     pub fn status(&self) -> AppResult<VaultStatus> {
-        header::recover_header(&self.data_dir)?;
+        // A repair that cannot finish must not hide the unlock screen, which offers Restore.
+        let notice = match header::recover_header(&self.data_dir) {
+            Ok(()) => self.restore_recovery_notice.clone(),
+            Err(err) => Some(err.to_string()),
+        };
         let initialized = header::header_path(&self.data_dir).exists() && vault_db_path(&self.data_dir).exists();
         let vault_id = if initialized {
             header::read_header(&self.data_dir).ok().map(|h| h.vault_id)
@@ -138,7 +151,7 @@ impl VaultService {
             test_version_banner_text: TEST_VERSION_BANNER_TEXT.into(),
             os: osinfo::capabilities(),
             restore_safety_copy: None,
-            restore_recovery_notice: self.restore_recovery_notice.clone(),
+            restore_recovery_notice: notice,
         })
     }
 
@@ -340,6 +353,16 @@ impl VaultService {
         self.change_master_password_full(current_password, new_password, secret_key, false, interrupt)
     }
 
+    #[doc(hidden)]
+    pub fn rotate_key_with_interrupt_for_tests(
+        &mut self,
+        current_password: &str,
+        new_password: &str,
+        interrupt: RotationInterrupt,
+    ) -> AppResult<()> {
+        self.change_master_password_full(current_password, new_password, None, true, interrupt)
+    }
+
     fn change_master_password_full(
         &mut self,
         current_password: &str,
@@ -380,65 +403,123 @@ impl VaultService {
         header.verifier_ct_hex = hex::encode(verifier_ct);
         header.last_master_password_at = now_secs();
 
-        let staged_db = if rotate_vault_key {
-            Some(self.prepare_rekeyed_vault(&new_dek)?)
-        } else {
-            None
-        };
+        if rotate_vault_key {
+            return self.rotate_vault_key(&header, new_dek, interrupt);
+        }
 
         header::write_header_next_only(&self.data_dir, &header)?;
         if interrupt == RotationInterrupt::AfterNextWritten {
-            if let Some(path) = staged_db.as_ref() {
-                let _ = fs::remove_file(path);
-            }
-            self.reopen_after_failed_rekey()?;
             return Err(AppError::msg("simulated interrupt after writing next header"));
-        }
-        if let Some(path) = staged_db.as_ref() {
-            header::replace_file(path, &vault_db_path(&self.data_dir))?;
         }
         header::promote_next_header(&self.data_dir)?;
         if interrupt == RotationInterrupt::AfterHeaderReplaced {
             return Err(AppError::msg("simulated interrupt after replacing header"));
         }
-        if rotate_vault_key {
-            self.dek = Some(LockedDek::new(new_dek));
-            let conn = db::open_encrypted(&vault_db_path(&self.data_dir), self.dek.as_ref().unwrap().key())?;
-            self.conn = Some(conn);
-            self.reload_summaries()?;
-        }
         self.touch();
         Ok(())
     }
 
-    fn prepare_rekeyed_vault(&mut self, new_dek: &VaultKey) -> AppResult<PathBuf> {
+    /// Replace the vault key. Whatever goes wrong, the files on disk decide which key is in
+    /// force, and the vault is reopened with that key or locked. It is never left half open.
+    fn rotate_vault_key(&mut self, header: &VaultHeader, new_dek: VaultKey, interrupt: RotationInterrupt) -> AppResult<()> {
         if let Some(conn) = self.conn.as_ref() {
             db::checkpoint(conn)?;
         }
         self.conn.take();
+        let changed = self.swap_in_rekeyed_vault(header, &new_dek, interrupt);
+        if changed.is_err()
+            && matches!(
+                interrupt,
+                RotationInterrupt::CrashAfterRekeyStaged
+                    | RotationInterrupt::CrashAfterRekeyMarker
+                    | RotationInterrupt::CrashAfterRekeyDbReplaced
+                    | RotationInterrupt::CrashAfterRekeyHeaderReplaced
+            )
+        {
+            return changed;
+        }
+
+        let reopened = self.reopen_after_key_change(new_dek);
+        match (changed, reopened) {
+            // An error after the vault file was replaced is finished by the recovery step,
+            // so the new password is in force and the change did succeed.
+            (_, Ok(true)) => {
+                self.touch();
+                Ok(())
+            }
+            (Err(err), Ok(false)) => Err(err),
+            (Ok(()), Ok(false)) => Err(AppError::msg("The vault key was not changed")),
+            (_, Err(err)) => {
+                self.lock();
+                Err(AppError::msg(format!(
+                    "The vault was locked because it could not be reopened after the key change: {err}"
+                )))
+            }
+        }
+    }
+
+    fn swap_in_rekeyed_vault(&self, header: &VaultHeader, new_dek: &VaultKey, interrupt: RotationInterrupt) -> AppResult<()> {
+        let stop = |points: &[RotationInterrupt], at: &str| -> AppResult<()> {
+            if points.contains(&interrupt) {
+                return Err(AppError::msg(format!("simulated stop {at}")));
+            }
+            Ok(())
+        };
         let live = vault_db_path(&self.data_dir);
-        let staging = self.data_dir.join("vault.rekey.db");
+        let staging = header::rekey_staging_path(&self.data_dir);
         if staging.exists() {
             fs::remove_file(&staging)?;
         }
         fs::copy(&live, &staging)?;
-        let old_dek = VaultKey::from_slice(self.dek.as_ref().ok_or(AppError::Locked)?.expose())?;
-        let staged = db::open_encrypted(&staging, &old_dek)?;
-        db::rekey(&staged, new_dek)?;
-        db::checkpoint(&staged)?;
-        drop(staged);
-        db::open_encrypted(&staging, new_dek)?;
-        Ok(staging)
+        {
+            let old_dek = self.dek.as_ref().ok_or(AppError::Locked)?;
+            let staged = db::open_encrypted(&staging, old_dek.key())?;
+            db::rekey(&staged, new_dek)?;
+            db::checkpoint(&staged)?;
+        }
+        // Prove that the new header opens the new file before either one goes live.
+        check_verifier(new_dek, &header.verifier_nonce()?, &header.verifier_ct()?)?;
+        drop(db::open_encrypted(&staging, new_dek)?);
+        header::sync_file(&staging)?;
+        stop(
+            &[RotationInterrupt::CrashAfterRekeyStaged, RotationInterrupt::FailAfterRekeyStaged],
+            "after preparing the new vault file",
+        )?;
+
+        header::write_header_next_only(&self.data_dir, header)?;
+        header::write_rekey_marker(&self.data_dir, header::file_sha256(&live)?, header::file_sha256(&staging)?)?;
+        stop(
+            &[RotationInterrupt::CrashAfterRekeyMarker, RotationInterrupt::FailAfterRekeyMarker],
+            "after writing the marker",
+        )?;
+
+        header::replace_file(&staging, &live)?;
+        stop(
+            &[RotationInterrupt::CrashAfterRekeyDbReplaced, RotationInterrupt::FailAfterRekeyDbReplaced],
+            "after replacing the vault file",
+        )?;
+
+        header::promote_next_header(&self.data_dir)?;
+        stop(&[RotationInterrupt::CrashAfterRekeyHeaderReplaced], "after replacing the header")
     }
 
-    fn reopen_after_failed_rekey(&mut self) -> AppResult<()> {
-        if self.conn.is_some() {
-            return Ok(());
+    /// Finish or undo the change on disk, then open the vault with whichever key it now needs.
+    /// Returns whether that is the new key.
+    fn reopen_after_key_change(&mut self, new_dek: VaultKey) -> AppResult<bool> {
+        header::recover_header(&self.data_dir)?;
+        let staging = header::rekey_staging_path(&self.data_dir);
+        if staging.exists() {
+            let _ = fs::remove_file(staging);
+        }
+        let header = header::read_header(&self.data_dir)?;
+        let is_new = check_verifier(&new_dek, &header.verifier_nonce()?, &header.verifier_ct()?).is_ok();
+        if is_new {
+            self.dek = Some(LockedDek::new(new_dek));
         }
         let dek = self.dek.as_ref().ok_or(AppError::Locked)?;
-        let conn = db::open_encrypted(&vault_db_path(&self.data_dir), dek.key())?;
-        self.conn = Some(conn);
-        Ok(())
+        self.conn = Some(db::open_encrypted(&vault_db_path(&self.data_dir), dek.key())?);
+        self.reload_summaries()?;
+        Ok(is_new)
     }
 
     pub fn dek_bytes_for_tests(&self) -> AppResult<[u8; 32]> {

@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use sha2::{Digest, Sha256};
+
 use crate::crypto::KdfParams;
 use crate::error::{AppError, AppResult};
 
@@ -112,6 +114,84 @@ pub fn replace_file(from: &Path, dest: &Path) -> AppResult<()> {
     }
 }
 
+/// Force a file's contents to disk, so a power cut cannot leave it empty or partial.
+pub fn sync_file(path: &Path) -> AppResult<()> {
+    fs::OpenOptions::new().write(true).open(path)?.sync_all()?;
+    Ok(())
+}
+
+/// Write a small file so that it is either complete on disk or not there at all.
+pub fn write_file_durable(path: &Path, bytes: &[u8]) -> AppResult<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let mut file = fs::File::create(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    replace_file(&tmp, path)
+}
+
+pub fn file_sha256(path: &Path) -> AppResult<String> {
+    Ok(hex::encode(Sha256::digest(fs::read(path)?)))
+}
+
+pub fn rekey_staging_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("vault.rekey.db")
+}
+
+pub fn rekey_marker_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("rekey-in-progress.json")
+}
+
+/// Hashes of the vault file before and after a key change. Because `vault.db` is replaced
+/// in one step, its hash says which key it needs, whatever happened in between.
+#[derive(Debug, Serialize, Deserialize)]
+struct RekeyMarker {
+    old_db_sha256: String,
+    new_db_sha256: String,
+}
+
+pub fn write_rekey_marker(data_dir: &Path, old_db_sha256: String, new_db_sha256: String) -> AppResult<()> {
+    let marker = RekeyMarker { old_db_sha256, new_db_sha256 };
+    write_file_durable(&rekey_marker_path(data_dir), &serde_json::to_vec_pretty(&marker)?)
+}
+
+/// Finish or undo a key change that stopped partway. The new key exists only in
+/// `vault.header.next`, so that file is never removed unless `vault.db` is still the old one.
+fn recover_interrupted_rekey(data_dir: &Path) -> AppResult<()> {
+    let marker_path = rekey_marker_path(data_dir);
+    if !marker_path.exists() {
+        // Without a marker nothing went live, so a leftover copy is only an unfinished attempt.
+        let _ = fs::remove_file(rekey_staging_path(data_dir));
+        return Ok(());
+    }
+    let next = header_next_path(data_dir);
+    let marker: RekeyMarker = serde_json::from_slice(&fs::read(&marker_path)?).map_err(|_| {
+        AppError::msg("A vault key change was interrupted and its recovery file cannot be read. Nothing was deleted.")
+    })?;
+    let db_hash = file_sha256(&data_dir.join("vault.db"))?;
+    if db_hash == marker.new_db_sha256 {
+        if next.exists() {
+            replace_file(&next, &header_path(data_dir))?;
+        }
+    } else if db_hash == marker.old_db_sha256 {
+        if next.exists() {
+            fs::remove_file(&next)?;
+        }
+    } else if next.exists() {
+        return Err(AppError::msg(
+            "A vault key change was interrupted and the vault file is not one Strongbox recognizes. Nothing was deleted. Restore from a backup.",
+        ));
+    }
+    let staging = rekey_staging_path(data_dir);
+    if staging.exists() {
+        fs::remove_file(staging)?;
+    }
+    fs::remove_file(marker_path)?;
+    Ok(())
+}
+
 pub fn vault_artifacts_exist(data_dir: &Path) -> bool {
     header_path(data_dir).exists()
         || header_bak_path(data_dir).exists()
@@ -121,6 +201,7 @@ pub fn vault_artifacts_exist(data_dir: &Path) -> bool {
 
 /// If a rotation was interrupted, restore a readable header so the vault is never left without one.
 pub fn recover_header(data_dir: &Path) -> AppResult<()> {
+    recover_interrupted_rekey(data_dir)?;
     let dest = header_path(data_dir);
     let bak = header_bak_path(data_dir);
     let next = header_next_path(data_dir);
