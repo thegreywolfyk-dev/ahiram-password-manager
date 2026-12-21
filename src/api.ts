@@ -7,7 +7,6 @@ import type {
   ExportResult,
   DuplicatePolicy,
   GeneratorOptions,
-  HelloStatus,
   ImportCommitResult,
   ImportPreview,
   ItemDetailView,
@@ -34,7 +33,6 @@ const native = {
     invoke<CreateVaultResult>("create_vault", { masterPassword }),
   unlock: (masterPassword: string, secretKey?: string) =>
     invoke<VaultStatus>("unlock_vault", { masterPassword, secretKey: secretKey || null }),
-  unlockHello: () => invoke<VaultStatus>("unlock_hello"),
   lock: () => invoke<void>("lock_vault"),
   touch: () => invoke<void>("touch_activity"),
   storedSecretKeyAvailable: () => invoke<boolean>("stored_secret_key_available"),
@@ -80,8 +78,6 @@ const native = {
   watchtower: () => invoke<WatchtowerReport>("watchtower_report"),
   getSettings: () => invoke<AppSettings>("get_settings"),
   updateSettings: (settings: AppSettings) => invoke<AppSettings>("update_settings", { settings }),
-  helloStatus: () => invoke<HelloStatus>("hello_status"),
-  enableHello: () => invoke<HelloStatus>("enable_hello"),
   createBackup: (destination?: string) =>
     invoke<BackupInfo>("create_backup", { destination: destination ?? null }),
   createSecondaryBackup: () => invoke<BackupInfo>("create_secondary_backup"),

@@ -5,7 +5,7 @@ use strongbox_lib::crypto::{
     check_verifier, decrypt, derive_kek, encrypt, generate_secret_key, make_verifier, unwrap_dek,
     wrap_dek, KdfParams, VaultKey, SALT_LEN,
 };
-use strongbox_lib::header::{self, header_path};
+use strongbox_lib::header::header_path;
 use strongbox_lib::models::{Category, DuplicatePolicy, ItemPayload, VaultItem};
 use strongbox_lib::paths::vault_db_path;
 use strongbox_lib::totp::{generate_totp, TotpAlg, TotpParams};
@@ -454,23 +454,14 @@ fn item_detail_view_does_not_include_secret_values() {
 }
 
 #[test]
-fn hello_requires_master_password_after_reboot_or_fourteen_days() {
+fn windows_hello_unlock_is_removed() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.set_boot_id_for_tests(100);
     vault.create_vault("MasterPassword-TEST").unwrap();
-    assert!(!vault.status().unwrap().hello_requires_master_password);
-
-    vault.lock();
-    vault.set_boot_id_for_tests(200);
-    assert!(vault.status().unwrap().hello_requires_master_password);
-
-    vault.set_boot_id_for_tests(100);
-    let mut header = header::read_header(dir.path()).unwrap();
-    header.last_boot_id = 100;
-    header.last_master_password_at = strongbox_lib::vault::now_secs() - (15 * 24 * 60 * 60);
-    header::write_header_atomic(dir.path(), &header).unwrap();
-    assert!(vault.status().unwrap().hello_requires_master_password);
+    let status = vault.status().unwrap();
+    assert!(!status.hello_available);
+    assert!(!status.hello_enabled);
+    assert!(!dir.path().join("hello_dek.dpapi").exists());
 }
 
 #[test]

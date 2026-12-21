@@ -9,7 +9,7 @@ pub mod error;
 pub mod export;
 pub mod generator;
 pub mod header;
-pub mod hello;
+pub mod dpapi;
 pub mod import;
 pub mod memprotect;
 pub mod models;
@@ -103,7 +103,6 @@ pub fn run() {
             commands::vault_status,
             commands::create_vault,
             commands::unlock_vault,
-            commands::unlock_hello,
             commands::lock_vault,
             commands::touch_activity,
             commands::stored_secret_key_available,
@@ -130,8 +129,6 @@ pub fn run() {
             commands::watchtower_report,
             commands::get_settings,
             commands::update_settings,
-            commands::hello_status,
-            commands::enable_hello,
             commands::create_backup,
             commands::create_secondary_backup,
             commands::list_backups,

@@ -5,7 +5,7 @@
 #![cfg(windows)]
 
 use strongbox_lib::clipboard;
-use strongbox_lib::hello;
+use strongbox_lib::dpapi;
 use strongbox_lib::osinfo;
 use strongbox_lib::session;
 
@@ -24,22 +24,21 @@ fn live_windows_os_build_is_reported() {
 #[test]
 fn live_dpapi_protect_unprotect_round_trip() {
     let secret = b"A3-TESTSECRETKEYVALUE0000000001";
-    let blob = hello::windows_dpapi_protect(secret).expect("CryptProtectData");
+    let blob = dpapi::windows_dpapi_protect(secret).expect("CryptProtectData");
     assert!(
         !blob.windows(secret.len()).any(|w| w == secret),
         "DPAPI blob must not contain the plaintext Secret Key"
     );
-    let plain = hello::windows_dpapi_unprotect(&blob).expect("CryptUnprotectData");
+    let plain = dpapi::windows_dpapi_unprotect(&blob).expect("CryptUnprotectData");
     assert_eq!(plain, secret);
     println!("LIVE_DPAPI protect_bytes={} unprotect_ok=true", blob.len());
 }
 
 #[test]
-fn live_windows_hello_availability_probe() {
-    let available = hello::hello_available();
-    println!("LIVE_HELLO available={available}");
-    // Availability may be false on a headless VM with no biometric hardware.
-    // This probe only records the live Windows result.
+fn windows_hello_is_removed_from_this_build() {
+    let hello_rs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/hello.rs");
+    assert!(!hello_rs.exists(), "Windows Hello source must be removed");
+    println!("LIVE_HELLO removed=true");
 }
 
 #[test]

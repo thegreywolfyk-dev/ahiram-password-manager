@@ -9,7 +9,6 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use crate::error::{AppError, AppResult};
 use crate::generator;
-use crate::hello;
 use crate::models::*;
 use crate::vault::{delete_plaintext_csv, SharedVault};
 
@@ -31,13 +30,6 @@ pub fn create_vault(state: State<AppState>, master_password: String) -> AppResul
 pub fn unlock_vault(state: State<AppState>, master_password: String, secret_key: Option<String>) -> AppResult<VaultStatus> {
     let mut vault = state.vault.lock();
     vault.unlock(&master_password, secret_key.as_deref())?;
-    vault.status()
-}
-
-#[tauri::command]
-pub fn unlock_hello(state: State<AppState>) -> AppResult<VaultStatus> {
-    let mut vault = state.vault.lock();
-    vault.unlock_with_hello()?;
     vault.status()
 }
 
@@ -233,18 +225,6 @@ pub fn update_settings(app: AppHandle, state: State<AppState>, settings: AppSett
     let saved = state.vault.lock().update_settings(settings)?;
     register_shortcut(&app, &saved.quick_search_shortcut);
     Ok(saved)
-}
-
-#[tauri::command]
-pub fn hello_status(state: State<AppState>) -> AppResult<HelloStatus> {
-    let vault = state.vault.lock();
-    let enabled = vault.settings().map(|s| s.hello_enabled).unwrap_or(false);
-    Ok(hello::status(&vault.data_dir, enabled))
-}
-
-#[tauri::command]
-pub fn enable_hello(state: State<AppState>) -> AppResult<HelloStatus> {
-    state.vault.lock().enable_hello()
 }
 
 #[tauri::command]

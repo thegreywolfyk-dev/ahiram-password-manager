@@ -5,7 +5,6 @@ import type {
   CreateVaultResult,
   DuplicatePolicy,
   GeneratorOptions,
-  HelloStatus,
   ImportCommitResult,
   ImportPreview,
   ItemDetailView,
@@ -225,7 +224,6 @@ export const demoApi = {
     created_at: "2026-12-21 07:00 UTC",
   }),
   unlock: async (): Promise<VaultStatus> => demoApi.status(),
-  unlockHello: async (): Promise<VaultStatus> => demoApi.status(),
   lock: async () => undefined,
   touch: async () => undefined,
   storedSecretKeyAvailable: async () => true,
@@ -322,12 +320,6 @@ export const demoApi = {
     settings = next;
     return settings;
   },
-  helloStatus: async (): Promise<HelloStatus> => ({
-    available: false,
-    enabled: false,
-    message: "Windows Hello is not available here. Master Password unlock still works.",
-  }),
-  enableHello: async () => demoApi.helloStatus(),
   createBackup: async (): Promise<BackupInfo> => ({
     path: "backup.db",
     file_name: "strongbox-backup-demo.db",

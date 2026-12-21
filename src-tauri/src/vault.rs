@@ -22,7 +22,7 @@ use crate::export;
 use crate::header::{
     self, VaultHeader, VAULT_FORMAT_VERSION,
 };
-use crate::hello;
+use crate::dpapi;
 use crate::import::{self, duplicate_key, ParsedImport};
 use crate::memprotect::LockedDek;
 use crate::models::*;
@@ -31,8 +31,6 @@ use crate::password_strength;
 use crate::paths::{self, emergency_kit_html_path, emergency_kit_path, local_settings_path, vault_db_path};
 use crate::totp;
 use crate::watchtower;
-
-const HELLO_MAX_AGE_SECS: i64 = 14 * 24 * 60 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RotationInterrupt {
@@ -99,20 +97,14 @@ impl VaultService {
     }
 
     fn boot_id(&self) -> i64 {
-        self.boot_id_override.unwrap_or_else(hello::current_boot_id)
+        self.boot_id_override.unwrap_or_else(dpapi::current_boot_id)
     }
 
     pub fn status(&self) -> AppResult<VaultStatus> {
         header::recover_header(&self.data_dir)?;
         let initialized = header::header_path(&self.data_dir).exists() && vault_db_path(&self.data_dir).exists();
-        let hello = hello::status(&self.data_dir, self.settings.hello_enabled);
-        let mut hello_requires_master_password = false;
         let vault_id = if initialized {
-            let header = header::read_header(&self.data_dir).ok();
-            if let Some(h) = header.as_ref() {
-                hello_requires_master_password = hello_needs_master_password(h, self.boot_id());
-            }
-            header.map(|h| h.vault_id)
+            header::read_header(&self.data_dir).ok().map(|h| h.vault_id)
         } else {
             None
         };
@@ -120,9 +112,9 @@ impl VaultService {
             initialized,
             locked: self.dek.is_none(),
             vault_id,
-            hello_available: hello.available,
-            hello_enabled: hello.enabled && !hello_requires_master_password,
-            hello_requires_master_password,
+            hello_available: false,
+            hello_enabled: false,
+            hello_requires_master_password: false,
             data_dir: self.data_dir.display().to_string(),
             test_version_banner: TEST_VERSION_BANNER,
             test_version_banner_text: TEST_VERSION_BANNER_TEXT.into(),
@@ -167,7 +159,7 @@ impl VaultService {
         db::save_settings(&conn, &AppSettings::default())?;
         db::checkpoint(&conn)?;
 
-        hello::store_secret_key(&self.data_dir, &format_secret_key(&normalized))?;
+        dpapi::store_secret_key(&self.data_dir, &format_secret_key(&normalized))?;
         save_local_settings(&self.data_dir, &AppSettings::default())?;
 
         self.conn = Some(conn);
@@ -186,7 +178,7 @@ impl VaultService {
 
     pub fn unlock(&mut self, master_password: &str, secret_key: Option<&str>) -> AppResult<()> {
         let header = header::read_header(&self.data_dir)?;
-        let stored = hello::load_secret_key(&self.data_dir)?;
+        let stored = dpapi::load_secret_key(&self.data_dir)?;
         let provided = secret_key
             .map(str::trim)
             .filter(|value| !value.is_empty())
@@ -203,23 +195,9 @@ impl VaultService {
         self.finish_unlock(dek, true)?;
         if let Some(value) = provided {
             let normalized = normalize_secret_key(&value)?;
-            hello::store_secret_key(&self.data_dir, &format_secret_key(&normalized))?;
+            dpapi::store_secret_key(&self.data_dir, &format_secret_key(&normalized))?;
         }
         Ok(())
-    }
-
-    pub fn unlock_with_hello(&mut self) -> AppResult<()> {
-        let header = header::read_header(&self.data_dir)?;
-        if hello_needs_master_password(&header, self.boot_id()) {
-            return Err(AppError::msg(
-                "Master Password is required after a Windows restart and at least every 14 days",
-            ));
-        }
-        let mut raw = hello::unlock_with_hello(&self.data_dir)?;
-        let dek = VaultKey::from_slice(&raw)?;
-        raw.zeroize();
-        check_verifier(&dek, &header.verifier_nonce()?, &header.verifier_ct()?)?;
-        self.finish_unlock(dek, false)
     }
 
     fn finish_unlock(&mut self, dek: VaultKey, full_master_password: bool) -> AppResult<()> {
@@ -289,24 +267,14 @@ impl VaultService {
         let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
         db::save_settings(conn, &settings)?;
         save_local_settings(&self.data_dir, &settings)?;
-        if !settings.hello_enabled {
-            hello::disable_hello(&self.data_dir)?;
+        let leftover = crate::paths::hello_key_path(&self.data_dir);
+        if leftover.exists() {
+            let _ = fs::remove_file(leftover);
         }
         self.settings = settings.clone();
+        self.settings.hello_enabled = false;
         self.touch();
-        Ok(settings)
-    }
-
-    pub fn enable_hello(&mut self) -> AppResult<HelloStatus> {
-        self.require_unlocked()?;
-        let dek = self.dek.as_ref().ok_or(AppError::Locked)?;
-        hello::enable_hello(&self.data_dir, dek.expose())?;
-        self.settings.hello_enabled = true;
-        if let Some(conn) = self.conn.as_ref() {
-            db::save_settings(conn, &self.settings)?;
-        }
-        save_local_settings(&self.data_dir, &self.settings)?;
-        Ok(hello::status(&self.data_dir, true))
+        Ok(self.settings.clone())
     }
 
     pub fn change_master_password(
@@ -328,7 +296,7 @@ impl VaultService {
         self.require_unlocked()?;
         password_strength::require_strong(new_password)?;
         let mut header = header::read_header(&self.data_dir)?;
-        let stored = hello::load_secret_key(&self.data_dir)?;
+        let stored = dpapi::load_secret_key(&self.data_dir)?;
         let key_input = match secret_key {
             Some(value) if !value.trim().is_empty() => value.to_string(),
             _ => stored.ok_or_else(|| AppError::msg("Secret Key is required to change the Master Password"))?,
@@ -880,7 +848,7 @@ impl VaultService {
     }
 
     pub fn stored_secret_key_available(&self) -> bool {
-        hello::load_secret_key(&self.data_dir).ok().flatten().is_some()
+        dpapi::load_secret_key(&self.data_dir).ok().flatten().is_some()
     }
 
     fn reload_summaries(&mut self) -> AppResult<()> {
@@ -911,13 +879,6 @@ impl Drop for VaultService {
     fn drop(&mut self) {
         self.lock();
     }
-}
-
-fn hello_needs_master_password(header: &VaultHeader, boot_id: i64) -> bool {
-    if header.last_boot_id != boot_id {
-        return true;
-    }
-    now_secs() - header.last_master_password_at >= HELLO_MAX_AGE_SECS
 }
 
 fn zeroize_payload(payload: &mut ItemPayload) {
