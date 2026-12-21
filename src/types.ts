@@ -26,6 +26,18 @@ export interface VaultStatus {
   restore_safety_copy?: string | null;
 }
 
+export interface EmergencyKitView {
+  vault_id: string;
+  secret_key: string;
+  created_at: string;
+  saved_path?: string | null;
+}
+
+export interface EmergencyKitSaveResult {
+  path: string;
+  warning?: string | null;
+}
+
 export interface PasswordStrength {
   score: number;
   label: string;
