@@ -12,10 +12,52 @@ use crate::paths::{backups_dir, vault_db_path, vault_header_path};
 const DAY: i64 = 24 * 60 * 60;
 const STALE_DAYS: i64 = 3;
 const MONTH: i64 = 30 * DAY;
+const DAILY_KEEP: usize = 14;
+const MONTHLY_KEEP: usize = 6;
+const BACKUP_PREFIX: &str = "strongbox-backup-";
 
 pub fn timestamp_name() -> String {
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    format!("strongbox-backup-{secs}")
+    timestamp_name_at(now_secs())
+}
+
+pub fn timestamp_name_at(now: i64) -> String {
+    format!("{BACKUP_PREFIX}{now}")
+}
+
+pub fn now_secs() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
+}
+
+pub fn is_strongbox_backup_db(path: &Path) -> bool {
+    backup_stamp(path).is_some() && path.with_extension("header").exists()
+}
+
+fn backup_stamp(path: &Path) -> Option<i64> {
+    let name = path.file_name()?.to_str()?;
+    let stem = name.strip_suffix(".db")?;
+    let stamp = stem.strip_prefix(BACKUP_PREFIX)?;
+    stamp.parse().ok()
+}
+
+fn meta_path(db_path: &Path) -> PathBuf {
+    db_path.with_extension("meta")
+}
+
+fn write_backup_meta(db_path: &Path, created_at: i64) -> AppResult<()> {
+    let body = serde_json::json!({ "created_at": created_at });
+    fs::write(meta_path(db_path), serde_json::to_vec_pretty(&body)?)?;
+    Ok(())
+}
+
+fn created_at_for(path: &Path) -> i64 {
+    if let Ok(bytes) = fs::read(meta_path(path)) {
+        if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+            if let Some(created) = value.get("created_at").and_then(|v| v.as_i64()) {
+                return created;
+            }
+        }
+    }
+    backup_stamp(path).unwrap_or(0)
 }
 
 pub fn default_primary_dir(data_dir: &Path, configured: &str) -> PathBuf {
@@ -31,6 +73,10 @@ pub fn create_backup(data_dir: &Path, destination: Option<&Path>, keep: u32) -> 
 }
 
 pub fn create_backup_in(data_dir: &Path, dest_dir: &Path, keep: u32, prune: bool) -> AppResult<BackupInfo> {
+    create_backup_in_at(data_dir, dest_dir, keep, prune, now_secs())
+}
+
+pub fn create_backup_in_at(data_dir: &Path, dest_dir: &Path, keep: u32, prune: bool, now: i64) -> AppResult<BackupInfo> {
     let source_db = vault_db_path(data_dir);
     let source_header = vault_header_path(data_dir);
     if !source_db.exists() || !source_header.exists() {
@@ -41,11 +87,12 @@ pub fn create_backup_in(data_dir: &Path, dest_dir: &Path, keep: u32, prune: bool
             AppError::msg("Backup folder is missing or the drive is unplugged")
         })?;
     }
-    let stamp = timestamp_name();
+    let stamp = timestamp_name_at(now);
     let dest_db = dest_dir.join(format!("{stamp}.db"));
     let dest_header = dest_dir.join(format!("{stamp}.header"));
     fs::copy(&source_db, &dest_db)?;
     fs::copy(&source_header, &dest_header)?;
+    write_backup_meta(&dest_db, now)?;
     if prune {
         prune_backups(dest_dir, keep)?;
     }
@@ -74,7 +121,7 @@ pub fn list_backups_in(dir: &Path) -> AppResult<Vec<BackupInfo>> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        if path.extension().and_then(|s| s.to_str()) == Some("db") {
+        if is_strongbox_backup_db(&path) {
             out.push(info_for(&path)?);
         }
     }
@@ -257,31 +304,70 @@ pub fn health(
     }
 }
 
-fn prune_backups(dir: &Path, keep: u32) -> AppResult<()> {
-    let mut backups = list_backups_in(dir)?;
-    let keep = keep.max(1) as usize;
-    if backups.len() > keep {
-        for old in backups.drain(keep..) {
-            let _ = fs::remove_file(&old.path);
-            let header = PathBuf::from(&old.path).with_extension("header");
-            let _ = fs::remove_file(header);
+fn prune_backups(dir: &Path, _keep: u32) -> AppResult<()> {
+    let backups = list_backups_in(dir)?;
+    let keep_paths = retention_keep_set(&backups);
+    for backup in backups {
+        if keep_paths.contains(&backup.path) {
+            continue;
         }
+        let path = PathBuf::from(&backup.path);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("header"));
+        let _ = fs::remove_file(path.with_extension("meta"));
     }
     Ok(())
 }
 
+fn retention_keep_set(backups: &[BackupInfo]) -> std::collections::HashSet<String> {
+    let mut keep = std::collections::HashSet::new();
+    let mut seen_days = std::collections::HashSet::new();
+    let mut seen_months = std::collections::HashSet::new();
+    for backup in backups {
+        let day = backup.created_at.div_euclid(DAY);
+        if seen_days.len() < DAILY_KEEP && seen_days.insert(day) {
+            keep.insert(backup.path.clone());
+            continue;
+        }
+        if seen_days.contains(&day) {
+            // Extra copies from the same day are not needed once one daily is kept.
+            continue;
+        }
+        let month = month_key(backup.created_at);
+        if seen_months.len() < MONTHLY_KEEP && seen_months.insert(month) {
+            keep.insert(backup.path.clone());
+        }
+    }
+    keep
+}
+
+fn month_key(secs: i64) -> (i32, u32) {
+    let days = secs.div_euclid(DAY);
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    (year as i32, m as u32)
+}
+
 fn info_for(path: &Path) -> AppResult<BackupInfo> {
     let meta = fs::metadata(path)?;
-    let created_at = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
     Ok(BackupInfo {
         path: path.display().to_string(),
         file_name: path.file_name().and_then(|s| s.to_str()).unwrap_or("backup.db").to_string(),
-        created_at,
+        created_at: created_at_for(path),
         size_bytes: meta.len(),
     })
+}
+
+pub fn newest_backup_is_from_day(dir: &Path, now: i64) -> bool {
+    list_backups_in(dir)
+        .ok()
+        .and_then(|b| b.first().map(|i| i.created_at.div_euclid(DAY) == now.div_euclid(DAY)))
+        .unwrap_or(false)
 }

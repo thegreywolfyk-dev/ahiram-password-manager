@@ -238,3 +238,90 @@ fn finding_2_bad_restore_leaves_live_vault_intact_and_valid_restore_keeps_safety
     let old_items = old.list_items(Some("live-user"), None, None, false).unwrap();
     assert_eq!(old_items.len(), 1);
 }
+
+fn set_mtime_days_ago(path: &Path, days: u64) {
+    let file = fs::File::options().write(true).open(path).unwrap();
+    let when = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 24 * 60 * 60);
+    file.set_modified(when).unwrap();
+}
+
+/// Finding 3: backup age comes from the filename/metadata, automatic backups run at most
+/// once a day, retention is 14 daily + 6 monthly, and a 5-second loop cannot wipe history.
+#[test]
+fn finding_3_daily_backups_with_fake_clock_over_30_days() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+    let start = 1_767_225_600; // 2026-01-01 00:00:00 UTC
+    vault.set_now_for_tests(start);
+    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault
+        .save_item(sample_item("Clock Item", "clock-user", "Made-up-Clock-33!", "note"))
+        .unwrap();
+
+    let backups_dir = dir.path().join("backups");
+    let first = vault.list_backups().unwrap();
+    assert!(!first.is_empty(), "creating a vault should write the first daily backup");
+    let first_path = PathBuf::from(&first[0].path);
+    set_mtime_days_ago(&first_path, 5);
+    let listed = vault.list_backups().unwrap();
+    assert_eq!(
+        listed[0].created_at, start,
+        "backup age must come from the filename/metadata, not the copied modified time"
+    );
+    let health = vault.backup_health();
+    assert_eq!(health.newest_age_days, Some(0));
+    assert!(!health.stale, "a backup created today must not look more than 3 days old");
+
+    vault.lock();
+    for _ in 0..20 {
+        let again = vault.run_daily_backup_if_needed().unwrap();
+        assert!(again.is_none(), "locked/idle checks must not write a second backup on the same day");
+    }
+    assert_eq!(vault.list_backups().unwrap().len(), 1);
+
+    for day in 1..=30 {
+        vault.set_now_for_tests(start + day * 24 * 60 * 60);
+        vault.lock();
+        for _ in 0..8 {
+            let _ = vault.run_daily_backup_if_needed().unwrap();
+        }
+        let count = vault.list_backups().unwrap().len();
+        assert!(
+            count <= 20,
+            "retention must stay within 14 daily + 6 monthly, got {count} on day {day}"
+        );
+    }
+
+    let kept = vault.list_backups().unwrap();
+    assert!(kept.len() <= 20, "must keep at most 14 daily + 6 monthly backups");
+    assert!(kept.len() >= 14, "must keep the last 14 daily backups");
+    let oldest = kept.iter().map(|b| b.created_at).min().unwrap();
+    let newest = kept.iter().map(|b| b.created_at).max().unwrap();
+    assert!(
+        newest - oldest >= 14 * 24 * 60 * 60,
+        "monthly retention must keep at least one backup older than the 14 daily slots"
+    );
+    assert!(
+        kept.len() > 14,
+        "keeping only the last 14 files would drop the monthly history"
+    );
+
+    vault.set_now_for_tests(start + 34 * 24 * 60 * 60);
+    let stale = vault.backup_health();
+    assert!(
+        stale.newest_age_days.unwrap_or(0) > 3,
+        "warning age must use filename/metadata dates"
+    );
+    assert!(stale.stale);
+    assert!(
+        stale.warnings.iter().any(|w| w.contains("more than 3 days")),
+        "a backup older than 3 days must raise the stale warning"
+    );
+
+    let names: Vec<_> = fs::read_dir(&backups_dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(names.iter().any(|n| n.ends_with(".meta")), "each backup should record its date in metadata");
+}
