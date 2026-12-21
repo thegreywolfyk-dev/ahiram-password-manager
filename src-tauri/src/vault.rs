@@ -57,6 +57,7 @@ pub struct VaultService {
     kdf_override: Option<KdfParams>,
     kit_path: PathBuf,
     boot_id_override: Option<i64>,
+    now_override: Option<i64>,
 }
 
 impl VaultService {
@@ -74,6 +75,7 @@ impl VaultService {
             kdf_override: None,
             kit_path,
             boot_id_override: None,
+            now_override: None,
         }
     }
 
@@ -85,6 +87,14 @@ impl VaultService {
 
     pub fn set_boot_id_for_tests(&mut self, boot_id: i64) {
         self.boot_id_override = Some(boot_id);
+    }
+
+    pub fn set_now_for_tests(&mut self, now: i64) {
+        self.now_override = Some(now);
+    }
+
+    fn now(&self) -> i64 {
+        self.now_override.unwrap_or_else(now_secs)
     }
 
     fn boot_id(&self) -> i64 {
@@ -572,7 +582,7 @@ impl VaultService {
         let dest = destination
             .map(Path::to_path_buf)
             .unwrap_or_else(|| backup::default_primary_dir(&self.data_dir, &self.settings.backup_primary_dir));
-        let info = backup::create_backup_in(&self.data_dir, &dest, self.settings.backup_keep, true)?;
+        let info = backup::create_backup_in_at(&self.data_dir, &dest, self.settings.backup_keep, true, self.now())?;
         if let Some(dek) = self.dek.as_ref() {
             backup::verify_backup(Path::new(&info.path), dek.key())?;
         }
@@ -588,12 +598,12 @@ impl VaultService {
             db::checkpoint(conn)?;
         }
         let dest = PathBuf::from(&self.settings.backup_secondary_dir);
-        let info = backup::create_backup_in(&self.data_dir, &dest, self.settings.backup_keep, true)?;
+        let info = backup::create_backup_in_at(&self.data_dir, &dest, self.settings.backup_keep, true, self.now())?;
         if let Some(dek) = self.dek.as_ref() {
             backup::verify_backup(Path::new(&info.path), dek.key())?;
         }
-        self.settings.last_secondary_backup_at = now_secs();
-        self.settings.last_secondary_reminder_at = now_secs();
+        self.settings.last_secondary_backup_at = self.now();
+        self.settings.last_secondary_reminder_at = self.now();
         if let Some(conn) = self.conn.as_ref() {
             db::save_settings(conn, &self.settings)?;
         }
@@ -614,7 +624,7 @@ impl VaultService {
             self.settings.last_secondary_backup_at,
             self.settings.last_secondary_reminder_at,
             &self.settings.pending_backup_verify,
-            now_secs(),
+            self.now(),
         )
     }
 
@@ -622,16 +632,14 @@ impl VaultService {
         if !header::header_path(&self.data_dir).exists() {
             return Ok(None);
         }
-        let health = self.backup_health();
-        let due = health.newest_age_days.map(|d| d >= 1).unwrap_or(true);
-        if !due {
+        let dest = backup::default_primary_dir(&self.data_dir, &self.settings.backup_primary_dir);
+        if backup::newest_backup_is_from_day(&dest, self.now()) {
             return Ok(None);
         }
         if let Some(conn) = self.conn.as_ref() {
             let _ = db::checkpoint(conn);
         }
-        let dest = backup::default_primary_dir(&self.data_dir, &self.settings.backup_primary_dir);
-        let info = backup::create_backup_in(&self.data_dir, &dest, self.settings.backup_keep.max(14), true)?;
+        let info = backup::create_backup_in_at(&self.data_dir, &dest, self.settings.backup_keep.max(14), true, self.now())?;
         if let Some(dek) = self.dek.as_ref() {
             backup::verify_backup(Path::new(&info.path), dek.key())?;
             self.settings.pending_backup_verify.clear();
