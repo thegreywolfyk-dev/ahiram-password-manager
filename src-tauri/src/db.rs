@@ -38,6 +38,15 @@ pub fn open_encrypted(path: &Path, dek: &VaultKey) -> AppResult<Connection> {
     Ok(conn)
 }
 
+pub fn rekey(conn: &Connection, new_dek: &VaultKey) -> AppResult<()> {
+    let key_hex = hex::encode(new_dek.0);
+    conn.pragma_update(None, "rekey", format!("x'{key_hex}'"))
+        .map_err(|_| AppError::msg("Could not change the vault key"))?;
+    conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
+        .map_err(|_| AppError::msg("Vault could not be reopened after changing the vault key"))?;
+    Ok(())
+}
+
 fn migrate(conn: &Connection) -> AppResult<()> {
     conn.execute_batch(
         "

@@ -1262,6 +1262,7 @@ function PasswordChangeForm({ notify }: { notify: (m: string) => void }) {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [strength, setStrength] = useState<PasswordStrength | null>(null);
+  const [rotateVaultKey, setRotateVaultKey] = useState(false);
 
   useEffect(() => {
     if (!newPassword) {
@@ -1289,11 +1290,14 @@ function PasswordChangeForm({ notify }: { notify: (m: string) => void }) {
       return;
     }
     try {
-      await api.changeMasterPassword(currentPassword, newPassword);
+      await api.changeMasterPassword(currentPassword, newPassword, undefined, rotateVaultKey);
       setCurrentPassword("");
       setNewPassword("");
       setConfirm("");
-      notify("Master Password changed. The vault key was re-wrapped; items were not rewritten.");
+      setRotateVaultKey(false);
+      notify(rotateVaultKey
+        ? "Master Password changed and the vault key was replaced. Old backups still need the old password and old vault key."
+        : "Master Password changed. The vault key was re-wrapped; items were not rewritten.");
     } catch (e) {
       setError(String(e));
     }
@@ -1306,6 +1310,14 @@ function PasswordChangeForm({ notify }: { notify: (m: string) => void }) {
       <StrengthMeter strength={strength} />
       <button className="ghost" type="button" onClick={fillDiceware}>Generate 6-word passphrase</button>
       <label>Confirm new Master Password<input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></label>
+      <label className="check">
+        <input type="checkbox" checked={rotateVaultKey} onChange={(e) => setRotateVaultKey(e.target.checked)} />
+        Change the vault key too
+      </label>
+      <p className="muted">
+        Leave this off to keep the same vault key and only wrap it with the new Master Password.
+        Turn it on to create a new vault key and re-encrypt the vault. Without a new vault key, someone who has an old backup, your Secret Key, and the old Master Password can recover the vault key and open the current vault.
+      </p>
       {error && <div className="error">{error}</div>}
       <button onClick={submit}>Change Master Password</button>
       <p className="muted">Backups made before a Master Password change still open with the OLD Master Password.</p>

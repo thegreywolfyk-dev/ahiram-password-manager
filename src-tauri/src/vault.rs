@@ -307,11 +307,38 @@ impl VaultService {
         self.change_master_password_with_interrupt(current_password, new_password, secret_key, RotationInterrupt::None)
     }
 
+    pub fn change_master_password_and_rotate_key(
+        &mut self,
+        current_password: &str,
+        new_password: &str,
+        secret_key: Option<&str>,
+        rotate_vault_key: bool,
+    ) -> AppResult<()> {
+        self.change_master_password_full(
+            current_password,
+            new_password,
+            secret_key,
+            rotate_vault_key,
+            RotationInterrupt::None,
+        )
+    }
+
     pub fn change_master_password_with_interrupt(
         &mut self,
         current_password: &str,
         new_password: &str,
         secret_key: Option<&str>,
+        interrupt: RotationInterrupt,
+    ) -> AppResult<()> {
+        self.change_master_password_full(current_password, new_password, secret_key, false, interrupt)
+    }
+
+    fn change_master_password_full(
+        &mut self,
+        current_password: &str,
+        new_password: &str,
+        secret_key: Option<&str>,
+        rotate_vault_key: bool,
         interrupt: RotationInterrupt,
     ) -> AppResult<()> {
         self.require_unlocked()?;
@@ -331,23 +358,85 @@ impl VaultService {
         let new_salt = crypto::random_bytes(SALT_LEN);
         let new_kdf = self.kdf_override.clone().unwrap_or_else(KdfParams::production);
         let new_kek = derive_kek(new_password, &key_input, &new_salt, &new_kdf)?;
-        let (wrap_nonce, wrapped_dek) = wrap_dek(&new_kek, current_dek.key())?;
+        let new_dek = if rotate_vault_key {
+            VaultKey::generate()
+        } else {
+            VaultKey::from_slice(current_dek.expose())?
+        };
+        let (wrap_nonce, wrapped_dek) = wrap_dek(&new_kek, &new_dek)?;
+        let (verifier_nonce, verifier_ct) = make_verifier(&new_dek)?;
         header.salt_hex = hex::encode(new_salt);
         header.kdf = new_kdf;
         header.wrap_nonce_hex = hex::encode(wrap_nonce);
         header.wrapped_dek_hex = hex::encode(wrapped_dek);
+        header.verifier_nonce_hex = hex::encode(verifier_nonce);
+        header.verifier_ct_hex = hex::encode(verifier_ct);
         header.last_master_password_at = now_secs();
+
+        let staged_db = if rotate_vault_key {
+            Some(self.prepare_rekeyed_vault(&new_dek)?)
+        } else {
+            None
+        };
 
         header::write_header_next_only(&self.data_dir, &header)?;
         if interrupt == RotationInterrupt::AfterNextWritten {
+            if let Some(path) = staged_db.as_ref() {
+                let _ = fs::remove_file(path);
+            }
+            self.reopen_after_failed_rekey()?;
             return Err(AppError::msg("simulated interrupt after writing next header"));
+        }
+        if let Some(path) = staged_db.as_ref() {
+            header::replace_file(path, &vault_db_path(&self.data_dir))?;
         }
         header::promote_next_header(&self.data_dir)?;
         if interrupt == RotationInterrupt::AfterHeaderReplaced {
             return Err(AppError::msg("simulated interrupt after replacing header"));
         }
+        if rotate_vault_key {
+            self.dek = Some(LockedDek::new(new_dek));
+            let conn = db::open_encrypted(&vault_db_path(&self.data_dir), self.dek.as_ref().unwrap().key())?;
+            self.conn = Some(conn);
+            self.reload_summaries()?;
+        }
         self.touch();
         Ok(())
+    }
+
+    fn prepare_rekeyed_vault(&mut self, new_dek: &VaultKey) -> AppResult<PathBuf> {
+        if let Some(conn) = self.conn.as_ref() {
+            db::checkpoint(conn)?;
+        }
+        self.conn.take();
+        let live = vault_db_path(&self.data_dir);
+        let staging = self.data_dir.join("vault.rekey.db");
+        if staging.exists() {
+            fs::remove_file(&staging)?;
+        }
+        fs::copy(&live, &staging)?;
+        let old_dek = VaultKey::from_slice(self.dek.as_ref().ok_or(AppError::Locked)?.expose())?;
+        let staged = db::open_encrypted(&staging, &old_dek)?;
+        db::rekey(&staged, new_dek)?;
+        db::checkpoint(&staged)?;
+        drop(staged);
+        db::open_encrypted(&staging, new_dek)?;
+        Ok(staging)
+    }
+
+    fn reopen_after_failed_rekey(&mut self) -> AppResult<()> {
+        if self.conn.is_some() {
+            return Ok(());
+        }
+        let dek = self.dek.as_ref().ok_or(AppError::Locked)?;
+        let conn = db::open_encrypted(&vault_db_path(&self.data_dir), dek.key())?;
+        self.conn = Some(conn);
+        Ok(())
+    }
+
+    pub fn dek_bytes_for_tests(&self) -> AppResult<[u8; 32]> {
+        let dek = self.dek.as_ref().ok_or(AppError::Locked)?;
+        Ok(*dek.expose())
     }
 
     pub fn list_items(&self, query: Option<&str>, category: Option<&str>, tag: Option<&str>, favorites_only: bool) -> AppResult<Vec<ItemSummary>> {
