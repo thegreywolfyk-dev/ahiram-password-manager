@@ -1152,6 +1152,7 @@ function SettingsPane({
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [health, setHealth] = useState<BackupHealth | null>(null);
   const [totpWarning, setTotpWarning] = useState(false);
+  const [actionError, setActionError] = useState("");
 
   const reload = useCallback(async () => {
     setSettings(await api.getSettings());
@@ -1167,6 +1168,7 @@ function SettingsPane({
     <section className="full-pane">
       <h2>Settings, Backups & Export</h2>
       <p className="muted">Vault folder: {status.data_dir}</p>
+      {actionError && <div className="error">{actionError}</div>}
       {status.os?.notice && <div className="notice">{status.os.notice}</div>}
       <div className="notice">
         Stolen-laptop model: Windows login + DPAPI Secret Key + Master Password. BitLocker is helpful when present, but Strongbox does not depend on it. Windows 10 Home often has no BitLocker. Strongbox does not claim to survive malware running as you.
@@ -1226,7 +1228,10 @@ function SettingsPane({
       <h3>Encrypted backups</h3>
       <p className="muted">Keep a backup off this disk if you can, for example a USB drive. Restore on a new PC needs the Secret Key and Master Password.</p>
       <div className="row">
-        <button onClick={() => api.createBackup().then(() => reload()).then(() => notify("Primary backup created and verified"))}>Create primary backup</button>
+        <button onClick={() => {
+          setActionError("");
+          api.createBackup().then(() => reload()).then(() => notify("Primary backup created and verified")).catch((e) => setActionError(String(e)));
+        }}>Create primary backup</button>
         <button className="ghost" onClick={() => api.createSecondaryBackup().then(() => reload()).then(() => notify("Secondary backup created")).catch((e) => notify(String(e)))}>Update secondary backup</button>
         <button className="ghost" onClick={async () => {
           if (!isTauri()) return;
@@ -1241,16 +1246,26 @@ function SettingsPane({
           if (!isTauri()) return;
           const path = await save({ defaultPath: "strongbox-export.csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
           if (path) {
-            const result = await api.exportPlaintextCsv(path);
-            window.alert(result.warning);
+            try {
+              setActionError("");
+              const result = await api.exportPlaintextCsv(path);
+              window.alert(result.warning);
+            } catch (e) {
+              setActionError(String(e));
+            }
           }
         }}>Export plain CSV</button>
         <button className="ghost" onClick={async () => {
           if (!isTauri()) return;
           const folder = await open({ directory: true, multiple: false, title: "Choose a folder for the backup" });
           if (typeof folder === "string") {
-            await api.createBackup(folder);
-            notify("Backup saved in the chosen folder");
+            try {
+              setActionError("");
+              await api.createBackup(folder);
+              notify("Backup saved in the chosen folder");
+            } catch (e) {
+              setActionError(String(e));
+            }
           }
         }}>Save backup as…</button>
         <button className="ghost" onClick={async () => {
