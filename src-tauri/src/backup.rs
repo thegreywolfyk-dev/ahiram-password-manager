@@ -242,12 +242,25 @@ fn timestamp_secs() -> u64 {
 }
 
 pub fn delete_backups_in(dir: &Path) -> AppResult<usize> {
+    delete_backups_except(dir, None)
+}
+
+pub fn delete_backups_except(dir: &Path, keep_path: Option<&Path>) -> AppResult<usize> {
     let backups = list_backups_in(dir)?;
     let mut n = 0;
     for backup in backups {
-        let _ = fs::remove_file(&backup.path);
-        let header = PathBuf::from(&backup.path).with_extension("header");
-        let _ = fs::remove_file(header);
+        if let Some(keep) = keep_path {
+            if Path::new(&backup.path) == keep {
+                continue;
+            }
+        }
+        let path = PathBuf::from(&backup.path);
+        if !is_strongbox_backup_db(&path) {
+            continue;
+        }
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("header"));
+        let _ = fs::remove_file(path.with_extension("meta"));
         n += 1;
     }
     Ok(n)

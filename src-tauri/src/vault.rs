@@ -670,13 +670,21 @@ impl VaultService {
 
     pub fn refresh_backups_after_password_change(&mut self) -> AppResult<BackupInfo> {
         self.require_unlocked()?;
-        let primary = backup::default_primary_dir(&self.data_dir, &self.settings.backup_primary_dir);
-        let _ = backup::delete_backups_in(&primary);
-        if !self.settings.backup_secondary_dir.trim().is_empty() {
-            let _ = backup::delete_backups_in(Path::new(&self.settings.backup_secondary_dir));
+        let created = self.create_backup(None)?;
+        if let Some(dek) = self.dek.as_ref() {
+            backup::verify_backup(Path::new(&created.path), dek.key())?;
         }
-        let _ = backup::delete_backups_in(&crate::paths::backups_dir(&self.data_dir));
-        self.create_backup(None)
+        let keep = PathBuf::from(&created.path);
+        let primary = backup::default_primary_dir(&self.data_dir, &self.settings.backup_primary_dir);
+        let _ = backup::delete_backups_except(&primary, Some(&keep));
+        if !self.settings.backup_secondary_dir.trim().is_empty() {
+            let _ = backup::delete_backups_except(Path::new(&self.settings.backup_secondary_dir), Some(&keep));
+        }
+        let default_dir = crate::paths::backups_dir(&self.data_dir);
+        if default_dir != primary {
+            let _ = backup::delete_backups_except(&default_dir, Some(&keep));
+        }
+        Ok(created)
     }
 
     pub fn export_encrypted(&mut self, dest: &Path) -> AppResult<ExportResult> {
