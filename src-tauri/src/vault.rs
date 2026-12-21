@@ -1225,6 +1225,11 @@ pub fn open_default() -> AppResult<SharedVault> {
     Ok(Mutex::new(VaultService::new(dir)))
 }
 
+/// Lock the vault and clear any Strongbox-copied secret before the process exits.
+pub fn prepare_for_exit(vault: &SharedVault) {
+    vault.lock().lock();
+}
+
 pub fn delete_plaintext_csv(path: &Path) -> AppResult<()> {
     let ext = path
         .extension()

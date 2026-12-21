@@ -76,7 +76,10 @@ pub fn run() {
                         let _ = app.emit("vault-locked", ());
                         show_main_window(app);
                     }
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        crate::vault::prepare_for_exit(&vault_for_tray);
+                        app.exit(0);
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -154,8 +157,11 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while running Strongbox")
-        .run(|_app, event| {
-            if let tauri::RunEvent::Exit = event {
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
+                if let Some(state) = app.try_state::<AppState>() {
+                    crate::vault::prepare_for_exit(&state.vault);
+                }
                 crate::session::stop_lock_listener();
             }
         });
