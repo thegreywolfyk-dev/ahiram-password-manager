@@ -433,13 +433,42 @@ pub fn spawn_autolock(app: AppHandle, vault: Arc<SharedVault>) {
     });
 }
 
+pub trait FocusableWindow {
+    fn unminimize_window(&self);
+    fn show_window(&self);
+    fn focus_window(&self);
+}
+
+impl FocusableWindow for tauri::WebviewWindow {
+    fn unminimize_window(&self) {
+        let _ = self.unminimize();
+    }
+    fn show_window(&self) {
+        let _ = self.show();
+    }
+    fn focus_window(&self) {
+        let _ = self.set_focus();
+    }
+}
+
+/// Restore, show, and focus the already-running Strongbox window.
+pub fn focus_existing_instance(window: Option<&dyn FocusableWindow>) {
+    if let Some(window) = window {
+        window.unminimize_window();
+        window.show_window();
+        window.focus_window();
+    }
+}
+
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+        focus_existing_instance(Some(&window));
         let _ = app.emit("open-quick-search", ());
     }
+}
+
+pub fn handle_second_instance(app: &AppHandle) {
+    show_main_window(app);
 }
 
 pub fn register_shortcut(app: &AppHandle, shortcut: &str) {
