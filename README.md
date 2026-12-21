@@ -58,11 +58,11 @@ This VM is **Windows Server 2022 Datacenter, build 20348**. It is real Windows. 
 ## What v1 does
 
 - Master Password plus a randomly generated Secret Key (`A3-XXXXXX-XXXXXX-…`)
-- Argon2id derives a Key Encryption Key (KEK) from Master Password + Secret Key + salt
+- Argon2id derives a Key Encryption Key (KEK) from Master Password + Secret Key + salt (64 MiB, 3 iterations for new vaults)
 - The KEK wraps a random 256-bit Data Encryption Key (DEK) with AES-256-GCM
 - SQLCipher uses the DEK to encrypt the whole vault file
 - `vault.header` stores the vault format version, Argon2id parameters, salt, wrapped DEK, and Hello policy timestamps. It does not store item secrets
-- Changing the Master Password re-wraps the same DEK with a new KEK and fresh salt; items are not re-encrypted
+- Changing the Master Password re-wraps the same DEK with a new KEK, fresh salt, and current Argon2id parameters; items are not re-encrypted unless the vault key is also changed
 - Weak Master Passwords are refused on create and change using the zxcvbn estimator. A live strength meter and a 6-word EFF diceware generator are shown
 - Local vault in `%LocalAppData%\Strongbox` (override with `STRONGBOX_DATA_DIR`)
 - Secret Key stored with Windows DPAPI, never as plaintext beside `vault.db`

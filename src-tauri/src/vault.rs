@@ -96,6 +96,14 @@ impl VaultService {
         self.settings.backup_keep = keep;
     }
 
+    pub fn set_kdf_override_for_tests(&mut self, params: KdfParams) {
+        self.kdf_override = Some(params);
+    }
+
+    pub fn clear_kdf_override_for_tests(&mut self) {
+        self.kdf_override = None;
+    }
+
     fn now(&self) -> i64 {
         self.now_override.unwrap_or_else(now_secs)
     }
@@ -321,9 +329,11 @@ impl VaultService {
         }
 
         let new_salt = crypto::random_bytes(SALT_LEN);
-        let new_kek = derive_kek(new_password, &key_input, &new_salt, &header.kdf)?;
+        let new_kdf = self.kdf_override.clone().unwrap_or_else(KdfParams::production);
+        let new_kek = derive_kek(new_password, &key_input, &new_salt, &new_kdf)?;
         let (wrap_nonce, wrapped_dek) = wrap_dek(&new_kek, current_dek.key())?;
         header.salt_hex = hex::encode(new_salt);
+        header.kdf = new_kdf;
         header.wrap_nonce_hex = hex::encode(wrap_nonce);
         header.wrapped_dek_hex = hex::encode(wrapped_dek);
         header.last_master_password_at = now_secs();
