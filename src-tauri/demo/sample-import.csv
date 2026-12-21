@@ -1,0 +1,5 @@
+name,url,username,password,note
+GitHub,https://github.com/login,octocat,imported-github-pass,already in the sample vault
+Figma,https://www.figma.com/login,ada,figma-demo-pass-42,design
+Notion,https://www.notion.so/login,ada.lovelace,notion-demo-pass-19,workspace
+Linear,https://linear.app/login,ada,linear-demo-pass-77,product

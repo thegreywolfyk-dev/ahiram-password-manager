@@ -1,0 +1,460 @@
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
+
+use crate::error::{AppError, AppResult};
+use crate::generator;
+use crate::hello;
+use crate::models::*;
+use crate::vault::{delete_plaintext_csv, SharedVault};
+
+pub struct AppState {
+    pub vault: Arc<SharedVault>,
+}
+
+#[tauri::command]
+pub fn vault_status(state: State<AppState>) -> AppResult<VaultStatus> {
+    state.vault.lock().status()
+}
+
+#[tauri::command]
+pub fn create_vault(state: State<AppState>, master_password: String) -> AppResult<CreateVaultResult> {
+    state.vault.lock().create_vault(&master_password)
+}
+
+#[tauri::command]
+pub fn unlock_vault(state: State<AppState>, master_password: String, secret_key: Option<String>) -> AppResult<VaultStatus> {
+    let mut vault = state.vault.lock();
+    vault.unlock(&master_password, secret_key.as_deref())?;
+    vault.status()
+}
+
+#[tauri::command]
+pub fn unlock_hello(state: State<AppState>) -> AppResult<VaultStatus> {
+    let mut vault = state.vault.lock();
+    vault.unlock_with_hello()?;
+    vault.status()
+}
+
+#[tauri::command]
+pub fn lock_vault(state: State<AppState>) -> AppResult<()> {
+    state.vault.lock().lock();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn touch_activity(state: State<AppState>) -> AppResult<()> {
+    state.vault.lock().touch();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn stored_secret_key_available(state: State<AppState>) -> AppResult<bool> {
+    Ok(state.vault.lock().stored_secret_key_available())
+}
+
+#[tauri::command]
+pub fn list_items(
+    state: State<AppState>,
+    query: Option<String>,
+    category: Option<String>,
+    tag: Option<String>,
+    favorites_only: Option<bool>,
+) -> AppResult<Vec<ItemSummary>> {
+    state.vault.lock().list_items(
+        query.as_deref(),
+        category.as_deref(),
+        tag.as_deref(),
+        favorites_only.unwrap_or(false),
+    )
+}
+
+#[tauri::command]
+pub fn list_tags(state: State<AppState>) -> AppResult<Vec<String>> {
+    state.vault.lock().all_tags()
+}
+
+#[tauri::command]
+pub fn get_item_detail(state: State<AppState>, id: String) -> AppResult<ItemDetailView> {
+    state.vault.lock().get_item_detail(&id)
+}
+
+#[tauri::command]
+pub fn get_item_for_edit(state: State<AppState>, id: String) -> AppResult<VaultItem> {
+    state.vault.lock().get_item(&id)
+}
+
+#[tauri::command]
+pub fn reveal_secret(state: State<AppState>, id: String, field: String) -> AppResult<String> {
+    state.vault.lock().reveal_secret(&id, &field)
+}
+
+#[tauri::command]
+pub fn copy_secret_to_clipboard(state: State<AppState>, item_id: String, field: String) -> AppResult<()> {
+    state.vault.lock().copy_secret_to_clipboard(&item_id, &field)
+}
+
+#[tauri::command]
+pub fn save_item(state: State<AppState>, item: VaultItem) -> AppResult<ItemDetailView> {
+    let mut vault = state.vault.lock();
+    let saved = vault.save_item(item)?;
+    vault.get_item_detail(&saved.id)
+}
+
+#[tauri::command]
+pub fn delete_item(state: State<AppState>, id: String) -> AppResult<()> {
+    state.vault.lock().delete_item(&id)
+}
+
+#[tauri::command]
+pub fn toggle_favorite(state: State<AppState>, id: String) -> AppResult<ItemDetailView> {
+    state.vault.lock().toggle_favorite(&id)
+}
+
+#[tauri::command]
+pub fn generate_secret(options: GeneratorOptions) -> AppResult<String> {
+    generator::generate(&options)
+}
+
+#[tauri::command]
+pub fn generate_diceware() -> AppResult<String> {
+    generator::generate_diceware()
+}
+
+#[tauri::command]
+pub fn password_strength(password: String) -> crate::password_strength::PasswordStrength {
+    crate::password_strength::evaluate(&password)
+}
+
+#[tauri::command]
+pub fn backup_health(state: State<AppState>) -> AppResult<BackupHealth> {
+    Ok(state.vault.lock().backup_health())
+}
+
+#[tauri::command]
+pub fn create_secondary_backup(state: State<AppState>) -> AppResult<BackupInfo> {
+    state.vault.lock().create_secondary_backup()
+}
+
+#[tauri::command]
+pub fn refresh_backups_after_password_change(state: State<AppState>) -> AppResult<BackupInfo> {
+    state.vault.lock().refresh_backups_after_password_change()
+}
+
+#[tauri::command]
+pub fn export_encrypted(state: State<AppState>, path: String) -> AppResult<ExportResult> {
+    state.vault.lock().export_encrypted(PathBuf::from(path).as_path())
+}
+
+#[tauri::command]
+pub fn export_plaintext_csv(state: State<AppState>, path: String) -> AppResult<ExportResult> {
+    state.vault.lock().export_plaintext_csv(PathBuf::from(path).as_path())
+}
+
+#[tauri::command]
+pub fn import_encrypted_archive(
+    state: State<AppState>,
+    path: String,
+    master_password: String,
+    secret_key: String,
+) -> AppResult<VaultStatus> {
+    let mut vault = state.vault.lock();
+    vault.import_encrypted_archive(PathBuf::from(path).as_path(), &master_password, &secret_key)?;
+    vault.status()
+}
+
+#[tauri::command]
+pub fn totp_code(state: State<AppState>, id: String) -> AppResult<TotpCode> {
+    state.vault.lock().totp_code(&id)
+}
+
+#[tauri::command]
+pub fn copy_generated_secret(state: State<AppState>, value: String) -> AppResult<()> {
+    let settings = state.vault.lock().settings().unwrap_or_default();
+    crate::clipboard::copy_secret(&value, settings.clipboard_clear_seconds)
+}
+
+#[tauri::command]
+pub fn preview_import(state: State<AppState>, path: String) -> AppResult<ImportPreview> {
+    let text = fs::read_to_string(&path).map_err(|e| AppError::msg(format!("Could not read CSV: {e}")))?;
+    state.vault.lock().preview_import(&text, Some(PathBuf::from(path)))
+}
+
+#[tauri::command]
+pub fn delete_import_csv(path: String) -> AppResult<()> {
+    delete_plaintext_csv(PathBuf::from(path).as_path())
+}
+
+#[tauri::command]
+pub fn change_master_password(
+    state: State<AppState>,
+    current_password: String,
+    new_password: String,
+    secret_key: Option<String>,
+) -> AppResult<()> {
+    state
+        .vault
+        .lock()
+        .change_master_password(&current_password, &new_password, secret_key.as_deref())
+}
+
+#[tauri::command]
+pub fn commit_import(state: State<AppState>, import_id: String, policy: DuplicatePolicy) -> AppResult<ImportCommitResult> {
+    state.vault.lock().commit_import(&import_id, policy)
+}
+
+#[tauri::command]
+pub fn watchtower_report(state: State<AppState>) -> AppResult<WatchtowerReport> {
+    state.vault.lock().watchtower()
+}
+
+#[tauri::command]
+pub fn get_settings(state: State<AppState>) -> AppResult<AppSettings> {
+    state.vault.lock().settings()
+}
+
+#[tauri::command]
+pub fn update_settings(app: AppHandle, state: State<AppState>, settings: AppSettings) -> AppResult<AppSettings> {
+    let saved = state.vault.lock().update_settings(settings)?;
+    register_shortcut(&app, &saved.quick_search_shortcut);
+    Ok(saved)
+}
+
+#[tauri::command]
+pub fn hello_status(state: State<AppState>) -> AppResult<HelloStatus> {
+    let vault = state.vault.lock();
+    let enabled = vault.settings().map(|s| s.hello_enabled).unwrap_or(false);
+    Ok(hello::status(&vault.data_dir, enabled))
+}
+
+#[tauri::command]
+pub fn enable_hello(state: State<AppState>) -> AppResult<HelloStatus> {
+    state.vault.lock().enable_hello()
+}
+
+#[tauri::command]
+pub fn create_backup(state: State<AppState>, destination: Option<String>) -> AppResult<BackupInfo> {
+    let dest = destination.map(PathBuf::from);
+    state.vault.lock().create_backup(dest.as_deref())
+}
+
+#[tauri::command]
+pub fn list_backups(state: State<AppState>) -> AppResult<Vec<BackupInfo>> {
+    state.vault.lock().list_backups()
+}
+
+#[tauri::command]
+pub fn restore_backup(state: State<AppState>, path: String) -> AppResult<()> {
+    state.vault.lock().restore_backup(PathBuf::from(path).as_path())
+}
+
+#[tauri::command]
+pub fn save_emergency_kit(state: State<AppState>, secret_key: String) -> AppResult<String> {
+    state.vault.lock().save_emergency_kit(&secret_key)
+}
+
+#[tauri::command]
+pub fn delete_emergency_kit(state: State<AppState>) -> AppResult<()> {
+    state.vault.lock().delete_emergency_kit_files()
+}
+
+#[tauri::command]
+pub fn seed_demo_items(state: State<AppState>) -> AppResult<usize> {
+    let mut vault = state.vault.lock();
+    if !vault.list_items(None, None, None, false)?.is_empty() {
+        return Ok(0);
+    }
+    let items = demo_items();
+    let count = items.len();
+    for item in items {
+        vault.save_item(item)?;
+    }
+    Ok(count)
+}
+
+#[tauri::command]
+pub fn preview_sample_import(state: State<AppState>) -> AppResult<ImportPreview> {
+    let text = include_str!("../demo/sample-import.csv");
+    state.vault.lock().preview_import(text, None)
+}
+
+#[tauri::command]
+pub fn open_emergency_kit(state: State<AppState>) -> AppResult<String> {
+    let vault = state.vault.lock();
+    let html = crate::paths::emergency_kit_html_path(&vault.data_dir)?;
+    if !html.exists() {
+        return Err(AppError::msg("Save or print the Emergency Kit first. Strongbox does not leave a kit on disk unless you ask."));
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &html.display().to_string()])
+            .spawn()
+            .map_err(|e| AppError::msg(format!("Could not open Emergency Kit: {e}")))?;
+    }
+    Ok(html.display().to_string())
+}
+
+fn demo_items() -> Vec<VaultItem> {
+    let now = crate::vault::now_secs();
+    vec![
+        demo_login("GitHub", "octocat", "Tr0ub4dor&3-demo", "https://github.com/login", "otpauth://totp/GitHub:octocat?secret=JBSWY3DPEHPK3PXP&issuer=GitHub", true, vec!["work"], now),
+        demo_login("Fastmail", "ada.lovelace@fastmail.com", "correct-horse-battery-staple", "https://www.fastmail.com", "", true, vec!["personal"], now),
+        demo_login("Northshore Bank", "ada.l", "password", "https://bank.northshore.example", "", false, vec!["finance"], now),
+        demo_login("Office Wi-Fi", "northshore", "short", "https://router.local", "", false, vec!["home"], now),
+        demo_login("Shared Lab", "lab-user", "password", "https://lab.example", "", false, vec!["work"], now),
+        VaultItem {
+            id: String::new(),
+            category: Category::Card,
+            favorite: false,
+            created_at: now,
+            updated_at: now,
+            payload: ItemPayload {
+                title: "Visa Everyday".into(),
+                cardholder: "Ada Lovelace".into(),
+                card_number: "4111111111111111".into(),
+                card_expiry: "09/29".into(),
+                card_cvv: "123".into(),
+                tags: vec!["finance".into()],
+                ..Default::default()
+            },
+        },
+        VaultItem {
+            id: String::new(),
+            category: Category::ApiKey,
+            favorite: false,
+            created_at: now,
+            updated_at: now,
+            payload: ItemPayload {
+                title: "AWS Production".into(),
+                username: "ada-admin".into(),
+                api_key: "AKIADEMOKEYEXAMPLE".into(),
+                api_secret: "demoSecretValueDoNotUse".into(),
+                tags: vec!["work".into()],
+                ..Default::default()
+            },
+        },
+        VaultItem {
+            id: String::new(),
+            category: Category::Note,
+            favorite: false,
+            created_at: now,
+            updated_at: now,
+            payload: ItemPayload {
+                title: "Recovery codes".into(),
+                notes: "Store printed recovery codes with the Emergency Kit, not in email.".into(),
+                tags: vec!["personal".into()],
+                ..Default::default()
+            },
+        },
+    ]
+}
+
+fn demo_login(
+    title: &str,
+    username: &str,
+    password: &str,
+    url: &str,
+    totp: &str,
+    favorite: bool,
+    tags: Vec<&str>,
+    now: i64,
+) -> VaultItem {
+    VaultItem {
+        id: String::new(),
+        category: Category::Login,
+        favorite,
+        created_at: now,
+        updated_at: now,
+        payload: ItemPayload {
+            title: title.into(),
+            username: username.into(),
+            password: password.into(),
+            url: url.into(),
+            totp: totp.into(),
+            tags: tags.into_iter().map(|t| t.to_string()).collect(),
+            ..Default::default()
+        },
+    }
+}
+
+pub fn spawn_autolock(app: AppHandle, vault: Arc<SharedVault>) {
+    thread::spawn(move || {
+        let mut prev_tick = crate::session::now_tick_ms();
+        let mut prev_wall = crate::session::now_wall_ms();
+        loop {
+            thread::sleep(Duration::from_secs(5));
+            let tick = crate::session::now_tick_ms();
+            let wall = crate::session::now_wall_ms();
+            let slept = crate::session::sleep_gap_detected(prev_tick, prev_wall, tick, wall);
+            prev_tick = tick;
+            prev_wall = wall;
+            let locked_desktop = crate::session::workstation_locked();
+            let mut guard = vault.lock();
+            let locked = if (slept || locked_desktop) && guard.status().map(|s| !s.locked).unwrap_or(false) {
+                guard.lock();
+                true
+            } else {
+                guard.maybe_autolock()
+            };
+            let _ = guard.run_daily_backup_if_needed();
+            drop(guard);
+            if locked {
+                let _ = app.emit("vault-locked", ());
+            }
+        }
+    });
+}
+
+pub fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        let _ = app.emit("open-quick-search", ());
+    }
+}
+
+pub fn register_shortcut(app: &AppHandle, shortcut: &str) {
+    let normalized = shortcut.trim().to_lowercase().replace(' ', "");
+    let _ = app.global_shortcut().unregister_all();
+    if let Err(err) = app.global_shortcut().register(normalized.as_str()) {
+        eprintln!("Could not register quick-search shortcut: {err}");
+        let _ = app.global_shortcut().register("ctrl+shift+space");
+    }
+}
+
+pub fn protect_window_from_capture(app: &AppHandle) {
+    #[cfg(windows)]
+    {
+        // Demo screenshots need a capturable window. Production keeps capture blocked.
+        if std::env::var("STRONGBOX_ALLOW_CAPTURE").ok().as_deref() == Some("1") {
+            return;
+        }
+        if let Some(window) = app.get_webview_window("main") {
+            if let Ok(hwnd) = window.hwnd() {
+                unsafe {
+                    let affinity = if crate::osinfo::windows_build() >= 19041 {
+                        windows::Win32::UI::WindowsAndMessaging::WDA_EXCLUDEFROMCAPTURE
+                    } else {
+                        windows::Win32::UI::WindowsAndMessaging::WDA_MONITOR
+                    };
+                    let result = windows::Win32::UI::WindowsAndMessaging::SetWindowDisplayAffinity(
+                        windows::Win32::Foundation::HWND(hwnd.0 as _),
+                        affinity,
+                    );
+                    crate::osinfo::set_capture_exclusion_active(result.is_ok() && crate::osinfo::windows_build() >= 19041);
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+    }
+}
