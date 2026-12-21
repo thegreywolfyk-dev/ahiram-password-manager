@@ -11,8 +11,9 @@ pub struct PasswordStrength {
     pub message: String,
 }
 
-/// zxcvbn scores below 3 are too guessable for a Master Password.
-const MIN_ACCEPT_SCORE: u8 = 3;
+/// This one password protects every other, so ask for the top zxcvbn score and a minimum length.
+const MIN_ACCEPT_SCORE: u8 = 4;
+const MIN_LENGTH: usize = 12;
 
 /// zxcvbn can overrate a repeated token such as `aaa aaa aaa aaa aaa aaa`.
 /// Cap those so they are refused and never shown as Strong or Excellent.
@@ -47,6 +48,10 @@ pub fn evaluate(password: &str) -> PasswordStrength {
     if is_repeated_or_low_diversity(password) {
         score = 0;
     }
+    let long_enough = password.chars().count() >= MIN_LENGTH;
+    if !long_enough {
+        score = score.min(2);
+    }
     let accepted = score >= MIN_ACCEPT_SCORE;
     let label = match score {
         0 => "Very weak",
@@ -57,6 +62,8 @@ pub fn evaluate(password: &str) -> PasswordStrength {
     };
     let message = if accepted {
         "This Master Password meets Strongbox requirements.".into()
+    } else if !long_enough {
+        "Use at least 12 characters, or a 6-word passphrase.".into()
     } else if is_repeated_or_low_diversity(password) {
         "That Master Password is too easy to guess. Use a longer unique password or a 6-word passphrase.".into()
     } else if let Some(feedback) = estimate.feedback() {

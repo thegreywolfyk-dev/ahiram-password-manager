@@ -73,7 +73,8 @@ pub struct VaultService {
 
 impl VaultService {
     pub fn new(data_dir: PathBuf) -> Self {
-        let restore_recovery_notice = backup::recover_interrupted_restore(&data_dir).ok().flatten();
+        // A failed recovery must be shown. The user needs to know why the vault may not open.
+        let restore_recovery_notice = backup::recover_interrupted_restore(&data_dir).unwrap_or_else(|err| Some(err.to_string()));
         let _ = header::recover_header(&data_dir);
         let kit_path = read_saved_emergency_kit_path(&data_dir).unwrap_or_default();
         let settings = load_local_settings(&data_dir);
@@ -1215,15 +1216,17 @@ impl VaultService {
         master_password: Option<&str>,
     ) -> AppResult<EmergencyKitSaveResult> {
         self.require_unlocked()?;
-        if let Some(password) = master_password {
-            self.verify_master_password(password)?;
-        }
-        let secret = if let Some(value) = secret_key.map(str::trim).filter(|value| !value.is_empty()) {
-            value.to_string()
-        } else {
+        let secret = zeroize::Zeroizing::new(
             dpapi::load_secret_key(&self.data_dir)?
-                .ok_or_else(|| AppError::msg("Secret Key is required to save the Emergency Kit"))?
-        };
+                .ok_or_else(|| AppError::msg("Secret Key is required to save the Emergency Kit"))?,
+        );
+        // Writing the Secret Key to disk needs proof: the Master Password, or the Secret Key
+        // itself, which the setup screen has just been shown.
+        match (master_password, secret_key.map(str::trim).filter(|value| !value.is_empty())) {
+            (Some(password), _) => self.verify_master_password(password)?,
+            (None, Some(shown)) if normalize_secret_key(shown)? == normalize_secret_key(&secret)? => {}
+            _ => return Err(AppError::msg("Enter your Master Password to save the Emergency Kit")),
+        }
         let header = header::read_header(&self.data_dir)?;
         let mut kit_path = dest.to_path_buf();
         if kit_path.extension().and_then(|s| s.to_str()).unwrap_or("").is_empty() {

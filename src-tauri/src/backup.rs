@@ -372,8 +372,7 @@ fn write_restore_marker(data_dir: &Path, safety: &Path, state: &str) -> AppResul
         "safety_copy": safety.display().to_string(),
         "state": state,
     });
-    fs::write(restore_marker_path(data_dir), serde_json::to_vec_pretty(&body)?)?;
-    Ok(())
+    header::write_file_durable(&restore_marker_path(data_dir), &serde_json::to_vec_pretty(&body)?)
 }
 
 fn clear_restore_marker(data_dir: &Path) -> AppResult<()> {
@@ -390,7 +389,12 @@ pub fn recover_interrupted_restore(data_dir: &Path) -> AppResult<Option<String>>
     if !path.exists() {
         return Ok(None);
     }
-    let value: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+    let value: serde_json::Value = serde_json::from_slice(&fs::read(&path)?).map_err(|_| {
+        AppError::msg(format!(
+            "A restore was interrupted and its recovery file cannot be read. If your vault does not open, restore a backup, or the newest replaced-vault folder in {}",
+            data_dir.display()
+        ))
+    })?;
     let safety = value
         .get("safety_copy")
         .and_then(|v| v.as_str())
@@ -437,6 +441,7 @@ fn keep_safety_copy(data_dir: &Path) -> AppResult<PathBuf> {
         let src = data_dir.join(name);
         if src.exists() {
             fs::copy(&src, dest.join(name))?;
+            header::sync_file(&dest.join(name))?;
         }
     }
     Ok(dest)
@@ -445,7 +450,8 @@ fn keep_safety_copy(data_dir: &Path) -> AppResult<PathBuf> {
 fn replace_with_copy(src: &Path, dest: &Path) -> AppResult<()> {
     let next = dest.with_extension("restore-next");
     fs::copy(src, &next)?;
-    crate::header::replace_file(&next, dest)?;
+    header::sync_file(&next)?;
+    header::replace_file(&next, dest)?;
     Ok(())
 }
 
