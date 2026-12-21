@@ -2,17 +2,19 @@ use zeroize::Zeroize;
 
 use crate::crypto::VaultKey;
 
-/// Holds the Data Encryption Key in RAM and asks Windows to keep those pages out of the page file.
+/// Holds the Data Encryption Key in a fixed heap allocation, then asks Windows to keep
+/// those pages out of the page file. The Box is created before VirtualLock so the
+/// protected address cannot move when LockedDek itself is moved.
 pub struct LockedDek {
-    key: VaultKey,
+    key: Box<VaultKey>,
     locked: bool,
 }
 
 impl LockedDek {
     pub fn new(key: VaultKey) -> Self {
-        let mut locked_key = Self { key, locked: false };
-        locked_key.locked = lock_bytes(locked_key.key.0.as_mut_ptr(), locked_key.key.0.len());
-        locked_key
+        let mut boxed = Box::new(key);
+        let locked = lock_bytes(boxed.0.as_mut_ptr(), boxed.0.len());
+        Self { key: boxed, locked }
     }
 
     pub fn key(&self) -> &VaultKey {
@@ -21,6 +23,10 @@ impl LockedDek {
 
     pub fn expose(&self) -> &[u8; 32] {
         &self.key.0
+    }
+
+    pub fn key_ptr(&self) -> *const u8 {
+        self.key.0.as_ptr()
     }
 }
 
@@ -53,3 +59,16 @@ fn lock_bytes(_ptr: *mut u8, _len: usize) -> bool {
 
 #[cfg(not(windows))]
 fn unlock_bytes(_ptr: *mut u8, _len: usize) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locked_dek_stays_at_the_boxed_address_after_moves() {
+        let locked = LockedDek::new(VaultKey::generate());
+        let first = locked.key_ptr();
+        let moved = locked;
+        assert_eq!(first, moved.key_ptr(), "VirtualLock must cover the final DEK address");
+    }
+}

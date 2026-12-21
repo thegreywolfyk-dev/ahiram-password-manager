@@ -611,3 +611,29 @@ fn finding_9_windows_hello_is_removed() {
     assert!(!status.hello_enabled);
     assert!(!status.hello_available);
 }
+
+/// Finding 10: lock before sleep and on Win+L, and pin the DEK in a Box before VirtualLock.
+#[test]
+fn finding_10_sleep_and_session_lock_messages_and_boxed_dek() {
+    assert!(strongbox_lib::session::should_lock_for_power_event(
+        strongbox_lib::session::WM_POWERBROADCAST,
+        strongbox_lib::session::PBT_APMSUSPEND
+    ));
+    assert!(!strongbox_lib::session::should_lock_for_power_event(
+        strongbox_lib::session::WM_POWERBROADCAST,
+        0x0012
+    ));
+    assert!(strongbox_lib::session::should_lock_for_session_event(
+        strongbox_lib::session::WM_WTSSESSION_CHANGE,
+        strongbox_lib::session::WTS_SESSION_LOCK
+    ));
+    let session = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/session.rs")).unwrap();
+    assert!(session.contains("PBT_APMSUSPEND"));
+    assert!(session.contains("WTS_SESSION_LOCK"));
+    assert!(session.contains("WTSRegisterSessionNotification"));
+    let mem = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/memprotect.rs")).unwrap();
+    let new_fn = mem.split("pub fn new").nth(1).unwrap();
+    let box_at = new_fn.find("Box::new").unwrap();
+    let lock_at = new_fn.find("lock_bytes").unwrap();
+    assert!(box_at < lock_at, "the DEK must be boxed before VirtualLock");
+}
