@@ -378,3 +378,44 @@ fn finding_4_power_cut_between_header_renames_repairs_and_refuses_new_vault() {
         "Windows header writes must use one replacing rename"
     );
 }
+
+/// Finding 5: encrypted .sbx exports restore through the same restore path as backups.
+#[test]
+fn finding_5_sbx_encrypted_export_round_trip_restore() {
+    let app = repo_file("src/App.tsx");
+    assert!(
+        app.contains("sbx") && app.contains("Restore from backup"),
+        "the restore screen must accept .sbx encrypted exports"
+    );
+
+    let source = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(source.path().to_path_buf());
+    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    vault
+        .save_item(sample_item(
+            "SBX Login",
+            "sbx-user",
+            "Made-up-SBX-Password-55!",
+            "sbx note",
+        ))
+        .unwrap();
+    let archive = source.path().join("vault-export.sbx");
+    vault.export_encrypted(&archive).unwrap();
+    vault.lock();
+
+    let fresh = tempfile::tempdir().unwrap();
+    let mut restored = VaultService::for_tests(fresh.path().to_path_buf());
+    restored
+        .restore_from_backup(&archive, "MasterPassword-TEST", &created.secret_key)
+        .expect("sbx restore");
+    assert!(secret_key_path(fresh.path()).exists());
+    let items = restored.list_items(Some("sbx-user"), None, None, false).unwrap();
+    assert_eq!(items.len(), 1);
+    let item = restored.get_item(&items[0].id).unwrap();
+    assert_eq!(item.payload.password, "Made-up-SBX-Password-55!");
+    assert_eq!(item.payload.notes, "sbx note");
+    restored.lock();
+    restored
+        .unlock("MasterPassword-TEST", None)
+        .expect("sbx restore must save the DPAPI Secret Key");
+}

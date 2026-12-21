@@ -743,12 +743,37 @@ impl VaultService {
         secret_key: &str,
     ) -> AppResult<()> {
         self.lock();
-        backup::restore_backup_checked(
-            &self.data_dir,
-            backup_path,
-            Some(master_password),
-            Some(secret_key),
-        )?;
+        let ext = backup_path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if ext == "sbx" {
+            let staging = self.data_dir.join("sbx-restore-staging");
+            if staging.exists() {
+                fs::remove_dir_all(&staging)?;
+            }
+            fs::create_dir_all(&staging)?;
+            let unpacked = (|| -> AppResult<()> {
+                crate::export::read_encrypted_archive(backup_path, &staging)?;
+                backup::restore_backup_checked(
+                    &self.data_dir,
+                    &vault_db_path(&staging),
+                    Some(master_password),
+                    Some(secret_key),
+                )?;
+                Ok(())
+            })();
+            let _ = fs::remove_dir_all(&staging);
+            unpacked?;
+        } else {
+            backup::restore_backup_checked(
+                &self.data_dir,
+                backup_path,
+                Some(master_password),
+                Some(secret_key),
+            )?;
+        }
         self.unlock(master_password, Some(secret_key))
     }
 
