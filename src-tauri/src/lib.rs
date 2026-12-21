@@ -38,13 +38,21 @@ use crate::vault::open_default;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let vault = Arc::new(open_default().expect("failed to open Strongbox data directory"));
-    let vault_for_setup = vault.clone();
-
     tauri::Builder::default()
+        // Must stay first. A second copy of the app exits here, before it can touch the vault.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             handle_second_instance(app);
         }))
+        // Plugins start in order, so the vault folder is opened, moved and repaired only
+        // by the one copy that keeps running, and before any window exists.
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("vault")
+                .setup(|app, _| {
+                    app.manage(AppState { vault: Arc::new(open_default()?) });
+                    Ok(())
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -55,8 +63,8 @@ pub fn run() {
                 })
                 .build(),
         )
-        .manage(AppState { vault: vault.clone() })
-        .setup(move |app| {
+        .setup(|app| {
+            let vault_for_setup = app.state::<AppState>().vault.clone();
             spawn_autolock(app.handle().clone(), vault_for_setup.clone());
             let vault_for_power = vault_for_setup.clone();
             let app_for_power = app.handle().clone();
