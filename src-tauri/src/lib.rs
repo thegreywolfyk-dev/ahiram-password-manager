@@ -11,6 +11,7 @@ pub mod generator;
 pub mod header;
 pub mod dpapi;
 pub mod import;
+pub mod migrate;
 pub mod memprotect;
 pub mod models;
 pub mod osinfo;

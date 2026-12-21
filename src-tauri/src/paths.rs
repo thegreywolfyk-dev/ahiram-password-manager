@@ -13,9 +13,20 @@ pub fn data_dir() -> AppResult<PathBuf> {
         return Ok(path);
     }
     let base = dirs::data_local_dir().ok_or_else(|| crate::error::AppError::msg("Could not resolve LocalAppData"))?;
-    let path = base.join("Strongbox");
+    let path = base.join(crate::migrate::default_data_dir_name());
+    let legacy = base.join(crate::migrate::legacy_program_dir_name());
     fs::create_dir_all(&path)?;
-    Ok(path)
+    match crate::migrate::migrate_legacy_vault(&path, &legacy) {
+        Ok(_) => Ok(path),
+        Err(_) if vault_db_path(&legacy).exists()
+            || vault_header_path(&legacy).exists()
+            || backups_dir(&legacy).exists() =>
+        {
+            // Keep using the original vault if the copy or verification did not finish.
+            Ok(legacy)
+        }
+        Err(err) => Err(err),
+    }
 }
 
 pub fn vault_db_path(dir: &Path) -> PathBuf {

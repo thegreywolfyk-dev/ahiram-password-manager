@@ -204,7 +204,7 @@ export const demoApi = {
     hello_available: false,
     hello_enabled: false,
     hello_requires_master_password: false,
-    data_dir: "C:\\Users\\Ada\\AppData\\Local\\Strongbox",
+    data_dir: "C:\\Users\\Ada\\AppData\\Local\\StrongboxData",
     test_version_banner: true,
     test_version_banner_text: "Test version: don't store real passwords",
     os: {
