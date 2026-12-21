@@ -15,6 +15,7 @@ pub enum RestoreSwapInterrupt {
     AfterSafetyCopy,
     AfterDbReplaced,
     AfterHeaderReplaced,
+    CrashAfterDbReplaced,
 }
 
 const DAY: i64 = 24 * 60 * 60;
@@ -309,6 +310,10 @@ pub fn restore_backup_checked_with_interrupt(
         None
     };
 
+    if let Some(safety_dir) = safety.as_ref() {
+        write_restore_marker(data_dir, safety_dir, "replacing")?;
+    }
+
     let swap = (|| -> AppResult<()> {
         if interrupt == RestoreSwapInterrupt::AfterSafetyCopy {
             return Err(AppError::msg("injected restore failure after safety copy"));
@@ -316,6 +321,9 @@ pub fn restore_backup_checked_with_interrupt(
         replace_live_db(data_dir, &staging)?;
         if interrupt == RestoreSwapInterrupt::AfterDbReplaced {
             return Err(AppError::msg("injected restore failure after database replace"));
+        }
+        if interrupt == RestoreSwapInterrupt::CrashAfterDbReplaced {
+            return Err(AppError::msg("simulated power cut after database replace"));
         }
         replace_live_header(data_dir, &staging)?;
         if interrupt == RestoreSwapInterrupt::AfterHeaderReplaced {
@@ -325,6 +333,9 @@ pub fn restore_backup_checked_with_interrupt(
         Ok(())
     })();
     let _ = fs::remove_dir_all(&staging);
+    if interrupt == RestoreSwapInterrupt::CrashAfterDbReplaced {
+        return Err(AppError::msg("simulated power cut after database replace"));
+    }
     if let Err(err) = swap {
         if let Some(safety_dir) = safety.as_ref() {
             if let Err(rollback_err) = rollback_from_safety(data_dir, safety_dir) {
@@ -333,14 +344,62 @@ pub fn restore_backup_checked_with_interrupt(
                     safety_dir.display()
                 )));
             }
+            let _ = clear_restore_marker(data_dir);
             return Err(AppError::msg(format!(
                 "Restore failed: {err}. The previous vault was put back. Safety copy is at {}",
                 safety_dir.display()
             )));
         }
+        let _ = clear_restore_marker(data_dir);
         return Err(err);
     }
+    clear_restore_marker(data_dir)?;
     Ok(safety)
+}
+
+fn restore_marker_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("restore-in-progress.json")
+}
+
+fn write_restore_marker(data_dir: &Path, safety: &Path, state: &str) -> AppResult<()> {
+    let body = serde_json::json!({
+        "safety_copy": safety.display().to_string(),
+        "state": state,
+    });
+    fs::write(restore_marker_path(data_dir), serde_json::to_vec_pretty(&body)?)?;
+    Ok(())
+}
+
+fn clear_restore_marker(data_dir: &Path) -> AppResult<()> {
+    let path = restore_marker_path(data_dir);
+    if path.exists() {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+/// If a restore was interrupted after replacing vault files, put the safety copy back.
+pub fn recover_interrupted_restore(data_dir: &Path) -> AppResult<Option<String>> {
+    let path = restore_marker_path(data_dir);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let value: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+    let safety = value
+        .get("safety_copy")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| AppError::msg("Restore recovery marker is missing the safety copy path"))?;
+    let safety_dir = PathBuf::from(safety);
+    if !safety_dir.exists() {
+        return Err(AppError::msg(format!(
+            "A restore was interrupted, but the safety copy is missing: {safety}"
+        )));
+    }
+    rollback_from_safety(data_dir, &safety_dir)?;
+    clear_restore_marker(data_dir)?;
+    Ok(Some(
+        "A restore was interrupted, possibly by a power cut. Strongbox put the previous vault back. Unlock with the Master Password that opened the vault before the restore.".into(),
+    ))
 }
 
 fn open_staged_vault(staging: &Path, master_password: &str, secret_key: &str) -> AppResult<()> {

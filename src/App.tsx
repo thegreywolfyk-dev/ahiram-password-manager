@@ -378,6 +378,7 @@ function UnlockScreen({ status, restoreError, onUnlocked }: { status: VaultStatu
           <button className="ghost" type="button" onClick={() => setDifferentSecret(true)}>Use a different Secret Key</button>
         )}
         {status.os?.notice && <div className="notice">{status.os.notice}</div>}
+        {status.restore_recovery_notice && <div className="notice">{status.restore_recovery_notice}</div>}
         {restoreError && <div className="error">{restoreError}</div>}
         {error && <div className="error">{error}</div>}
         <button disabled={busy} onClick={unlock}>{busy ? "Unlocking…" : "Unlock"}</button>

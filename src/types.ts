@@ -24,6 +24,7 @@ export interface VaultStatus {
   test_version_banner_text: string;
   os: OsCapabilities;
   restore_safety_copy?: string | null;
+  restore_recovery_notice?: string | null;
 }
 
 export interface EmergencyKitView {
