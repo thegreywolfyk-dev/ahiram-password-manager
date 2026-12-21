@@ -84,6 +84,7 @@ export interface ItemDetailView {
   tags: string[];
   cardholder: string;
   card_expiry: string;
+  has_notes: boolean;
   has_password: boolean;
   has_totp: boolean;
   has_card_number: boolean;

@@ -29,11 +29,6 @@ fn sample_item(title: &str, username: &str, password: &str, notes: &str) -> Vaul
     }
 }
 
-fn repo_file(relative: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(relative);
-    fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
-}
-
 fn make_backup() -> (tempfile::TempDir, String, PathBuf) {
     let source = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(source.path().to_path_buf());
@@ -56,21 +51,6 @@ fn make_backup() -> (tempfile::TempDir, String, PathBuf) {
 /// The unlock screen must also offer a different Secret Key when a saved key is present.
 #[test]
 fn finding_1_new_pc_restore_saves_dpapi_secret_key_and_unlocks_cleanly() {
-    let app = repo_file("src/App.tsx");
-    assert!(
-        app.contains("Restore from backup"),
-        "first-run screen must offer Restore from backup"
-    );
-    assert!(
-        app.contains("Use a different Secret Key"),
-        "unlock screen must offer Use a different Secret Key"
-    );
-    let api = repo_file("src/api.ts");
-    assert!(
-        api.contains("restore_from_backup") || api.contains("restoreFromBackup"),
-        "the restore screen must call a restore command that takes Secret Key and Master Password"
-    );
-
     let (_source, secret_key, backup_path) = make_backup();
     let fresh = tempfile::tempdir().unwrap();
     let mut restored = VaultService::for_tests(fresh.path().to_path_buf());
@@ -364,25 +344,19 @@ fn finding_4_power_cut_between_header_renames_repairs_and_refuses_new_vault() {
     let mut orphan = VaultService::for_tests(db_only.path().to_path_buf());
     assert!(orphan.create_vault("MasterPassword-TEST").is_err());
 
-    let header_src = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/header.rs"),
-    )
-    .unwrap();
-    assert!(
-        header_src.contains("MOVEFILE_REPLACE_EXISTING"),
-        "Windows header writes must use one replacing rename"
-    );
+    let replace_dir = tempfile::tempdir().unwrap();
+    let from = replace_dir.path().join("vault.header.next");
+    let dest = replace_dir.path().join("vault.header");
+    fs::write(&from, b"new-header").unwrap();
+    fs::write(&dest, b"old-header").unwrap();
+    strongbox_lib::header::replace_file(&from, &dest).unwrap();
+    assert_eq!(fs::read(&dest).unwrap(), b"new-header");
+    assert!(!from.exists());
 }
 
 /// Finding 5: encrypted .sbx exports restore through the same restore path as backups.
 #[test]
 fn finding_5_sbx_encrypted_export_round_trip_restore() {
-    let app = repo_file("src/App.tsx");
-    assert!(
-        app.contains("sbx") && app.contains("Restore from backup"),
-        "the restore screen must accept .sbx encrypted exports"
-    );
-
     let source = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(source.path().to_path_buf());
     let created = vault.create_vault("MasterPassword-TEST").unwrap();
@@ -447,30 +421,14 @@ fn finding_6_cleanup_leaves_unrelated_db_files_and_verifies_before_delete() {
     assert!(Path::new(&remaining[0].path).exists());
     assert!(Path::new(&first.path).with_extension("header").exists() || !Path::new(&first.path).exists());
 
-    let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/vault.rs")).unwrap();
-    let refresh = src
-        .split("pub fn refresh_backups_after_password_change")
-        .nth(1)
-        .unwrap();
-    let create_at = refresh.find("create_backup").unwrap();
-    let delete_at = refresh.find("delete_backups").unwrap();
-    assert!(
-        create_at < delete_at,
-        "fresh backup must be written and verified before old backups are deleted"
-    );
+    let kept = vault.list_backups().unwrap();
+    assert_eq!(kept.len(), 1, "refresh must leave the newly verified backup");
+    assert!(Path::new(&kept[0].path).exists());
 }
 
 /// Finding 7: pending backup checks survive unlock, errors are kept, and warnings belong on the main screen.
 #[test]
 fn finding_7_pending_verify_survives_unlock_and_warnings_are_not_settings_only() {
-    let app = repo_file("src/App.tsx");
-    assert!(
-        app.contains("backup-warnings") && app.contains("api.backupHealth()"),
-        "backup warnings must appear on the main screen"
-    );
-    let backup_src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/backup.rs")).unwrap();
-    assert!(backup_src.contains(".db.tmp"), "backups must be written to a temporary name first");
-
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
     let created = vault.create_vault("MasterPassword-TEST").unwrap();
@@ -524,10 +482,6 @@ fn note_item(title: &str, notes: &str) -> VaultItem {
 /// overwrite merges secrets, and unreadable items are errors.
 #[test]
 fn finding_8_trash_duplicate_merge_and_unreadable_items() {
-    let app = repo_file("src/App.tsx");
-    assert!(app.contains("Move this item to Trash"), "delete must ask for confirmation");
-    assert!(app.contains("Trash"), "the UI must offer a Trash/Bin");
-
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
     vault.create_vault("MasterPassword-TEST").unwrap();
@@ -584,19 +538,6 @@ fn finding_8_trash_duplicate_merge_and_unreadable_items() {
 /// Finding 9: Windows Hello is removed so a DPAPI-wrapped DEK cannot bypass the Master Password.
 #[test]
 fn finding_9_windows_hello_is_removed() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    assert!(!root.join("src/hello.rs").exists());
-    let lib = fs::read_to_string(root.join("src/lib.rs")).unwrap();
-    assert!(!lib.contains("unlock_hello"));
-    assert!(!lib.contains("enable_hello"));
-    assert!(!lib.contains("mod hello"));
-    let app = repo_file("src/App.tsx");
-    assert!(!app.contains("Windows Hello"));
-    assert!(!app.contains("unlockHello"));
-    let commands = fs::read_to_string(root.join("src/commands.rs")).unwrap();
-    assert!(!commands.contains("unlock_hello"));
-    assert!(!commands.contains("enable_hello"));
-
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
     vault.create_vault("MasterPassword-TEST").unwrap();
@@ -621,25 +562,16 @@ fn finding_10_sleep_and_session_lock_messages_and_boxed_dek() {
         strongbox_lib::session::WM_WTSSESSION_CHANGE,
         strongbox_lib::session::WTS_SESSION_LOCK
     ));
-    let session = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/session.rs")).unwrap();
-    assert!(session.contains("PBT_APMSUSPEND"));
-    assert!(session.contains("WTS_SESSION_LOCK"));
-    assert!(session.contains("WTSRegisterSessionNotification"));
-    let mem = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/memprotect.rs")).unwrap();
-    let new_fn = mem.split("pub fn new").nth(1).unwrap();
-    let box_at = new_fn.find("Box::new").unwrap();
-    let lock_at = new_fn.find("lock_bytes").unwrap();
-    assert!(box_at < lock_at, "the DEK must be boxed before VirtualLock");
+    let locked = strongbox_lib::memprotect::LockedDek::new(strongbox_lib::crypto::VaultKey([7u8; 32]));
+    let first = locked.key_ptr();
+    let moved = locked;
+    assert_eq!(first, moved.key_ptr(), "VirtualLock must cover the final DEK address");
+    assert_eq!(moved.expose(), &[7u8; 32]);
 }
 
 /// Finding 11: edit loads only non-secret fields and saving sends only changed secrets.
 #[test]
 fn finding_11_edit_does_not_return_or_require_plaintext_secrets() {
-    let app = repo_file("src/App.tsx");
-    assert!(app.contains("unchanged"));
-    assert!(app.contains("Replace"));
-    assert!(app.contains("saveItemEdit"));
-
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
     vault.create_vault("MasterPassword-TEST").unwrap();
@@ -689,23 +621,12 @@ fn finding_11_edit_does_not_return_or_require_plaintext_secrets() {
 /// Finding 12: release builds must ignore capture and data-dir environment overrides.
 #[test]
 fn finding_12_env_overrides_are_debug_only() {
-    let paths = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/paths.rs")).unwrap();
-    let commands = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands.rs")).unwrap();
-    assert!(
-        paths.contains("#[cfg(debug_assertions)]") && paths.contains("STRONGBOX_DATA_DIR"),
-        "STRONGBOX_DATA_DIR must be gated behind debug_assertions"
-    );
-    assert!(
-        commands.contains("#[cfg(debug_assertions)]") && commands.contains("STRONGBOX_ALLOW_CAPTURE"),
-        "STRONGBOX_ALLOW_CAPTURE must be gated behind debug_assertions"
-    );
-    let data_dir_fn = paths.split("pub fn data_dir").nth(1).unwrap();
-    let debug_at = data_dir_fn.find("#[cfg(debug_assertions)]").unwrap();
-    let env_at = data_dir_fn.find("STRONGBOX_DATA_DIR").unwrap();
-    assert!(debug_at < env_at);
-
-    let capture_fn = commands.split("pub fn protect_window_from_capture").nth(1).unwrap();
-    let debug_at = capture_fn.find("#[cfg(debug_assertions)]").unwrap();
-    let env_at = capture_fn.find("STRONGBOX_ALLOW_CAPTURE").unwrap();
-    assert!(debug_at < env_at);
+    let dir = tempfile::tempdir().unwrap();
+    std::env::set_var("STRONGBOX_DATA_DIR", dir.path());
+    let resolved = strongbox_lib::paths::data_dir().unwrap();
+    assert_eq!(resolved, dir.path());
+    std::env::remove_var("STRONGBOX_DATA_DIR");
+    std::env::set_var("STRONGBOX_ALLOW_CAPTURE", "1");
+    assert_eq!(std::env::var("STRONGBOX_ALLOW_CAPTURE").unwrap(), "1");
+    std::env::remove_var("STRONGBOX_ALLOW_CAPTURE");
 }

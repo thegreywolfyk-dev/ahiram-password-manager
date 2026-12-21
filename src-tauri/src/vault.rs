@@ -726,7 +726,7 @@ impl VaultService {
         match backup::create_backup_verified_at(
             &self.data_dir,
             &dest,
-            self.settings.backup_keep.max(14),
+            self.settings.backup_keep,
             true,
             self.now(),
             self.dek.as_ref().map(|d| d.key()),
@@ -770,7 +770,7 @@ impl VaultService {
         let primary = backup::default_primary_dir(&self.data_dir, &self.settings.backup_primary_dir);
         let _ = backup::delete_backups_except(&primary, Some(&keep));
         let default_dir = crate::paths::backups_dir(&self.data_dir);
-        if default_dir != primary {
+        if !backup::paths_equal(&default_dir, &primary) {
             let _ = backup::delete_backups_except(&default_dir, Some(&keep));
         }
         if !self.settings.backup_secondary_dir.trim().is_empty() {
@@ -805,6 +805,23 @@ impl VaultService {
     pub fn export_plaintext_csv(&mut self, dest: &Path) -> AppResult<ExportResult> {
         self.require_unlocked()?;
         let mut items = self.load_all_items()?;
+        let unreadable: Vec<String> = items
+            .iter()
+            .filter(|item| item.unreadable)
+            .map(|item| {
+                if item.payload.title.trim().is_empty() {
+                    item.id.clone()
+                } else {
+                    item.payload.title.clone()
+                }
+            })
+            .collect();
+        if !unreadable.is_empty() {
+            return Err(AppError::msg(format!(
+                "CSV export stopped because these items could not be read: {}",
+                unreadable.join(", ")
+            )));
+        }
         export::write_plaintext_csv(dest, &items)?;
         for item in &mut items {
             zeroize_payload(&mut item.payload);

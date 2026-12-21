@@ -15,7 +15,6 @@ import type {
   PasswordStrength,
   ItemSummary,
   TotpCode,
-  VaultItem,
   VaultStatus,
   WatchtowerReport,
 } from "./types";
@@ -58,7 +57,6 @@ const native = {
   revealSecret: (id: string, field: string) => invoke<string>("reveal_secret", { id, field }),
   copySecret: (itemId: string, field: string) =>
     invoke<void>("copy_secret_to_clipboard", { itemId, field }),
-  saveItem: (item: VaultItem) => invoke<ItemDetailView>("save_item", { item }),
   deleteItem: (id: string) => invoke<void>("delete_item", { id }),
   listTrash: () => invoke<ItemSummary[]>("list_trash"),
   restoreItem: (id: string) => invoke<void>("restore_item", { id }),
@@ -88,13 +86,10 @@ const native = {
   listBackups: () => invoke<BackupInfo[]>("list_backups"),
   backupHealth: () => invoke<BackupHealth>("backup_health"),
   refreshBackupsAfterPasswordChange: () => invoke<BackupInfo>("refresh_backups_after_password_change"),
-  restoreBackup: (path: string) => invoke<void>("restore_backup", { path }),
   restoreFromBackup: (path: string, masterPassword: string, secretKey: string) =>
     invoke<VaultStatus>("restore_from_backup", { path, masterPassword, secretKey }),
   exportEncrypted: (path: string) => invoke<ExportResult>("export_encrypted", { path }),
   exportPlaintextCsv: (path: string) => invoke<ExportResult>("export_plaintext_csv", { path }),
-  importEncryptedArchive: (path: string, masterPassword: string, secretKey: string) =>
-    invoke<VaultStatus>("import_encrypted_archive", { path, masterPassword, secretKey }),
   saveEmergencyKit: (secretKey: string) => invoke<string>("save_emergency_kit", { secretKey }),
   deleteEmergencyKit: () => invoke<void>("delete_emergency_kit"),
   openEmergencyKit: () => invoke<string>("open_emergency_kit"),

@@ -1,0 +1,109 @@
+//! Behavioural tests for the nine smaller re-check items. Made-up data only.
+
+use std::fs;
+use std::path::Path;
+
+use strongbox_lib::backup;
+use strongbox_lib::models::{Category, ItemPayload, VaultItem};
+use strongbox_lib::vault::VaultService;
+
+fn item(title: &str, notes: &str) -> VaultItem {
+    VaultItem {
+        id: String::new(),
+        category: Category::Login,
+        favorite: false,
+        created_at: 0,
+        updated_at: 0,
+        unreadable: false,
+        payload: ItemPayload {
+            title: title.into(),
+            username: "smaller-user".into(),
+            password: "Made-up-Smaller-Password-41!".into(),
+            notes: notes.into(),
+            ..Default::default()
+        },
+    }
+}
+
+#[test]
+fn keep_last_backups_setting_governs_retention() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+    vault.create_vault("MasterPassword-TEST").unwrap();
+    let mut settings = vault.settings().unwrap();
+    settings.backup_keep = 3;
+    vault.update_settings(settings).unwrap();
+
+    let start = 1_700_000_000;
+    for day in 0..6 {
+        vault.set_now_for_tests(start + day * 86_400);
+        vault.create_backup(None).unwrap();
+    }
+    let kept = vault.list_backups().unwrap();
+    assert_eq!(kept.len(), 3, "Keep last backups must keep exactly 3 daily copies");
+}
+
+#[test]
+fn future_dated_backup_does_not_retrigger_daily_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+    let today = 1_700_000_000;
+    vault.set_now_for_tests(today);
+    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.set_now_for_tests(today + 10 * 86_400);
+    vault.create_backup(None).unwrap();
+    vault.set_now_for_tests(today);
+    vault.lock();
+    let again = vault.run_daily_backup_if_needed().unwrap();
+    assert!(again.is_none(), "a future-dated backup must not restart the daily backup loop");
+}
+
+#[test]
+fn windows_backup_keep_path_is_case_insensitive() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+    vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_backup(None).unwrap();
+    let mixed = created.path.to_uppercase();
+    let primary = dir.path().join("backups");
+    backup::delete_backups_except(&primary, Some(Path::new(&mixed))).unwrap();
+    assert!(Path::new(&created.path).exists(), "a newly created backup must not be deleted because of path casing");
+}
+
+#[test]
+fn item_detail_does_not_include_notes_until_reveal() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+    vault.create_vault("MasterPassword-TEST").unwrap();
+    let saved = vault.save_item(item("Notes Login", "made-up hidden note")).unwrap();
+    let detail = vault.get_item_detail(&saved.id).unwrap();
+    let json = serde_json::to_string(&detail).unwrap();
+    assert!(!json.contains("made-up hidden note"));
+    assert!(detail.notes.is_empty());
+    assert!(detail.has_notes);
+    assert_eq!(vault.reveal_secret(&saved.id, "notes").unwrap(), "made-up hidden note");
+}
+
+#[test]
+fn csv_export_errors_when_an_item_is_unreadable() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+    vault.create_vault("MasterPassword-TEST").unwrap();
+    let saved = vault.save_item(item("Broken Export", "note")).unwrap();
+    vault.corrupt_item_payload_for_tests(&saved.id).unwrap();
+    vault.lock();
+    vault.unlock("MasterPassword-TEST", None).unwrap();
+    let dest = dir.path().join("export.csv");
+    let err = vault.export_plaintext_csv(&dest).expect_err("unreadable items must not export as blanks");
+    assert!(err.to_string().to_lowercase().contains("could not be read"));
+    assert!(!dest.exists() || fs::read_to_string(&dest).unwrap().trim().is_empty());
+}
+
+#[test]
+fn debug_data_dir_override_is_honoured_at_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    std::env::set_var("STRONGBOX_DATA_DIR", dir.path());
+    let resolved = strongbox_lib::paths::data_dir().unwrap();
+    assert_eq!(resolved, dir.path());
+    std::env::remove_var("STRONGBOX_DATA_DIR");
+}

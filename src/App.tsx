@@ -221,7 +221,7 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
   );
 }
 
-function RestoreScreen({ onCancel, onDone }: { onCancel: () => void; onDone: () => Promise<VaultStatus> }) {
+function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; onDone: () => Promise<VaultStatus>; onFailed?: () => Promise<VaultStatus> | void }) {
   const [path, setPath] = useState("");
   const [password, setPassword] = useState("");
   const [secretKey, setSecretKey] = useState("");
@@ -264,6 +264,7 @@ function RestoreScreen({ onCancel, onDone }: { onCancel: () => void; onDone: () 
       await onDone();
     } catch (e) {
       setError(String(e));
+      if (onFailed) await onFailed();
     } finally {
       setBusy(false);
     }
@@ -391,6 +392,7 @@ function VaultApp({
   const [showImport, setShowImport] = useState(false);
   const [showGenerator, setShowGenerator] = useState(false);
   const [showQuickSearch, setShowQuickSearch] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [totpEnabled, setTotpEnabled] = useState(false);
   const [toast, setToast] = useState("");
   const [health, setHealth] = useState<BackupHealth | null>(null);
@@ -471,6 +473,16 @@ function VaultApp({
           : view.kind === "tag" ? view.tag
             : "Items";
 
+  if (restoring) {
+    return (
+      <RestoreScreen
+        onCancel={() => setRestoring(false)}
+        onDone={onLocked}
+        onFailed={onLocked}
+      />
+    );
+  }
+
   return (
     <>
       {health?.warnings?.length ? (
@@ -528,7 +540,7 @@ function VaultApp({
       {view.kind === "watchtower" ? (
         <WatchtowerPane onOpen={(id) => { setView({ kind: "all" }); setSelectedId(id); }} />
       ) : view.kind === "settings" ? (
-        <SettingsPane status={status} onLocked={onLocked} notify={notify} />
+        <SettingsPane status={status} notify={notify} onRestore={() => setRestoring(true)} />
       ) : view.kind === "trash" ? (
         <TrashPane notify={notify} onRestored={refresh} />
       ) : (
@@ -767,11 +779,13 @@ function ItemDetail({
         </>
       )}
 
-      {item.notes && (
-        <div className="field">
-          <div className="field-label">Notes</div>
-          <pre className="notes">{item.notes}</pre>
-        </div>
+      {item.has_notes && (
+        <SecretField
+          label="Notes"
+          value={revealed.notes}
+          onToggle={() => reveal("notes")}
+          onCopy={() => copy("notes", "Notes", true)}
+        />
       )}
       {item.tags.length > 0 && <div className="tags">{item.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}
     </div>
@@ -1100,8 +1114,8 @@ function HealthGroup({ title, items, onOpen }: { title: string; items: ItemSumma
 }
 
 function SettingsPane({
-  status, onLocked, notify,
-}: { status: VaultStatus; onLocked: () => Promise<VaultStatus>; notify: (m: string) => void }) {
+  status, notify, onRestore,
+}: { status: VaultStatus; notify: (m: string) => void; onRestore: () => void }) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [health, setHealth] = useState<BackupHealth | null>(null);
@@ -1207,23 +1221,9 @@ function SettingsPane({
           }
         }}>Save backup as…</button>
         <button className="ghost" onClick={async () => {
-          if (!isTauri()) return;
           const confirmed = await confirm("Restore will replace the current vault. Strongbox keeps a dated safety copy of the vault being replaced. Continue?");
           if (!confirmed) return;
-          const path = await open({ multiple: false, filters: [{ name: "Strongbox backup or encrypted export", extensions: ["db", "sbx"] }] });
-          if (typeof path !== "string") return;
-          const secretKey = window.prompt("Secret Key from your Emergency Kit") || "";
-          const masterPassword = window.prompt("Master Password for this backup") || "";
-          if (!secretKey.trim() || !masterPassword) {
-            notify("Restore cancelled: Secret Key and Master Password are required.");
-            return;
-          }
-          try {
-            await api.restoreFromBackup(path, masterPassword, secretKey);
-            await onLocked();
-          } catch (e) {
-            notify(String(e));
-          }
+          onRestore();
         }}>Restore backup…</button>
       </div>
       {backups.map((b) => (
