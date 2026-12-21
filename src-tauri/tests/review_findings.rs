@@ -691,3 +691,27 @@ fn finding_11_edit_does_not_return_or_require_plaintext_secrets() {
     assert_eq!(changed.payload.password, "Made-up-Edit-Password-NEW!");
     assert_eq!(changed.payload.notes, "secret-edit-note");
 }
+
+/// Finding 12: release builds must ignore capture and data-dir environment overrides.
+#[test]
+fn finding_12_env_overrides_are_debug_only() {
+    let paths = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/paths.rs")).unwrap();
+    let commands = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands.rs")).unwrap();
+    assert!(
+        paths.contains("#[cfg(debug_assertions)]") && paths.contains("STRONGBOX_DATA_DIR"),
+        "STRONGBOX_DATA_DIR must be gated behind debug_assertions"
+    );
+    assert!(
+        commands.contains("#[cfg(debug_assertions)]") && commands.contains("STRONGBOX_ALLOW_CAPTURE"),
+        "STRONGBOX_ALLOW_CAPTURE must be gated behind debug_assertions"
+    );
+    let data_dir_fn = paths.split("pub fn data_dir").nth(1).unwrap();
+    let debug_at = data_dir_fn.find("#[cfg(debug_assertions)]").unwrap();
+    let env_at = data_dir_fn.find("STRONGBOX_DATA_DIR").unwrap();
+    assert!(debug_at < env_at);
+
+    let capture_fn = commands.split("pub fn protect_window_from_capture").nth(1).unwrap();
+    let debug_at = capture_fn.find("#[cfg(debug_assertions)]").unwrap();
+    let env_at = capture_fn.find("STRONGBOX_ALLOW_CAPTURE").unwrap();
+    assert!(debug_at < env_at);
+}

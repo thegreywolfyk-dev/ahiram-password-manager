@@ -451,7 +451,8 @@ pub fn register_shortcut(app: &AppHandle, shortcut: &str) {
 pub fn protect_window_from_capture(app: &AppHandle) {
     #[cfg(windows)]
     {
-        // Demo screenshots need a capturable window. Production keeps capture blocked.
+        // Demo screenshots need a capturable window. Release builds ignore this switch.
+        #[cfg(debug_assertions)]
         if std::env::var("STRONGBOX_ALLOW_CAPTURE").ok().as_deref() == Some("1") {
             return;
         }
