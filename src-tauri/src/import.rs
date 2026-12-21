@@ -14,7 +14,7 @@ pub struct ParsedImport {
 pub fn parse_csv(contents: &str, now: i64) -> AppResult<ParsedImport> {
     let mut reader = csv::ReaderBuilder::new()
         .flexible(true)
-        .trim(csv::Trim::All)
+        .trim(csv::Trim::Headers)
         .from_reader(Cursor::new(contents.as_bytes()));
     let headers = reader
         .headers()
@@ -86,6 +86,14 @@ fn field<'a>(headers: &HashMap<String, usize>, record: &'a csv::StringRecord, na
     ""
 }
 
+fn text_field(headers: &HashMap<String, usize>, record: &csv::StringRecord, names: &[&str]) -> String {
+    field(headers, record, names).trim().to_string()
+}
+
+fn secret_field(headers: &HashMap<String, usize>, record: &csv::StringRecord, names: &[&str]) -> String {
+    field(headers, record, names).to_string()
+}
+
 fn row_to_item(
     format: &str,
     headers: &HashMap<String, usize>,
@@ -94,47 +102,47 @@ fn row_to_item(
 ) -> Option<VaultItem> {
     let (title, url, username, password, notes, totp, tags, favorite) = match format {
         "chrome_edge" => {
-            let name = field(headers, record, &["name"]);
-            let url = field(headers, record, &["url"]);
-            let username = field(headers, record, &["username"]);
-            let password = field(headers, record, &["password"]);
-            let notes = field(headers, record, &["note", "notes"]);
+            let name = text_field(headers, record, &["name"]);
+            let url = text_field(headers, record, &["url"]);
+            let username = text_field(headers, record, &["username"]);
+            let password = secret_field(headers, record, &["password"]);
+            let notes = secret_field(headers, record, &["note", "notes"]);
             let title = if !name.is_empty() {
-                name.to_string()
+                name
             } else if !url.is_empty() {
-                url.to_string()
+                url.clone()
             } else {
-                username.to_string()
+                username.clone()
             };
-            (title, url.to_string(), username.to_string(), password.to_string(), notes.to_string(), String::new(), Vec::new(), false)
+            (title, url, username, password, notes, String::new(), Vec::new(), false)
         }
         "apple" => {
-            let title = field(headers, record, &["title", "name"]).to_string();
-            let url = field(headers, record, &["url", "website"]).to_string();
-            let username = field(headers, record, &["username"]).to_string();
-            let password = field(headers, record, &["password"]).to_string();
-            let notes = field(headers, record, &["notes", "note"]).to_string();
-            let totp = field(headers, record, &["otpauth", "otp", "totp"]).to_string();
+            let title = text_field(headers, record, &["title", "name"]);
+            let url = text_field(headers, record, &["url", "website"]);
+            let username = text_field(headers, record, &["username"]);
+            let password = secret_field(headers, record, &["password"]);
+            let notes = secret_field(headers, record, &["notes", "note"]);
+            let totp = secret_field(headers, record, &["otpauth", "otp", "totp"]);
             (title, url, username, password, notes, totp, Vec::new(), false)
         }
         _ => {
-            let title = field(headers, record, &["title", "name"]).to_string();
-            let url = field(headers, record, &["url", "website"]).to_string();
-            let username = field(headers, record, &["username"]).to_string();
-            let password = field(headers, record, &["password"]).to_string();
-            let notes = field(headers, record, &["notes", "note"]).to_string();
-            let totp = field(headers, record, &["otpauth", "one-time password", "otp"]).to_string();
+            let title = text_field(headers, record, &["title", "name"]);
+            let url = text_field(headers, record, &["url", "website"]);
+            let username = text_field(headers, record, &["username"]);
+            let password = secret_field(headers, record, &["password"]);
+            let notes = secret_field(headers, record, &["notes", "note"]);
+            let totp = secret_field(headers, record, &["otpauth", "one-time password", "otp"]);
             let tags = field(headers, record, &["tags"])
                 .split([',', ';'])
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>();
             let favorite = matches!(
-                field(headers, record, &["favorite"]).to_ascii_lowercase().as_str(),
+                field(headers, record, &["favorite"]).trim().to_ascii_lowercase().as_str(),
                 "true" | "1" | "yes"
             );
             let archived = matches!(
-                field(headers, record, &["archived"]).to_ascii_lowercase().as_str(),
+                field(headers, record, &["archived"]).trim().to_ascii_lowercase().as_str(),
                 "true" | "1" | "yes"
             );
             let mut tags = tags;
@@ -161,19 +169,19 @@ fn row_to_item(
         {
             return None;
         }
-        let category = Category::parse(field(headers, record, &["category"])).unwrap_or(Category::Login);
+        let category = Category::parse(field(headers, record, &["category"]).trim()).unwrap_or(Category::Login);
         let tags = field(headers, record, &["tags"])
             .split([',', ';'])
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>();
         let favorite = matches!(
-            field(headers, record, &["favorite"]).to_ascii_lowercase().as_str(),
+            field(headers, record, &["favorite"]).trim().to_ascii_lowercase().as_str(),
             "true" | "1" | "yes"
         );
-        let id = field(headers, record, &["id"]).to_string();
-        let created_at = field(headers, record, &["created_at"]).parse().unwrap_or(now);
-        let updated_at = field(headers, record, &["updated_at"]).parse().unwrap_or(now);
+        let id = text_field(headers, record, &["id"]);
+        let created_at = field(headers, record, &["created_at"]).trim().parse().unwrap_or(now);
+        let updated_at = field(headers, record, &["updated_at"]).trim().parse().unwrap_or(now);
         return Some(VaultItem {
             id,
             category,
@@ -182,21 +190,21 @@ fn row_to_item(
             updated_at,
             unreadable: false,
             payload: ItemPayload {
-                title: field(headers, record, &["title"]).to_string(),
-                username: field(headers, record, &["username"]).to_string(),
-                password: field(headers, record, &["password"]).to_string(),
-                url: field(headers, record, &["url"]).to_string(),
-                notes: field(headers, record, &["notes"]).to_string(),
-                totp: field(headers, record, &["totp"]).to_string(),
+                title: text_field(headers, record, &["title"]),
+                username: text_field(headers, record, &["username"]),
+                password: secret_field(headers, record, &["password"]),
+                url: text_field(headers, record, &["url"]),
+                notes: secret_field(headers, record, &["notes"]),
+                totp: secret_field(headers, record, &["totp"]),
                 tags,
-                cardholder: field(headers, record, &["cardholder"]).to_string(),
-                card_number: field(headers, record, &["card_number"]).to_string(),
-                card_expiry: field(headers, record, &["card_expiry"]).to_string(),
-                card_cvv: field(headers, record, &["card_cvv"]).to_string(),
-                card_pin: field(headers, record, &["card_pin"]).to_string(),
-                api_key: field(headers, record, &["api_key"]).to_string(),
-                api_secret: field(headers, record, &["api_secret"]).to_string(),
-                license_key: field(headers, record, &["license_key"]).to_string(),
+                cardholder: text_field(headers, record, &["cardholder"]),
+                card_number: secret_field(headers, record, &["card_number"]),
+                card_expiry: text_field(headers, record, &["card_expiry"]),
+                card_cvv: secret_field(headers, record, &["card_cvv"]),
+                card_pin: secret_field(headers, record, &["card_pin"]),
+                api_key: secret_field(headers, record, &["api_key"]),
+                api_secret: secret_field(headers, record, &["api_secret"]),
+                license_key: secret_field(headers, record, &["license_key"]),
             },
         });
     }
