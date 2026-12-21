@@ -190,11 +190,14 @@ pub fn change_master_password(
     current_password: String,
     new_password: String,
     secret_key: Option<String>,
+    rotate_vault_key: Option<bool>,
 ) -> AppResult<()> {
-    state
-        .vault
-        .lock()
-        .change_master_password(&current_password, &new_password, secret_key.as_deref())
+    state.vault.lock().change_master_password_and_rotate_key(
+        &current_password,
+        &new_password,
+        secret_key.as_deref(),
+        rotate_vault_key.unwrap_or(false),
+    )
 }
 
 #[tauri::command]

@@ -71,11 +71,12 @@ const native = {
   commitImport: (importId: string, policy: DuplicatePolicy) =>
     invoke<ImportCommitResult>("commit_import", { importId, policy }),
   deleteImportCsv: (path: string) => invoke<void>("delete_import_csv", { path }),
-  changeMasterPassword: (currentPassword: string, newPassword: string, secretKey?: string) =>
+  changeMasterPassword: (currentPassword: string, newPassword: string, secretKey?: string, rotateVaultKey?: boolean) =>
     invoke<void>("change_master_password", {
       currentPassword,
       newPassword,
       secretKey: secretKey || null,
+      rotateVaultKey: rotateVaultKey ?? false,
     }),
   watchtower: () => invoke<WatchtowerReport>("watchtower_report"),
   getSettings: () => invoke<AppSettings>("get_settings"),
