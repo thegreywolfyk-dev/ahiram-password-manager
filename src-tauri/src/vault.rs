@@ -119,6 +119,7 @@ impl VaultService {
             test_version_banner: TEST_VERSION_BANNER,
             test_version_banner_text: TEST_VERSION_BANNER_TEXT.into(),
             os: osinfo::capabilities(),
+            restore_safety_copy: None,
         })
     }
 
@@ -840,40 +841,57 @@ impl VaultService {
         backup_path: &Path,
         master_password: &str,
         secret_key: &str,
-    ) -> AppResult<()> {
+    ) -> AppResult<Option<PathBuf>> {
+        self.restore_from_backup_with_interrupt(
+            backup_path,
+            master_password,
+            secret_key,
+            backup::RestoreSwapInterrupt::None,
+        )
+    }
+
+    pub fn restore_from_backup_with_interrupt(
+        &mut self,
+        backup_path: &Path,
+        master_password: &str,
+        secret_key: &str,
+        interrupt: backup::RestoreSwapInterrupt,
+    ) -> AppResult<Option<PathBuf>> {
         self.lock();
         let ext = backup_path
             .extension()
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
-        if ext == "sbx" {
+        let safety = if ext == "sbx" {
             let staging = self.data_dir.join("sbx-restore-staging");
             if staging.exists() {
                 fs::remove_dir_all(&staging)?;
             }
             fs::create_dir_all(&staging)?;
-            let unpacked = (|| -> AppResult<()> {
+            let unpacked = (|| -> AppResult<Option<PathBuf>> {
                 crate::export::read_encrypted_archive(backup_path, &staging)?;
-                backup::restore_backup_checked(
+                backup::restore_backup_checked_with_interrupt(
                     &self.data_dir,
                     &vault_db_path(&staging),
                     Some(master_password),
                     Some(secret_key),
-                )?;
-                Ok(())
+                    interrupt,
+                )
             })();
             let _ = fs::remove_dir_all(&staging);
-            unpacked?;
+            unpacked?
         } else {
-            backup::restore_backup_checked(
+            backup::restore_backup_checked_with_interrupt(
                 &self.data_dir,
                 backup_path,
                 Some(master_password),
                 Some(secret_key),
-            )?;
-        }
-        self.unlock(master_password, Some(secret_key))
+                interrupt,
+            )?
+        };
+        self.unlock(master_password, Some(secret_key))?;
+        Ok(safety)
     }
 
     pub fn save_emergency_kit(&mut self, secret_key: &str) -> AppResult<String> {

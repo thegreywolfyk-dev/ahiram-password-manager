@@ -227,6 +227,7 @@ function RestoreScreen({ onCancel, onDone }: { onCancel: () => void; onDone: () 
   const [secretKey, setSecretKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [safetyCopy, setSafetyCopy] = useState("");
 
   async function pickBackup() {
     setError("");
@@ -255,7 +256,11 @@ function RestoreScreen({ onCancel, onDone }: { onCancel: () => void; onDone: () 
     if (!confirmed) return;
     setBusy(true);
     try {
-      await api.restoreFromBackup(path, password, secretKey);
+      const restored = await api.restoreFromBackup(path, password, secretKey);
+      if (restored.restore_safety_copy) {
+        setSafetyCopy(restored.restore_safety_copy);
+        return;
+      }
       await onDone();
     } catch (e) {
       setError(String(e));
@@ -285,7 +290,13 @@ function RestoreScreen({ onCancel, onDone }: { onCancel: () => void; onDone: () 
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
         {error && <div className="error">{error}</div>}
-        <button disabled={busy} onClick={submit}>{busy ? "Restoring…" : "Restore vault"}</button>
+        {safetyCopy && (
+          <div className="notice">
+            Restore finished. The previous vault safety copy is at {safetyCopy}.
+            <button type="button" onClick={() => onDone()}>Continue</button>
+          </div>
+        )}
+        {!safetyCopy && <button disabled={busy} onClick={submit}>{busy ? "Restoring…" : "Restore vault"}</button>}
         <button className="ghost" type="button" onClick={onCancel}>Back</button>
       </div>
     </div>

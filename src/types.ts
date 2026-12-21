@@ -23,6 +23,7 @@ export interface VaultStatus {
   test_version_banner: boolean;
   test_version_banner_text: string;
   os: OsCapabilities;
+  restore_safety_copy?: string | null;
 }
 
 export interface PasswordStrength {
