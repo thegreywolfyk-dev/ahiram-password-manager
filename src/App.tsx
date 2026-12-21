@@ -237,7 +237,7 @@ function RestoreScreen({ onCancel, onDone }: { onCancel: () => void; onDone: () 
     }
     const chosen = await open({
       multiple: false,
-      filters: [{ name: "Strongbox backup", extensions: ["db"] }],
+      filters: [{ name: "Strongbox backup or encrypted export", extensions: ["db", "sbx"] }],
     });
     if (typeof chosen === "string") setPath(chosen);
   }
@@ -276,7 +276,7 @@ function RestoreScreen({ onCancel, onDone }: { onCancel: () => void; onDone: () 
           </div>
         </div>
         <h1>Restore from backup</h1>
-        <p className="muted">Choose the backup, then enter the Secret Key from your Emergency Kit and the Master Password. Strongbox checks that they open the backup before saving the Secret Key on this PC.</p>
+        <p className="muted">Choose a .db backup or a .sbx encrypted export, then enter the Secret Key from your Emergency Kit and the Master Password. Strongbox checks that they open the file before saving the Secret Key on this PC.</p>
         <button className="ghost" type="button" onClick={pickBackup}>{path ? "Choose a different backup" : "Choose backup file"}</button>
         {path && <p className="muted">{path}</p>}
         <label>Secret Key
@@ -1071,7 +1071,7 @@ function SettingsPane({
           if (!isTauri()) return;
           const confirmed = window.confirm("Restore will replace the current vault. Strongbox keeps a dated safety copy of the vault being replaced. Continue?");
           if (!confirmed) return;
-          const path = await open({ multiple: false, filters: [{ name: "Strongbox backup", extensions: ["db"] }] });
+          const path = await open({ multiple: false, filters: [{ name: "Strongbox backup or encrypted export", extensions: ["db", "sbx"] }] });
           if (typeof path !== "string") return;
           const secretKey = window.prompt("Secret Key from your Emergency Kit") || "";
           const masterPassword = window.prompt("Master Password for this backup") || "";
