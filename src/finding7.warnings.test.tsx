@@ -68,5 +68,12 @@ describe("Finding 7 main-screen backup warnings", () => {
     expect(screen.getByText("Monthly reminder: update the secondary unplugged backup drive.")).toBeTruthy();
     expect(screen.getByText("Last backup error: Backup folder is missing or the drive is unplugged")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Settings, Backups & Export" })).toBeNull();
+    const banner = screen.getByText("Test version: don't store real passwords");
+    const warnings = document.querySelector(".backup-warnings");
+    const shell = document.querySelector(".app-shell");
+    expect(warnings).toBeTruthy();
+    expect(shell?.contains(warnings)).toBe(false);
+    expect(banner.compareDocumentPosition(warnings!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(warnings!.compareDocumentPosition(shell!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 });
