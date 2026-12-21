@@ -29,7 +29,10 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{Emitter, LogicalSize, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-use crate::commands::{protect_window_from_capture, register_shortcut, show_main_window, spawn_autolock, AppState};
+use crate::commands::{
+    handle_second_instance, protect_window_from_capture, register_shortcut, show_main_window, spawn_autolock,
+    AppState,
+};
 use crate::vault::open_default;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -38,6 +41,9 @@ pub fn run() {
     let vault_for_setup = vault.clone();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            handle_second_instance(app);
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
