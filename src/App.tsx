@@ -298,7 +298,7 @@ function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; o
           </div>
         )}
         {!safetyCopy && <button disabled={busy} onClick={submit}>{busy ? "Restoring…" : "Restore vault"}</button>}
-        <button className="ghost" type="button" onClick={onCancel}>Back</button>
+        <button className="ghost" type="button" onClick={() => { if (safetyCopy) { void onDone(); } else { onCancel(); } }}>Back</button>
       </div>
     </div>
   );
@@ -477,7 +477,23 @@ function VaultApp({
     return (
       <RestoreScreen
         onCancel={() => setRestoring(false)}
-        onDone={onLocked}
+        onDone={async () => {
+          setRestoring(false);
+          setView({ kind: "all" });
+          setSelectedId(null);
+          setSelected(null);
+          const next = await onLocked();
+          if (!next.locked) {
+            const everything = await api.listItems({});
+            setAllItems(everything);
+            setItems(everything);
+            setTags(await api.listTags());
+            setTotpEnabled((await api.getSettings()).totp_enabled);
+            setHealth(await api.backupHealth());
+            setSelectedId(everything[0]?.id ?? null);
+          }
+          return next;
+        }}
         onFailed={onLocked}
       />
     );
