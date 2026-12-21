@@ -813,48 +813,106 @@ function emptyEdit(category: Category = "login"): ItemEditView {
 }
 
 function SecretEditField({
-  label, itemId, field, present, value, onChange,
+  label, itemId, field, present, value, removed, multiline, onChange, onRemove, onKeep,
 }: {
   label: string;
   itemId: string;
   field: string;
   present: boolean;
   value: string | null;
+  removed: boolean;
+  multiline?: boolean;
   onChange: (value: string | null) => void;
+  onRemove: () => void;
+  onKeep: () => void;
 }) {
   const [revealed, setRevealed] = useState("");
-  const replacing = value !== null || !present || !itemId;
+  const [editingNotes, setEditingNotes] = useState(false);
+  const showUnchanged = present && Boolean(itemId) && value === null && !removed && !editingNotes;
   return (
-    <label>{label}
-      {!replacing ? (
+    <div className="secret-edit">
+      <div className="field-label">{label}</div>
+      {removed ? (
+        <div className="row">
+          <span>removed</span>
+          <button className="ghost" type="button" onClick={onKeep}>Keep the old one</button>
+        </div>
+      ) : showUnchanged ? (
         <div className="row">
           <span>unchanged</span>
           <button className="ghost" type="button" onClick={() => onChange("")}>Replace</button>
-          <button className="ghost" type="button" onClick={async () => setRevealed(await api.revealSecret(itemId, field))}>Reveal</button>
-          {revealed && <span className="mono">{revealed}</span>}
+          <button className="ghost" type="button" onClick={onRemove}>Remove</button>
+          <button
+            className="ghost"
+            type="button"
+            onClick={async () => {
+              const next = await api.revealSecret(itemId, field);
+              setRevealed(next);
+              if (multiline) {
+                setEditingNotes(true);
+                onChange(next);
+              }
+            }}
+          >
+            Reveal
+          </button>
+          {revealed && !multiline && <span className="mono revealed-secret">{revealed}</span>}
         </div>
       ) : (
-        <input value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+        <div className="row">
+          {multiline ? (
+            <textarea value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+          ) : (
+            <input value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+          )}
+          {present && itemId && (
+            <button className="ghost" type="button" onClick={onKeep}>Keep the old one</button>
+          )}
+        </div>
       )}
-    </label>
+    </div>
   );
 }
 
 function ItemEditor({ item, onCancel, onSaved }: { item: ItemEditView; onCancel: () => void; onSaved: (item: ItemDetailView) => void }) {
   const [draft, setDraft] = useState<ItemEditView>(item);
   const [secrets, setSecrets] = useState<ItemSecretPatch>({});
+  const [removed, setRemoved] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const set = (patch: Partial<ItemEditView>) => setDraft((d) => ({ ...d, ...patch }));
-  const setSecret = (key: keyof ItemSecretPatch, value: string | null) => setSecrets((s) => ({ ...s, [key]: value }));
+  const setSecret = (key: keyof ItemSecretPatch, value: string | null) => {
+    setRemoved((current) => ({ ...current, [key]: false }));
+    setSecrets((s) => ({ ...s, [key]: value }));
+  };
+  const keepSecret = (key: keyof ItemSecretPatch) => {
+    setRemoved((current) => ({ ...current, [key]: false }));
+    setSecrets((s) => {
+      const next = { ...s };
+      delete next[key];
+      return next;
+    });
+  };
+  const removeSecret = (key: keyof ItemSecretPatch) => {
+    setRemoved((current) => ({ ...current, [key]: true }));
+    setSecrets((s) => ({ ...s, [key]: "" }));
+  };
 
   async function saveDraft() {
     try {
+      const patch: ItemSecretPatch = {};
+      for (const [key, value] of Object.entries(secrets) as [keyof ItemSecretPatch, string | null | undefined][]) {
+        if (removed[key]) {
+          patch[key] = "";
+        } else if (typeof value === "string" && value !== "") {
+          patch[key] = value;
+        }
+      }
       const saved = await api.saveItemEdit({
         ...draft,
         tags: typeof (draft.tags as unknown) === "string"
           ? String(draft.tags).split(",").map((t) => t.trim()).filter(Boolean)
           : draft.tags,
-      }, secrets);
+      }, patch);
       onSaved(saved);
     } catch (e) {
       setError(String(e));
@@ -884,31 +942,31 @@ function ItemEditor({ item, onCancel, onSaved }: { item: ItemEditView; onCancel:
       {draft.category === "login" && (
         <>
           <label>Username<input value={draft.username} onChange={(e) => set({ username: e.target.value })} /></label>
-          <SecretEditField label="Password" itemId={draft.id} field="password" present={draft.has_password} value={secrets.password ?? null} onChange={(v) => setSecret("password", v)} />
+          <SecretEditField label="Password" itemId={draft.id} field="password" present={draft.has_password} value={secrets.password ?? null} removed={Boolean(removed.password)} onChange={(v) => setSecret("password", v)} onRemove={() => removeSecret("password")} onKeep={() => keepSecret("password")} />
           <button className="ghost" type="button" onClick={fillGenerated}>Generate</button>
           <label>Website<input value={draft.url} onChange={(e) => set({ url: e.target.value })} /></label>
-          <SecretEditField label="TOTP secret or otpauth URI" itemId={draft.id} field="totp" present={draft.has_totp} value={secrets.totp ?? null} onChange={(v) => setSecret("totp", v)} />
+          <SecretEditField label="TOTP secret or otpauth URI" itemId={draft.id} field="totp" present={draft.has_totp} value={secrets.totp ?? null} removed={Boolean(removed.totp)} onChange={(v) => setSecret("totp", v)} onRemove={() => removeSecret("totp")} onKeep={() => keepSecret("totp")} />
           <p className="honesty">A TOTP seed stored here is convenient, and it is only as safe as this vault.</p>
         </>
       )}
       {draft.category === "card" && (
         <>
           <label>Cardholder<input value={draft.cardholder} onChange={(e) => set({ cardholder: e.target.value })} /></label>
-          <SecretEditField label="Card number" itemId={draft.id} field="card_number" present={draft.has_card_number} value={secrets.card_number ?? null} onChange={(v) => setSecret("card_number", v)} />
+          <SecretEditField label="Card number" itemId={draft.id} field="card_number" present={draft.has_card_number} value={secrets.card_number ?? null} removed={Boolean(removed.card_number)} onChange={(v) => setSecret("card_number", v)} onRemove={() => removeSecret("card_number")} onKeep={() => keepSecret("card_number")} />
           <label>Expiry<input value={draft.card_expiry} onChange={(e) => set({ card_expiry: e.target.value })} /></label>
-          <SecretEditField label="CVV" itemId={draft.id} field="card_cvv" present={draft.has_card_cvv} value={secrets.card_cvv ?? null} onChange={(v) => setSecret("card_cvv", v)} />
-          <SecretEditField label="PIN" itemId={draft.id} field="card_pin" present={draft.has_card_pin} value={secrets.card_pin ?? null} onChange={(v) => setSecret("card_pin", v)} />
+          <SecretEditField label="CVV" itemId={draft.id} field="card_cvv" present={draft.has_card_cvv} value={secrets.card_cvv ?? null} removed={Boolean(removed.card_cvv)} onChange={(v) => setSecret("card_cvv", v)} onRemove={() => removeSecret("card_cvv")} onKeep={() => keepSecret("card_cvv")} />
+          <SecretEditField label="PIN" itemId={draft.id} field="card_pin" present={draft.has_card_pin} value={secrets.card_pin ?? null} removed={Boolean(removed.card_pin)} onChange={(v) => setSecret("card_pin", v)} onRemove={() => removeSecret("card_pin")} onKeep={() => keepSecret("card_pin")} />
         </>
       )}
       {draft.category === "api_key" && (
         <>
-          <SecretEditField label="API key" itemId={draft.id} field="api_key" present={draft.has_api_key} value={secrets.api_key ?? null} onChange={(v) => setSecret("api_key", v)} />
-          <SecretEditField label="API secret" itemId={draft.id} field="api_secret" present={draft.has_api_secret} value={secrets.api_secret ?? null} onChange={(v) => setSecret("api_secret", v)} />
-          <SecretEditField label="License key" itemId={draft.id} field="license_key" present={draft.has_license_key} value={secrets.license_key ?? null} onChange={(v) => setSecret("license_key", v)} />
+          <SecretEditField label="API key" itemId={draft.id} field="api_key" present={draft.has_api_key} value={secrets.api_key ?? null} removed={Boolean(removed.api_key)} onChange={(v) => setSecret("api_key", v)} onRemove={() => removeSecret("api_key")} onKeep={() => keepSecret("api_key")} />
+          <SecretEditField label="API secret" itemId={draft.id} field="api_secret" present={draft.has_api_secret} value={secrets.api_secret ?? null} removed={Boolean(removed.api_secret)} onChange={(v) => setSecret("api_secret", v)} onRemove={() => removeSecret("api_secret")} onKeep={() => keepSecret("api_secret")} />
+          <SecretEditField label="License key" itemId={draft.id} field="license_key" present={draft.has_license_key} value={secrets.license_key ?? null} removed={Boolean(removed.license_key)} onChange={(v) => setSecret("license_key", v)} onRemove={() => removeSecret("license_key")} onKeep={() => keepSecret("license_key")} />
           <label>Username<input value={draft.username} onChange={(e) => set({ username: e.target.value })} /></label>
         </>
       )}
-      <SecretEditField label="Notes" itemId={draft.id} field="notes" present={draft.has_notes} value={secrets.notes ?? null} onChange={(v) => setSecret("notes", v)} />
+      <SecretEditField label="Notes" itemId={draft.id} field="notes" present={draft.has_notes} value={secrets.notes ?? null} removed={Boolean(removed.notes)} multiline onChange={(v) => setSecret("notes", v)} onRemove={() => removeSecret("notes")} onKeep={() => keepSecret("notes")} />
       <label>Tags (comma separated)
         <input value={draft.tags.join(", ")} onChange={(e) => set({ tags: e.target.value.split(",").map((t) => t.trim()).filter(Boolean) })} />
       </label>
