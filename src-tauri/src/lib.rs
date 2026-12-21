@@ -152,6 +152,11 @@ pub fn run() {
             commands::preview_sample_import,
             commands::open_emergency_kit,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Strongbox");
+        .build(tauri::generate_context!())
+        .expect("error while running Strongbox")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                crate::session::stop_lock_listener();
+            }
+        });
 }

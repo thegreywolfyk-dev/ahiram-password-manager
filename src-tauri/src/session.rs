@@ -65,23 +65,70 @@ where
     }
 }
 
+pub fn stop_lock_listener() {
+    #[cfg(windows)]
+    {
+        windows_session::stop_message_loop();
+    }
+}
+
+pub fn suspend_resume_registered() -> bool {
+    #[cfg(windows)]
+    {
+        windows_session::suspend_resume_registered()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+pub fn post_suspend_message_for_tests() -> bool {
+    #[cfg(windows)]
+    {
+        windows_session::post_suspend_message()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+pub fn post_session_lock_message_for_tests() -> bool {
+    #[cfg(windows)]
+    {
+        windows_session::post_session_lock_message()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 #[cfg(windows)]
 mod windows_session {
     use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use windows::core::w;
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Power::{
+        RegisterSuspendResumeNotification, UnregisterSuspendResumeNotification, HPOWERNOTIFY,
+    };
     use windows::Win32::System::RemoteDesktop::{
-        WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION,
+        WTSRegisterSessionNotification, WTSUnRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION,
     };
     use windows::Win32::System::StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_CONTROL_FLAGS};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW,
-        TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, HWND_MESSAGE, MSG, WNDCLASSW,
-        WINDOW_EX_STYLE, WS_OVERLAPPED,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, PostMessageW,
+        RegisterClassW, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, DEVICE_NOTIFY_WINDOW_HANDLE,
+        HWND_MESSAGE, MSG, WM_QUIT, WNDCLASSW, WINDOW_EX_STYLE, WS_OVERLAPPED,
     };
 
     static LOCK_CB: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
+    static LISTENER_HWND: AtomicIsize = AtomicIsize::new(0);
+    static POWER_NOTIFY: AtomicIsize = AtomicIsize::new(0);
+    static REGISTERED: AtomicBool = AtomicBool::new(false);
 
     unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if should_lock_for_power_event(msg, wparam.0) || should_lock_for_session_event(msg, wparam.0) {
@@ -122,14 +169,60 @@ mod windows_session {
                 None,
             )
             .map_err(|e| e.to_string())?;
+            LISTENER_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
             WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION).map_err(|e| e.to_string())?;
+            let notify = RegisterSuspendResumeNotification(HANDLE(hwnd.0), DEVICE_NOTIFY_WINDOW_HANDLE)
+                .map_err(|e| e.to_string())?;
+            POWER_NOTIFY.store(notify.0 as isize, Ordering::SeqCst);
+            REGISTERED.store(true, Ordering::SeqCst);
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).into() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            unregister(hwnd);
         }
         Ok(())
+    }
+
+    pub fn stop_message_loop() {
+        let hwnd = LISTENER_HWND.load(Ordering::SeqCst);
+        if hwnd != 0 {
+            unsafe {
+                let _ = PostMessageW(HWND(hwnd as _), WM_QUIT, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+
+    pub fn suspend_resume_registered() -> bool {
+        REGISTERED.load(Ordering::SeqCst)
+    }
+
+    pub fn post_suspend_message() -> bool {
+        post_to_listener(WM_POWERBROADCAST, PBT_APMSUSPEND)
+    }
+
+    pub fn post_session_lock_message() -> bool {
+        post_to_listener(WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK)
+    }
+
+    fn post_to_listener(msg: u32, wparam: usize) -> bool {
+        let hwnd = LISTENER_HWND.load(Ordering::SeqCst);
+        if hwnd == 0 {
+            return false;
+        }
+        unsafe { PostMessageW(HWND(hwnd as _), msg, WPARAM(wparam), LPARAM(0)).is_ok() }
+    }
+
+    unsafe fn unregister(hwnd: HWND) {
+        REGISTERED.store(false, Ordering::SeqCst);
+        let notify = POWER_NOTIFY.swap(0, Ordering::SeqCst);
+        if notify != 0 {
+            let _ = UnregisterSuspendResumeNotification(HPOWERNOTIFY(notify as _));
+        }
+        let _ = WTSUnRegisterSessionNotification(hwnd);
+        let _ = DestroyWindow(hwnd);
+        LISTENER_HWND.store(0, Ordering::SeqCst);
     }
 
     pub fn input_desktop_unavailable() -> bool {
