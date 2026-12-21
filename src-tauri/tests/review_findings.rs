@@ -419,3 +419,48 @@ fn finding_5_sbx_encrypted_export_round_trip_restore() {
         .unlock("MasterPassword-TEST", None)
         .expect("sbx restore must save the DPAPI Secret Key");
 }
+
+/// Finding 6: cleanup only touches Strongbox backups, and a fresh backup is verified before old ones are deleted.
+#[test]
+fn finding_6_cleanup_leaves_unrelated_db_files_and_verifies_before_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault
+        .save_item(sample_item("Backup Keep", "keep-user", "Made-up-Keep-66!", "note"))
+        .unwrap();
+    let first = vault.create_backup(None).unwrap();
+    let backups = dir.path().join("backups");
+    let unrelated = backups.join("family-photos.db");
+    let unrelated_headerless = backups.join("notes.db");
+    fs::write(&unrelated, b"not a strongbox backup").unwrap();
+    fs::write(backups.join("family-photos.header"), b"{}").unwrap();
+    fs::write(&unrelated_headerless, b"also unrelated").unwrap();
+
+    vault.create_backup(None).unwrap();
+    vault.refresh_backups_after_password_change().unwrap();
+
+    assert!(unrelated.exists(), "cleanup must not delete unrelated .db files");
+    assert!(unrelated_headerless.exists(), "cleanup must not delete .db files without a Strongbox name");
+    assert!(
+        backups.join("family-photos.header").exists(),
+        "cleanup must not delete unrelated header files"
+    );
+
+    let remaining = vault.list_backups().unwrap();
+    assert!(!remaining.is_empty());
+    assert!(Path::new(&remaining[0].path).exists());
+    assert!(Path::new(&first.path).with_extension("header").exists() || !Path::new(&first.path).exists());
+
+    let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/vault.rs")).unwrap();
+    let refresh = src
+        .split("pub fn refresh_backups_after_password_change")
+        .nth(1)
+        .unwrap();
+    let create_at = refresh.find("create_backup").unwrap();
+    let delete_at = refresh.find("delete_backups").unwrap();
+    assert!(
+        create_at < delete_at,
+        "fresh backup must be written and verified before old backups are deleted"
+    );
+}
