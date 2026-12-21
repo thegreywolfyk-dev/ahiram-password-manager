@@ -424,7 +424,12 @@ fn emergency_kit_is_not_written_until_requested_and_stays_outside_vault() {
         "create_vault must not quietly leave a plaintext Emergency Kit on disk"
     );
 
-    let kit = vault.save_emergency_kit(&created.secret_key).unwrap();
+    let chosen = dir.path().parent().unwrap().join(format!(
+        "{}-chosen-kit.pdf",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    let saved = vault.save_emergency_kit(&chosen, Some(&created.secret_key), None).unwrap();
+    let kit = saved.path;
     let kit_path = Path::new(&kit);
     assert!(kit_path.exists());
     assert!(

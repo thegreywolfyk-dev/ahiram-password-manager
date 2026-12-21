@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { confirm, open, save } from "@tauri-apps/plugin-dialog";
+import { confirm as confirmDialog, open, save } from "@tauri-apps/plugin-dialog";
 import { api, isDemoPreview, isTauri } from "./api";
 import { CategoryIcon, IconImport, IconLock, IconMoon, IconPlus, IconSearch, IconSettings, IconShield, IconStar, IconSun, IconVault } from "./icons";
 import {
@@ -161,7 +161,17 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
   async function saveKit() {
     if (!created) return;
     try {
-      setKitPath(await api.saveEmergencyKit(created.secret_key));
+      if (!isTauri()) return;
+      const path = await save({
+        defaultPath: "Strongbox-Emergency-Kit.pdf",
+        filters: [{ name: "PDF", extensions: ["pdf"] }],
+      });
+      if (!path) return;
+      const warning = await api.emergencyKitCloudWarning(path);
+      if (warning && !(await confirmDialog(warning))) return;
+      const saved = await api.saveEmergencyKit(path, created.secret_key);
+      setKitPath(saved.path);
+      if (saved.warning) setError(saved.warning);
     } catch (e) {
       setError(String(e));
     }
@@ -181,7 +191,8 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
           <div className="secret-key">{created.secret_key}</div>
           <p className="muted">Vault ID: {created.vault_id}</p>
           <p className="muted">Strongbox does not leave a plaintext Emergency Kit on disk unless you save or print one. After printing, delete the file. Stolen-laptop protection uses your Windows login, DPAPI, and this Master Password. It does not depend on BitLocker. Windows 10 Home often has no BitLocker.</p>
-          {kitPath && <p className="muted">Saved outside the vault folder:<br />{kitPath}</p>}
+          {kitPath && <p className="muted">Saved as one PDF:<br />{kitPath}</p>}
+          <p className="muted">Do not save the Emergency Kit in OneDrive, Dropbox, Google Drive, or a synced Documents folder.</p>
           {error && <div className="error">{error}</div>}
           <label className="check">
             <input type="checkbox" checked={savedKit} onChange={(e) => setSavedKit(e.target.checked)} />
@@ -190,7 +201,7 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
           <div className="row">
             <button className="ghost" onClick={saveKit}>Save Emergency Kit</button>
             <button className="ghost" disabled={!kitPath} onClick={() => api.openEmergencyKit()}>Open kit to print</button>
-            <button className="ghost" disabled={!kitPath} onClick={() => api.deleteEmergencyKit().then(() => setKitPath(""))}>Delete kit files</button>
+            <button className="ghost" disabled={!kitPath} onClick={() => api.deleteEmergencyKit().then(() => setKitPath(""))}>Delete kit file</button>
             <button disabled={!savedKit} onClick={() => onDone()}>Open vault</button>
           </div>
         </div>
@@ -253,7 +264,7 @@ function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; o
       setError("Secret Key and Master Password are required to open the backup.");
       return;
     }
-    const confirmed = await confirm("Restore this backup onto this PC? Strongbox checks the Secret Key and Master Password before writing the vault.");
+    const confirmed = await confirmDialog("Restore this backup onto this PC? Strongbox checks the Secret Key and Master Password before writing the vault.");
     if (!confirmed) return;
     setBusy(true);
     try {
@@ -744,7 +755,7 @@ function ItemDetail({
           </button>
           <button className="ghost" onClick={onEdit}>Edit</button>
           <button className="danger" onClick={async () => {
-            if (!(await confirm("Move this item to Trash? You can restore it for 30 days."))) return;
+            if (!(await confirmDialog("Move this item to Trash? You can restore it for 30 days."))) return;
             await api.deleteItem(item.id);
             await onDeleted();
           }}>Delete</button>
@@ -1204,8 +1215,9 @@ function SettingsPane({
       <p className="muted">Default global shortcut is Ctrl+Shift+Space. Saving settings re-registers it immediately. Ctrl+K also opens Quick Search inside the app.</p>
       <div className="row">
         <button onClick={() => api.updateSettings(settings).then(() => notify("Settings saved"))}>Save settings</button>
-        <button className="ghost" onClick={() => api.openEmergencyKit().then(() => notify("Opened Emergency Kit")).catch((e) => notify(String(e)))}>Open Emergency Kit</button>
       </div>
+
+      <EmergencyKitSettings notify={notify} />
 
       <h3>Change Master Password</h3>
       <PasswordChangeForm notify={notify} />
@@ -1224,7 +1236,7 @@ function SettingsPane({
           }
         }}>Export encrypted archive</button>
         <button className="ghost" onClick={async () => {
-          if (!(await confirm("Export a PLAIN CSV? This file is unencrypted and contains every password."))) return;
+          if (!(await confirmDialog("Export a PLAIN CSV? This file is unencrypted and contains every password."))) return;
           if (!isTauri()) return;
           const path = await save({ defaultPath: "strongbox-export.csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
           if (path) {
@@ -1241,7 +1253,7 @@ function SettingsPane({
           }
         }}>Save backup as…</button>
         <button className="ghost" onClick={async () => {
-          const confirmed = await confirm("Restore will replace the current vault. Strongbox keeps a dated safety copy of the vault being replaced. Continue?");
+          const confirmed = await confirmDialog("Restore will replace the current vault. Strongbox keeps a dated safety copy of the vault being replaced. Continue?");
           if (!confirmed) return;
           onRestore();
         }}>Restore backup…</button>
@@ -1253,6 +1265,107 @@ function SettingsPane({
         </div>
       ))}
     </section>
+  );
+}
+
+function EmergencyKitSettings({ notify }: { notify: (m: string) => void }) {
+  const [masterPassword, setMasterPassword] = useState("");
+  const [kit, setKit] = useState<import("./types").EmergencyKitView | null>(null);
+  const [savedPath, setSavedPath] = useState("");
+  const [warning, setWarning] = useState("");
+  const [error, setError] = useState("");
+
+  async function viewKit() {
+    setError("");
+    try {
+      const viewed = await api.viewEmergencyKit(masterPassword);
+      setKit(viewed);
+      setSavedPath(viewed.saved_path || "");
+    } catch (e) {
+      setKit(null);
+      setError(String(e));
+    }
+  }
+
+  async function saveKit() {
+    setError("");
+    setWarning("");
+    try {
+      if (!masterPassword) {
+        setError("Re-enter your Master Password to save the Emergency Kit.");
+        return;
+      }
+      await api.viewEmergencyKit(masterPassword);
+      if (!isTauri()) return;
+      const path = await save({
+        defaultPath: "Strongbox-Emergency-Kit.pdf",
+        filters: [{ name: "PDF", extensions: ["pdf"] }],
+      });
+      if (!path) return;
+      const cloudWarning = await api.emergencyKitCloudWarning(path);
+      if (cloudWarning) {
+        setWarning(cloudWarning);
+        if (!(await confirmDialog(cloudWarning))) return;
+      }
+      const saved = await api.saveEmergencyKit(path, undefined, masterPassword);
+      setSavedPath(saved.path);
+      if (saved.warning) setWarning(saved.warning);
+      notify("Emergency Kit PDF saved");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function openKit() {
+    setError("");
+    try {
+      if (!masterPassword) {
+        setError("Re-enter your Master Password to print the Emergency Kit.");
+        return;
+      }
+      await api.viewEmergencyKit(masterPassword);
+      await api.openEmergencyKit(masterPassword);
+      notify("Opened Emergency Kit");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function deleteKit() {
+    setError("");
+    try {
+      await api.deleteEmergencyKit();
+      setSavedPath("");
+      notify("Saved Emergency Kit file deleted");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  return (
+    <div className="preview">
+      <h3>Emergency Kit</h3>
+      <p className="muted">Re-enter your Master Password to view, save, or print the Emergency Kit again. Strongbox saves one PDF to a folder you choose.</p>
+      <p className="muted">Do not save the kit in OneDrive, Dropbox, Google Drive, or a synced Documents folder.</p>
+      <label>Master Password for Emergency Kit
+        <input type="password" value={masterPassword} onChange={(e) => setMasterPassword(e.target.value)} />
+      </label>
+      <div className="row">
+        <button className="ghost" onClick={viewKit}>View Emergency Kit</button>
+        <button className="ghost" onClick={saveKit}>Save Emergency Kit PDF…</button>
+        <button className="ghost" onClick={openKit}>Print Emergency Kit</button>
+        <button className="ghost" onClick={deleteKit}>Delete saved Emergency Kit file</button>
+      </div>
+      {warning && <div className="notice">{warning}</div>}
+      {error && <div className="error">{error}</div>}
+      {kit && (
+        <div>
+          <p className="muted">Vault ID: {kit.vault_id}</p>
+          <div className="secret-key">{kit.secret_key}</div>
+        </div>
+      )}
+      {savedPath && <p className="muted">Saved Emergency Kit file:<br />{savedPath}</p>}
+    </div>
   );
 }
 
@@ -1393,7 +1506,7 @@ function ImportModal({ onClose, onImported }: { onClose: () => void; onImported:
 
   async function deleteCsv() {
     if (!csvPath) return;
-    const confirmed = await confirm("Delete the plaintext CSV file now? This cannot be undone. On an SSD, delete does not guarantee forensic erasure.");
+    const confirmed = await confirmDialog("Delete the plaintext CSV file now? This cannot be undone. On an SSD, delete does not guarantee forensic erasure.");
     if (!confirmed) return;
     try {
       await api.deleteImportCsv(csvPath);

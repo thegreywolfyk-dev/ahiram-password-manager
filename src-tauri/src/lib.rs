@@ -145,6 +145,8 @@ pub fn run() {
             commands::export_encrypted,
             commands::export_plaintext_csv,
             commands::save_emergency_kit,
+            commands::view_emergency_kit,
+            commands::emergency_kit_cloud_warning,
             commands::delete_emergency_kit,
             commands::seed_demo_items,
             commands::preview_sample_import,

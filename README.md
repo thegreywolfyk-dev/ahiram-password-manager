@@ -66,7 +66,7 @@ This VM is **Windows Server 2022 Datacenter, build 20348**. It is real Windows. 
 - Weak Master Passwords are refused on create and change using the zxcvbn estimator. A live strength meter and a 6-word EFF diceware generator are shown
 - Local vault in `%LocalAppData%\Strongbox` (override with `STRONGBOX_DATA_DIR`)
 - Secret Key stored with Windows DPAPI, never as plaintext beside `vault.db`
-- Emergency Kit is shown at setup. Strongbox writes a printable PDF/HTML only when you ask, stores it outside the vault folder, and lets you delete those files after printing
+- Emergency Kit is shown at setup. Strongbox writes one printable PDF only when you choose a save location, warns about cloud-synced folders, and lets you view or delete the kit later from Settings after re-entering the Master Password
 - Auto-lock after 5 minutes of inactivity, plus a Lock button. Sleep and workstation-lock detection are implemented and still need a live test on a real PC
 - Optional Windows Hello unlock using a DPAPI-wrapped DEK. Hello only confirms it is you. Master Password is required after a Windows restart and at least every 14 days
 - Secrets are copied from Rust, not from React, except when you click **Edit**, which loads the full item into the editor. The clipboard clears after 30 seconds only if it still holds that secret, and secrets are excluded from Windows Clipboard History and Cloud Clipboard
@@ -101,7 +101,7 @@ CSV import files remain plaintext on disk until you delete them. Deleting a file
 
 1. Install the Windows build (`.msi` or NSIS `.exe`), or build from source as described below.
 2. Create a Master Password. Strongbox shows a Secret Key once.
-3. Save or print the Emergency Kit. Store it offline. The kit has a blank line for a handwritten Master Password hint — do not write the password itself. After printing, delete the kit files if you do not want a plaintext copy on disk.
+3. Save or print the Emergency Kit as one PDF in a folder you choose. Store it offline, not in OneDrive, Dropbox, Google Drive, or synced Documents. The kit has a blank line for a handwritten Master Password hint — do not write the password itself. After printing, delete the saved file from Settings if you do not want a plaintext copy on disk.
 4. Add items with **New Item**, load the sample items in an empty vault, or use **Import** and review the preview before committing.
 5. Use **Lock** when you step away. After unlock, copied passwords clear from the clipboard automatically.
 

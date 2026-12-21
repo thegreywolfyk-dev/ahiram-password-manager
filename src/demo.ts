@@ -373,8 +373,15 @@ export const demoApi = {
   importEncryptedArchive: async () => demoApi.status(),
   restoreBackup: async () => undefined,
   restoreFromBackup: async () => demoApi.status(),
-  saveEmergencyKit: async () => "C:\\Users\\Ada\\Documents\\Strongbox Emergency Kit\\Strongbox-Emergency-Kit.pdf",
+  saveEmergencyKit: async (path: string) => ({ path, warning: null }),
+  viewEmergencyKit: async () => ({
+    vault_id: "A3-DEMO01",
+    secret_key: "A3-DEMO-SECRET-KEY-VALUE",
+    created_at: "2026-12-21 00:00 UTC",
+    saved_path: null,
+  }),
+  emergencyKitCloudWarning: async () => null,
   deleteEmergencyKit: async () => undefined,
-  openEmergencyKit: async () => "kit.html",
+  openEmergencyKit: async () => "kit.pdf",
   seedDemoItems: async () => 0,
 };

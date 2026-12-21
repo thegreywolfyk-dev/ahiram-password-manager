@@ -357,6 +357,20 @@ pub struct CreateVaultResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EmergencyKitView {
+    pub vault_id: String,
+    pub secret_key: String,
+    pub created_at: String,
+    pub saved_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EmergencyKitSaveResult {
+    pub path: String,
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TotpCode {
     pub code: String,
     pub period: u32,

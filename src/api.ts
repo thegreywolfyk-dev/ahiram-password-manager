@@ -4,6 +4,8 @@ import type {
   BackupHealth,
   BackupInfo,
   CreateVaultResult,
+  EmergencyKitSaveResult,
+  EmergencyKitView,
   ExportResult,
   DuplicatePolicy,
   GeneratorOptions,
@@ -91,9 +93,16 @@ const native = {
     invoke<VaultStatus>("restore_from_backup", { path, masterPassword, secretKey }),
   exportEncrypted: (path: string) => invoke<ExportResult>("export_encrypted", { path }),
   exportPlaintextCsv: (path: string) => invoke<ExportResult>("export_plaintext_csv", { path }),
-  saveEmergencyKit: (secretKey: string) => invoke<string>("save_emergency_kit", { secretKey }),
+  saveEmergencyKit: (path: string, secretKey?: string, masterPassword?: string) =>
+    invoke<EmergencyKitSaveResult>("save_emergency_kit", {
+      path,
+      secretKey: secretKey || null,
+      masterPassword: masterPassword || null,
+    }),
+  viewEmergencyKit: (masterPassword: string) => invoke<EmergencyKitView>("view_emergency_kit", { masterPassword }),
+  emergencyKitCloudWarning: (path: string) => invoke<string | null>("emergency_kit_cloud_warning", { path }),
   deleteEmergencyKit: () => invoke<void>("delete_emergency_kit"),
-  openEmergencyKit: () => invoke<string>("open_emergency_kit"),
+  openEmergencyKit: (masterPassword?: string) => invoke<string>("open_emergency_kit", { masterPassword: masterPassword || null }),
   seedDemoItems: () => invoke<number>("seed_demo_items"),
 };
 

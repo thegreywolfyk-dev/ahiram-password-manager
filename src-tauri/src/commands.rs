@@ -248,8 +248,27 @@ pub fn restore_from_backup(
 }
 
 #[tauri::command]
-pub fn save_emergency_kit(state: State<AppState>, secret_key: String) -> AppResult<String> {
-    state.vault.lock().save_emergency_kit(&secret_key)
+pub fn save_emergency_kit(
+    state: State<AppState>,
+    path: String,
+    secret_key: Option<String>,
+    master_password: Option<String>,
+) -> AppResult<EmergencyKitSaveResult> {
+    state.vault.lock().save_emergency_kit(
+        PathBuf::from(path).as_path(),
+        secret_key.as_deref(),
+        master_password.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub fn view_emergency_kit(state: State<AppState>, master_password: String) -> AppResult<EmergencyKitView> {
+    state.vault.lock().view_emergency_kit(&master_password)
+}
+
+#[tauri::command]
+pub fn emergency_kit_cloud_warning(state: State<AppState>, path: String) -> AppResult<Option<String>> {
+    Ok(state.vault.lock().emergency_kit_cloud_warning(PathBuf::from(path).as_path()))
 }
 
 #[tauri::command]
@@ -278,20 +297,23 @@ pub fn preview_sample_import(state: State<AppState>) -> AppResult<ImportPreview>
 }
 
 #[tauri::command]
-pub fn open_emergency_kit(state: State<AppState>) -> AppResult<String> {
+pub fn open_emergency_kit(state: State<AppState>, master_password: Option<String>) -> AppResult<String> {
     let vault = state.vault.lock();
-    let html = crate::paths::emergency_kit_html_path(&vault.data_dir)?;
-    if !html.exists() {
+    if let Some(password) = master_password.as_deref().filter(|value| !value.is_empty()) {
+        vault.verify_master_password(password)?;
+    }
+    let pdf = vault.emergency_kit_path();
+    if pdf.as_os_str().is_empty() || !pdf.exists() {
         return Err(AppError::msg("Save or print the Emergency Kit first. Strongbox does not leave a kit on disk unless you ask."));
     }
     #[cfg(windows)]
     {
         std::process::Command::new("cmd")
-            .args(["/C", "start", "", &html.display().to_string()])
+            .args(["/C", "start", "", &pdf.display().to_string()])
             .spawn()
             .map_err(|e| AppError::msg(format!("Could not open Emergency Kit: {e}")))?;
     }
-    Ok(html.display().to_string())
+    Ok(pdf.display().to_string())
 }
 
 fn demo_items() -> Vec<VaultItem> {

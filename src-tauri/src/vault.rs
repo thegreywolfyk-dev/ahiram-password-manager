@@ -28,7 +28,10 @@ use crate::memprotect::LockedDek;
 use crate::models::*;
 use crate::osinfo;
 use crate::password_strength;
-use crate::paths::{self, emergency_kit_html_path, emergency_kit_path, local_settings_path, vault_db_path};
+use crate::paths::{
+    self, clear_saved_emergency_kit_path, cloud_sync_warning, local_settings_path,
+    read_saved_emergency_kit_path, vault_db_path, write_saved_emergency_kit_path,
+};
 use crate::totp;
 use crate::watchtower;
 
@@ -61,7 +64,7 @@ pub struct VaultService {
 impl VaultService {
     pub fn new(data_dir: PathBuf) -> Self {
         let _ = header::recover_header(&data_dir);
-        let kit_path = emergency_kit_path(&data_dir).unwrap_or_else(|_| data_dir.join("Strongbox-Emergency-Kit.pdf"));
+        let kit_path = read_saved_emergency_kit_path(&data_dir).unwrap_or_default();
         let settings = load_local_settings(&data_dir);
         Self {
             data_dir,
@@ -1025,41 +1028,90 @@ impl VaultService {
         Ok(safety)
     }
 
-    pub fn save_emergency_kit(&mut self, secret_key: &str) -> AppResult<String> {
+    pub fn verify_master_password(&self, master_password: &str) -> AppResult<()> {
+        self.require_unlocked()?;
         let header = header::read_header(&self.data_dir)?;
-        let kit_path = emergency_kit_path(&self.data_dir)?;
-        let html_path = emergency_kit_html_path(&self.data_dir)?;
-        emergency_kit::write_emergency_kit_pdf(
-            &kit_path,
-            &header.vault_id,
-            secret_key,
-            &format_unix(header.created_at),
-            &self.data_dir.display().to_string(),
+        let (key_input, _) = self.resolve_secret_key(
+            None,
+            "Secret Key is required to confirm the Master Password",
         )?;
-        emergency_kit::write_emergency_kit_html(
-            &html_path,
-            &header.vault_id,
-            secret_key,
-            &format_unix(header.created_at),
-        )?;
-        self.kit_path = kit_path.clone();
-        Ok(kit_path.display().to_string())
-    }
-
-    pub fn delete_emergency_kit_files(&self) -> AppResult<()> {
-        let pdf = emergency_kit_path(&self.data_dir)?;
-        let html = emergency_kit_html_path(&self.data_dir)?;
-        if pdf.exists() {
-            fs::remove_file(pdf)?;
-        }
-        if html.exists() {
-            fs::remove_file(html)?;
+        let kek = derive_kek(master_password, &key_input, &header.salt()?, &header.kdf)?;
+        let unwrapped = unwrap_dek(&kek, &header.wrap_nonce()?, &header.wrapped_dek()?)?;
+        let current_dek = self.dek.as_ref().ok_or(AppError::Locked)?;
+        if unwrapped.0 != *current_dek.expose() {
+            return Err(AppError::AuthFailed);
         }
         Ok(())
     }
 
+    pub fn view_emergency_kit(&self, master_password: &str) -> AppResult<EmergencyKitView> {
+        self.verify_master_password(master_password)?;
+        let secret_key = dpapi::load_secret_key(&self.data_dir)?
+            .ok_or_else(|| AppError::msg("Secret Key is not available on this PC. Use the printed Emergency Kit."))?;
+        let header = header::read_header(&self.data_dir)?;
+        Ok(EmergencyKitView {
+            vault_id: header.vault_id,
+            secret_key,
+            created_at: format_unix(header.created_at),
+            saved_path: read_saved_emergency_kit_path(&self.data_dir).map(|p| p.display().to_string()),
+        })
+    }
+
+    pub fn emergency_kit_cloud_warning(&self, dest: &Path) -> Option<String> {
+        cloud_sync_warning(dest)
+    }
+
+    pub fn save_emergency_kit(
+        &mut self,
+        dest: &Path,
+        secret_key: Option<&str>,
+        master_password: Option<&str>,
+    ) -> AppResult<EmergencyKitSaveResult> {
+        self.require_unlocked()?;
+        if let Some(password) = master_password {
+            self.verify_master_password(password)?;
+        }
+        let secret = if let Some(value) = secret_key.map(str::trim).filter(|value| !value.is_empty()) {
+            value.to_string()
+        } else {
+            dpapi::load_secret_key(&self.data_dir)?
+                .ok_or_else(|| AppError::msg("Secret Key is required to save the Emergency Kit"))?
+        };
+        let header = header::read_header(&self.data_dir)?;
+        let mut kit_path = dest.to_path_buf();
+        if kit_path.extension().and_then(|s| s.to_str()).unwrap_or("").is_empty() {
+            kit_path.set_extension("pdf");
+        }
+        emergency_kit::write_emergency_kit_pdf(
+            &kit_path,
+            &header.vault_id,
+            &secret,
+            &format_unix(header.created_at),
+            &self.data_dir.display().to_string(),
+        )?;
+        write_saved_emergency_kit_path(&self.data_dir, &kit_path)?;
+        self.kit_path = kit_path.clone();
+        Ok(EmergencyKitSaveResult {
+            path: kit_path.display().to_string(),
+            warning: cloud_sync_warning(&kit_path),
+        })
+    }
+
+    pub fn delete_emergency_kit_files(&mut self) -> AppResult<()> {
+        if let Some(pdf) = read_saved_emergency_kit_path(&self.data_dir) {
+            if pdf.exists() {
+                fs::remove_file(&pdf)?;
+            }
+        } else if self.kit_path.exists() {
+            fs::remove_file(&self.kit_path)?;
+        }
+        clear_saved_emergency_kit_path(&self.data_dir)?;
+        self.kit_path = PathBuf::new();
+        Ok(())
+    }
+
     pub fn emergency_kit_path(&self) -> PathBuf {
-        self.kit_path.clone()
+        read_saved_emergency_kit_path(&self.data_dir).unwrap_or_else(|| self.kit_path.clone())
     }
 
     pub fn stored_secret_key_available(&self) -> bool {
