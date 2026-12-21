@@ -472,12 +472,13 @@ function VaultApp({
             : "Items";
 
   return (
-    <div className="app-shell">
+    <>
       {health?.warnings?.length ? (
         <div className="backup-warnings" role="status">
           {health.warnings.map((warning) => <div key={warning} className="notice">{warning}</div>)}
         </div>
       ) : null}
+    <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-brand">
           <div className="brand-mark"><IconVault size={18} /></div>
@@ -640,6 +641,7 @@ function VaultApp({
       )}
       {toast && <div className="toast">{toast}</div>}
     </div>
+    </>
   );
 }
 

@@ -69,6 +69,14 @@
   text-transform: none;
 }
 .app-frame > .app-shell, .app-frame > .center-screen { flex: 1; min-height: 0; overflow: hidden; }
+.backup-warnings {
+  flex: 0 0 auto;
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+}
 .strength { display: grid; gap: 6px; }
 .strength-bar { height: 8px; border-radius: 999px; background: var(--line-strong); overflow: hidden; }
 .strength-bar span { display: block; height: 100%; background: var(--accent); }
