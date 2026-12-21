@@ -190,7 +190,7 @@ pub fn load_settings(conn: &Connection) -> AppResult<AppSettings> {
             "clipboard_clear_seconds" => settings.clipboard_clear_seconds = value.parse().unwrap_or(30),
             "quick_search_shortcut" => settings.quick_search_shortcut = value,
             "hello_enabled" => settings.hello_enabled = value == "1" || value.eq_ignore_ascii_case("true"),
-            "backup_keep" => settings.backup_keep = value.parse().unwrap_or(14),
+            "backup_keep" => settings.backup_keep = value.parse::<u32>().unwrap_or(14).max(14),
             "backup_primary_dir" => settings.backup_primary_dir = value,
             "backup_secondary_dir" => settings.backup_secondary_dir = value,
             "totp_enabled" => settings.totp_enabled = value == "1" || value.eq_ignore_ascii_case("true"),

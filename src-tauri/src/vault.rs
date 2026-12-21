@@ -92,6 +92,10 @@ impl VaultService {
         self.now_override = Some(now);
     }
 
+    pub fn set_backup_keep_for_tests(&mut self, keep: u32) {
+        self.settings.backup_keep = keep;
+    }
+
     fn now(&self) -> i64 {
         self.now_override.unwrap_or_else(now_secs)
     }
@@ -270,8 +274,10 @@ impl VaultService {
         Ok(self.settings.clone())
     }
 
-    pub fn update_settings(&mut self, settings: AppSettings) -> AppResult<AppSettings> {
+    pub fn update_settings(&mut self, mut settings: AppSettings) -> AppResult<AppSettings> {
         self.require_unlocked()?;
+        settings.backup_keep = settings.backup_keep.max(14);
+        settings.hello_enabled = false;
         let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
         db::save_settings(conn, &settings)?;
         save_local_settings(&self.data_dir, &settings)?;
@@ -280,7 +286,6 @@ impl VaultService {
             let _ = fs::remove_file(leftover);
         }
         self.settings = settings.clone();
-        self.settings.hello_enabled = false;
         self.touch();
         Ok(self.settings.clone())
     }

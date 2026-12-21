@@ -27,20 +27,40 @@ fn item(title: &str, notes: &str) -> VaultItem {
 
 #[test]
 fn keep_last_backups_setting_governs_retention() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
-    let mut settings = vault.settings().unwrap();
-    settings.backup_keep = 3;
-    vault.update_settings(settings).unwrap();
+    let day = 86_400_i64;
+    let start = 1_700_000_000_i64;
+    for requested in [0_u32, 1, 5] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+        vault.set_now_for_tests(start);
+        vault.create_vault("MasterPassword-TEST").unwrap();
+        let mut settings = vault.settings().unwrap();
+        settings.backup_keep = requested;
+        let saved = vault.update_settings(settings).unwrap();
+        assert!(
+            saved.backup_keep >= 14,
+            "saving Keep last backups={requested} must store at least 14, got {}",
+            saved.backup_keep
+        );
 
-    let start = 1_700_000_000;
-    for day in 0..6 {
-        vault.set_now_for_tests(start + day * 86_400);
-        vault.create_backup(None).unwrap();
+        vault.set_backup_keep_for_tests(requested);
+        for offset in 0..40 {
+            vault.set_now_for_tests(start + offset * day);
+            vault.create_backup(None).unwrap();
+        }
+        let kept = vault.list_backups().unwrap();
+        assert!(
+            kept.len() >= 14,
+            "Keep last backups={requested} must still keep at least 14 daily copies, got {}",
+            kept.len()
+        );
+        let oldest = kept.iter().map(|backup| backup.created_at).min().unwrap();
+        let newest = kept.iter().map(|backup| backup.created_at).max().unwrap();
+        assert!(
+            newest - oldest >= 14 * day,
+            "monthly backups must survive Keep last backups={requested}"
+        );
     }
-    let kept = vault.list_backups().unwrap();
-    assert_eq!(kept.len(), 3, "Keep last backups must keep exactly 3 daily copies");
 }
 
 #[test]
