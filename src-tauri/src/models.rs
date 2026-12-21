@@ -94,6 +94,52 @@ pub struct ItemSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ItemEditView {
+    pub id: String,
+    pub category: Category,
+    pub favorite: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub title: String,
+    pub username: String,
+    pub url: String,
+    pub tags: Vec<String>,
+    pub cardholder: String,
+    pub card_expiry: String,
+    pub has_password: bool,
+    pub has_notes: bool,
+    pub has_totp: bool,
+    pub has_card_number: bool,
+    pub has_card_cvv: bool,
+    pub has_card_pin: bool,
+    pub has_api_key: bool,
+    pub has_api_secret: bool,
+    pub has_license_key: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ItemSecretPatch {
+    #[serde(default)]
+    pub password: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub totp: Option<String>,
+    #[serde(default)]
+    pub card_number: Option<String>,
+    #[serde(default)]
+    pub card_cvv: Option<String>,
+    #[serde(default)]
+    pub card_pin: Option<String>,
+    #[serde(default)]
+    pub api_key: Option<String>,
+    #[serde(default)]
+    pub api_secret: Option<String>,
+    #[serde(default)]
+    pub license_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ItemDetailView {
     pub id: String,
     pub category: Category,
@@ -158,6 +204,31 @@ impl VaultItem {
 }
 
 impl VaultItem {
+    pub fn edit_view(&self) -> ItemEditView {
+        ItemEditView {
+            id: self.id.clone(),
+            category: self.category,
+            favorite: self.favorite,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+            title: self.payload.title.clone(),
+            username: self.payload.username.clone(),
+            url: self.payload.url.clone(),
+            tags: self.payload.tags.clone(),
+            cardholder: self.payload.cardholder.clone(),
+            card_expiry: self.payload.card_expiry.clone(),
+            has_password: !self.payload.password.is_empty(),
+            has_notes: !self.payload.notes.is_empty(),
+            has_totp: !self.payload.totp.trim().is_empty(),
+            has_card_number: !self.payload.card_number.is_empty(),
+            has_card_cvv: !self.payload.card_cvv.is_empty(),
+            has_card_pin: !self.payload.card_pin.is_empty(),
+            has_api_key: !self.payload.api_key.is_empty(),
+            has_api_secret: !self.payload.api_secret.is_empty(),
+            has_license_key: !self.payload.license_key.is_empty(),
+        }
+    }
+
     pub fn detail_view(&self) -> ItemDetailView {
         ItemDetailView {
             id: self.id.clone(),

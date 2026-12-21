@@ -4,7 +4,6 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, isDemoPreview, isTauri } from "./api";
 import { CategoryIcon, IconImport, IconLock, IconMoon, IconPlus, IconSearch, IconSettings, IconShield, IconStar, IconSun, IconVault } from "./icons";
 import {
-  emptyItem,
   type AppSettings,
   type BackupHealth,
   type BackupInfo,
@@ -14,12 +13,13 @@ import {
   type GeneratorOptions,
   type ImportPreview,
   type ItemDetailView,
+  type ItemEditView,
+  type ItemSecretPatch,
   type ItemSummary,
   type PasswordStrength,
   type SidebarView,
   type ThemeName,
   type TotpCode,
-  type VaultItem,
   type VaultStatus,
   type WatchtowerReport,
 } from "./types";
@@ -370,7 +370,7 @@ function VaultApp({
   const [tags, setTags] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selected, setSelected] = useState<ItemDetailView | null>(null);
-  const [editing, setEditing] = useState<VaultItem | null>(null);
+  const [editing, setEditing] = useState<ItemEditView | null>(null);
   const [showImport, setShowImport] = useState(false);
   const [showGenerator, setShowGenerator] = useState(false);
   const [showQuickSearch, setShowQuickSearch] = useState(false);
@@ -472,7 +472,7 @@ function VaultApp({
             {theme === "light" ? <IconMoon /> : <IconSun />}
           </button>
         </div>
-        <button className="primary-btn" onClick={() => setEditing(emptyItem("login"))}><IconPlus size={15} /> New Item</button>
+        <button className="primary-btn" onClick={() => setEditing(emptyEdit("login"))}><IconPlus size={15} /> New Item</button>
         <button className="ghost-btn" onClick={() => setShowImport(true)}><IconImport size={15} /> Import</button>
         <button className="ghost-btn" onClick={() => setShowQuickSearch(true)}><IconSearch size={15} /> Quick Search</button>
         <nav>
@@ -786,19 +786,74 @@ function SecretField({
   );
 }
 
-function ItemEditor({ item, onCancel, onSaved }: { item: VaultItem; onCancel: () => void; onSaved: (item: ItemDetailView) => void }) {
-  const [draft, setDraft] = useState<VaultItem>(item);
+function emptyEdit(category: Category = "login"): ItemEditView {
+  return {
+    id: "",
+    category,
+    favorite: false,
+    created_at: 0,
+    updated_at: 0,
+    title: "",
+    username: "",
+    url: "",
+    tags: [],
+    cardholder: "",
+    card_expiry: "",
+    has_password: false,
+    has_notes: false,
+    has_totp: false,
+    has_card_number: false,
+    has_card_cvv: false,
+    has_card_pin: false,
+    has_api_key: false,
+    has_api_secret: false,
+    has_license_key: false,
+  };
+}
+
+function SecretEditField({
+  label, itemId, field, present, value, onChange,
+}: {
+  label: string;
+  itemId: string;
+  field: string;
+  present: boolean;
+  value: string | null;
+  onChange: (value: string | null) => void;
+}) {
+  const [revealed, setRevealed] = useState("");
+  const replacing = value !== null || !present || !itemId;
+  return (
+    <label>{label}
+      {!replacing ? (
+        <div className="row">
+          <span>unchanged</span>
+          <button className="ghost" type="button" onClick={() => onChange("")}>Replace</button>
+          <button className="ghost" type="button" onClick={async () => setRevealed(await api.revealSecret(itemId, field))}>Reveal</button>
+          {revealed && <span className="mono">{revealed}</span>}
+        </div>
+      ) : (
+        <input value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+      )}
+    </label>
+  );
+}
+
+function ItemEditor({ item, onCancel, onSaved }: { item: ItemEditView; onCancel: () => void; onSaved: (item: ItemDetailView) => void }) {
+  const [draft, setDraft] = useState<ItemEditView>(item);
+  const [secrets, setSecrets] = useState<ItemSecretPatch>({});
   const [error, setError] = useState("");
-  const set = (patch: Partial<VaultItem>) => setDraft((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<ItemEditView>) => setDraft((d) => ({ ...d, ...patch }));
+  const setSecret = (key: keyof ItemSecretPatch, value: string | null) => setSecrets((s) => ({ ...s, [key]: value }));
 
   async function saveDraft() {
     try {
-      const saved = await api.saveItem({
+      const saved = await api.saveItemEdit({
         ...draft,
         tags: typeof (draft.tags as unknown) === "string"
           ? String(draft.tags).split(",").map((t) => t.trim()).filter(Boolean)
           : draft.tags,
-      });
+      }, secrets);
       onSaved(saved);
     } catch (e) {
       setError(String(e));
@@ -810,7 +865,7 @@ function ItemEditor({ item, onCancel, onSaved }: { item: VaultItem; onCancel: ()
       length: 20, uppercase: true, lowercase: true, numbers: true, symbols: true,
       passphrase: false, word_count: 5, separator: "-",
     });
-    set({ password });
+    setSecret("password", password);
   }
 
   return (
@@ -828,35 +883,31 @@ function ItemEditor({ item, onCancel, onSaved }: { item: VaultItem; onCancel: ()
       {draft.category === "login" && (
         <>
           <label>Username<input value={draft.username} onChange={(e) => set({ username: e.target.value })} /></label>
-          <label>Password
-            <div className="row">
-              <input value={draft.password} onChange={(e) => set({ password: e.target.value })} />
-              <button className="ghost" type="button" onClick={fillGenerated}>Generate</button>
-            </div>
-          </label>
+          <SecretEditField label="Password" itemId={draft.id} field="password" present={draft.has_password} value={secrets.password ?? null} onChange={(v) => setSecret("password", v)} />
+          <button className="ghost" type="button" onClick={fillGenerated}>Generate</button>
           <label>Website<input value={draft.url} onChange={(e) => set({ url: e.target.value })} /></label>
-          <label>TOTP secret or otpauth URI<input value={draft.totp} onChange={(e) => set({ totp: e.target.value })} /></label>
+          <SecretEditField label="TOTP secret or otpauth URI" itemId={draft.id} field="totp" present={draft.has_totp} value={secrets.totp ?? null} onChange={(v) => setSecret("totp", v)} />
           <p className="honesty">A TOTP seed stored here is convenient, and it is only as safe as this vault.</p>
         </>
       )}
       {draft.category === "card" && (
         <>
           <label>Cardholder<input value={draft.cardholder} onChange={(e) => set({ cardholder: e.target.value })} /></label>
-          <label>Card number<input value={draft.card_number} onChange={(e) => set({ card_number: e.target.value })} /></label>
+          <SecretEditField label="Card number" itemId={draft.id} field="card_number" present={draft.has_card_number} value={secrets.card_number ?? null} onChange={(v) => setSecret("card_number", v)} />
           <label>Expiry<input value={draft.card_expiry} onChange={(e) => set({ card_expiry: e.target.value })} /></label>
-          <label>CVV<input value={draft.card_cvv} onChange={(e) => set({ card_cvv: e.target.value })} /></label>
-          <label>PIN<input value={draft.card_pin} onChange={(e) => set({ card_pin: e.target.value })} /></label>
+          <SecretEditField label="CVV" itemId={draft.id} field="card_cvv" present={draft.has_card_cvv} value={secrets.card_cvv ?? null} onChange={(v) => setSecret("card_cvv", v)} />
+          <SecretEditField label="PIN" itemId={draft.id} field="card_pin" present={draft.has_card_pin} value={secrets.card_pin ?? null} onChange={(v) => setSecret("card_pin", v)} />
         </>
       )}
       {draft.category === "api_key" && (
         <>
-          <label>API key<input value={draft.api_key} onChange={(e) => set({ api_key: e.target.value })} /></label>
-          <label>API secret<input value={draft.api_secret} onChange={(e) => set({ api_secret: e.target.value })} /></label>
-          <label>License key<input value={draft.license_key} onChange={(e) => set({ license_key: e.target.value })} /></label>
+          <SecretEditField label="API key" itemId={draft.id} field="api_key" present={draft.has_api_key} value={secrets.api_key ?? null} onChange={(v) => setSecret("api_key", v)} />
+          <SecretEditField label="API secret" itemId={draft.id} field="api_secret" present={draft.has_api_secret} value={secrets.api_secret ?? null} onChange={(v) => setSecret("api_secret", v)} />
+          <SecretEditField label="License key" itemId={draft.id} field="license_key" present={draft.has_license_key} value={secrets.license_key ?? null} onChange={(v) => setSecret("license_key", v)} />
           <label>Username<input value={draft.username} onChange={(e) => set({ username: e.target.value })} /></label>
         </>
       )}
-      <label>Notes<textarea value={draft.notes} onChange={(e) => set({ notes: e.target.value })} /></label>
+      <SecretEditField label="Notes" itemId={draft.id} field="notes" present={draft.has_notes} value={secrets.notes ?? null} onChange={(v) => setSecret("notes", v)} />
       <label>Tags (comma separated)
         <input value={draft.tags.join(", ")} onChange={(e) => set({ tags: e.target.value.split(",").map((t) => t.trim()).filter(Boolean) })} />
       </label>

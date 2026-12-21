@@ -77,8 +77,19 @@ pub fn get_item_detail(state: State<AppState>, id: String) -> AppResult<ItemDeta
 }
 
 #[tauri::command]
-pub fn get_item_for_edit(state: State<AppState>, id: String) -> AppResult<VaultItem> {
-    state.vault.lock().get_item(&id)
+pub fn get_item_for_edit(state: State<AppState>, id: String) -> AppResult<ItemEditView> {
+    state.vault.lock().get_item_for_edit(&id)
+}
+
+#[tauri::command]
+pub fn save_item_edit(
+    state: State<AppState>,
+    item: ItemEditView,
+    secrets: ItemSecretPatch,
+) -> AppResult<ItemDetailView> {
+    let mut vault = state.vault.lock();
+    let saved = vault.save_item_edit(item, secrets)?;
+    vault.get_item_detail(&saved.id)
 }
 
 #[tauri::command]

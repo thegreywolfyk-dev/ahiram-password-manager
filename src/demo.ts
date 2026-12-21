@@ -242,7 +242,32 @@ export const demoApi = {
   },
   listTags: async () => ["finance", "home", "personal", "work"],
   getItemDetail: async (id: string) => detail(find(id)),
-  getItemForEdit: async (id: string) => ({ ...find(id) }),
+  getItemForEdit: async (id: string) => {
+    const item = find(id);
+    return {
+      id: item.id,
+      category: item.category,
+      favorite: item.favorite,
+      created_at: item.created_at,
+      updated_at: item.updated_at,
+      title: item.title,
+      username: item.username,
+      url: item.url,
+      tags: item.tags,
+      cardholder: item.cardholder,
+      card_expiry: item.card_expiry,
+      has_password: Boolean(item.password),
+      has_notes: Boolean(item.notes),
+      has_totp: Boolean(item.totp),
+      has_card_number: Boolean(item.card_number),
+      has_card_cvv: Boolean(item.card_cvv),
+      has_card_pin: Boolean(item.card_pin),
+      has_api_key: Boolean(item.api_key),
+      has_api_secret: Boolean(item.api_secret),
+      has_license_key: Boolean(item.license_key),
+    };
+  },
+  saveItemEdit: async (item: { id: string; title: string }, _secrets: unknown) => demoApi.saveItem({ ...find(item.id || "1"), ...item } as never),
   revealSecret: async (id: string, field: string) => {
     const item = find(id) as unknown as Record<string, string>;
     return item[field] || "";

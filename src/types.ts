@@ -93,6 +93,41 @@ export interface ItemDetailView {
   has_license_key: boolean;
 }
 
+export interface ItemEditView {
+  id: string;
+  category: Category;
+  favorite: boolean;
+  created_at: number;
+  updated_at: number;
+  title: string;
+  username: string;
+  url: string;
+  tags: string[];
+  cardholder: string;
+  card_expiry: string;
+  has_password: boolean;
+  has_notes: boolean;
+  has_totp: boolean;
+  has_card_number: boolean;
+  has_card_cvv: boolean;
+  has_card_pin: boolean;
+  has_api_key: boolean;
+  has_api_secret: boolean;
+  has_license_key: boolean;
+}
+
+export interface ItemSecretPatch {
+  password?: string | null;
+  notes?: string | null;
+  totp?: string | null;
+  card_number?: string | null;
+  card_cvv?: string | null;
+  card_pin?: string | null;
+  api_key?: string | null;
+  api_secret?: string | null;
+  license_key?: string | null;
+}
+
 export interface VaultItem {
   id: string;
   category: Category;
