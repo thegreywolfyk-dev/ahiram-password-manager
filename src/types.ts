@@ -66,6 +66,8 @@ export interface ItemSummary {
   tags: string[];
   updated_at: number;
   has_totp: boolean;
+  unreadable?: boolean;
+  error?: string | null;
 }
 
 export interface ItemDetailView {
@@ -198,7 +200,8 @@ export type SidebarView =
   | { kind: "category"; category: Category }
   | { kind: "tag"; tag: string }
   | { kind: "watchtower" }
-  | { kind: "settings" };
+  | { kind: "settings" }
+  | { kind: "trash" };
 
 export type ThemeName = "light" | "dark";
 

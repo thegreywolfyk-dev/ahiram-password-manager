@@ -115,6 +115,8 @@ pub fn run() {
             commands::copy_secret_to_clipboard,
             commands::save_item,
             commands::delete_item,
+            commands::list_trash,
+            commands::restore_item,
             commands::toggle_favorite,
             commands::generate_secret,
             commands::generate_diceware,

@@ -80,6 +80,7 @@ mod tests {
             favorite: false,
             created_at: 0,
             updated_at: 0,
+            unreadable: false,
             payload: ItemPayload {
                 title: id.into(),
                 password: password.into(),

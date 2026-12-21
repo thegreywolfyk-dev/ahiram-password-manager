@@ -47,7 +47,8 @@ fn migrate(conn: &Connection) -> AppResult<()> {
             favorite INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL,
-            payload TEXT NOT NULL
+            payload TEXT NOT NULL,
+            deleted_at INTEGER
         );
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
@@ -55,6 +56,7 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         );
         ",
     )?;
+    let _ = conn.execute("ALTER TABLE items ADD COLUMN deleted_at INTEGER", []);
     Ok(())
 }
 
@@ -81,16 +83,55 @@ pub fn upsert_item(conn: &Connection, item: &VaultItem) -> AppResult<()> {
 }
 
 pub fn delete_item(conn: &Connection, id: &str) -> AppResult<()> {
-    let n = conn.execute("DELETE FROM items WHERE id = ?1", params![id])?;
+    delete_item_at(conn, id, crate::vault::now_secs())
+}
+
+pub fn delete_item_at(conn: &Connection, id: &str, now: i64) -> AppResult<()> {
+    let n = conn.execute(
+        "UPDATE items SET deleted_at = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+        params![now, id],
+    )?;
     if n == 0 {
         return Err(AppError::NotFound);
     }
     Ok(())
 }
 
+pub fn restore_deleted_item(conn: &Connection, id: &str) -> AppResult<()> {
+    let n = conn.execute(
+        "UPDATE items SET deleted_at = NULL WHERE id = ?1 AND deleted_at IS NOT NULL",
+        params![id],
+    )?;
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+pub fn purge_expired_trash(conn: &Connection, now: i64) -> AppResult<usize> {
+    let cutoff = now - 30 * 24 * 60 * 60;
+    let n = conn.execute(
+        "DELETE FROM items WHERE deleted_at IS NOT NULL AND deleted_at < ?1",
+        params![cutoff],
+    )?;
+    Ok(n)
+}
+
+pub fn list_trash(conn: &Connection) -> AppResult<Vec<VaultItem>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, category, favorite, created_at, updated_at, payload FROM items WHERE deleted_at IS NOT NULL",
+    )?;
+    let rows = stmt.query_map([], row_to_item)?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
 pub fn get_item(conn: &Connection, id: &str) -> AppResult<VaultItem> {
     conn.query_row(
-        "SELECT id, category, favorite, created_at, updated_at, payload FROM items WHERE id = ?1",
+        "SELECT id, category, favorite, created_at, updated_at, payload FROM items WHERE id = ?1 AND deleted_at IS NULL",
         params![id],
         row_to_item,
     )
@@ -100,7 +141,7 @@ pub fn get_item(conn: &Connection, id: &str) -> AppResult<VaultItem> {
 
 pub fn list_items(conn: &Connection) -> AppResult<Vec<VaultItem>> {
     let mut stmt = conn.prepare(
-        "SELECT id, category, favorite, created_at, updated_at, payload FROM items",
+        "SELECT id, category, favorite, created_at, updated_at, payload FROM items WHERE deleted_at IS NULL",
     )?;
     let rows = stmt.query_map([], row_to_item)?;
     let mut out = Vec::new();
@@ -113,15 +154,29 @@ pub fn list_items(conn: &Connection) -> AppResult<Vec<VaultItem>> {
 fn row_to_item(r: &rusqlite::Row<'_>) -> rusqlite::Result<VaultItem> {
     let category_raw: String = r.get(1)?;
     let payload_raw: String = r.get(5)?;
-    let payload: ItemPayload = serde_json::from_str(&payload_raw).unwrap_or_default();
-    Ok(VaultItem {
-        id: r.get(0)?,
-        category: Category::parse(&category_raw).unwrap_or(Category::Login),
-        favorite: r.get::<_, i64>(2)? != 0,
-        created_at: r.get(3)?,
-        updated_at: r.get(4)?,
-        payload,
-    })
+    match serde_json::from_str::<ItemPayload>(&payload_raw) {
+        Ok(payload) => Ok(VaultItem {
+            id: r.get(0)?,
+            category: Category::parse(&category_raw).unwrap_or(Category::Login),
+            favorite: r.get::<_, i64>(2)? != 0,
+            created_at: r.get(3)?,
+            updated_at: r.get(4)?,
+            payload,
+            unreadable: false,
+        }),
+        Err(_) => Ok(VaultItem {
+            id: r.get(0)?,
+            category: Category::parse(&category_raw).unwrap_or(Category::Login),
+            favorite: r.get::<_, i64>(2)? != 0,
+            created_at: r.get(3)?,
+            updated_at: r.get(4)?,
+            payload: ItemPayload {
+                title: "Unreadable item".into(),
+                ..Default::default()
+            },
+            unreadable: true,
+        }),
+    }
 }
 
 pub fn load_settings(conn: &Connection) -> AppResult<AppSettings> {

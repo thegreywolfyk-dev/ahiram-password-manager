@@ -18,6 +18,7 @@ fn sample_item(title: &str, username: &str, password: &str, notes: &str) -> Vaul
         favorite: false,
         created_at: 0,
         updated_at: 0,
+        unreadable: false,
         payload: ItemPayload {
             title: title.into(),
             username: username.into(),
@@ -80,6 +81,7 @@ fn sqlite_file_contains_no_plaintext_secrets() {
             favorite: true,
             created_at: 0,
             updated_at: 0,
+            unreadable: false,
             payload: ItemPayload {
                 title: "UNIQUE_CARD_TITLE".into(),
                 cardholder: "UNIQUE_CARDHOLDER".into(),
@@ -97,6 +99,7 @@ fn sqlite_file_contains_no_plaintext_secrets() {
             favorite: false,
             created_at: 0,
             updated_at: 0,
+            unreadable: false,
             payload: ItemPayload {
                 title: "UNIQUE_API_TITLE".into(),
                 api_key: "sk_live_UNIQUEAPIKEY_55".into(),
@@ -519,6 +522,7 @@ fn encrypted_export_round_trip_matches_every_field() {
             favorite: true,
             created_at: 0,
             updated_at: 0,
+            unreadable: false,
             payload: ItemPayload {
                 title: "Demo Card".into(),
                 cardholder: "Ada Lovelace".into(),
@@ -584,6 +588,7 @@ fn csv_export_round_trip_matches_every_field() {
             favorite: true,
             created_at: 0,
             updated_at: 0,
+            unreadable: false,
             payload: ItemPayload {
                 title: "Demo API".into(),
                 username: "demo-admin".into(),

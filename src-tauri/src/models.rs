@@ -70,6 +70,8 @@ pub struct VaultItem {
     pub favorite: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    #[serde(default)]
+    pub unreadable: bool,
     #[serde(flatten)]
     pub payload: ItemPayload,
 }
@@ -85,6 +87,10 @@ pub struct ItemSummary {
     pub tags: Vec<String>,
     pub updated_at: i64,
     pub has_totp: bool,
+    #[serde(default)]
+    pub unreadable: bool,
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -141,6 +147,12 @@ impl VaultItem {
             tags: self.payload.tags.clone(),
             updated_at: self.updated_at,
             has_totp: !self.payload.totp.trim().is_empty(),
+            unreadable: self.unreadable,
+            error: if self.unreadable {
+                Some("This item could not be read. It is shown as an error so a blank save cannot overwrite it.".into())
+            } else {
+                None
+            },
         }
     }
 }

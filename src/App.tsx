@@ -521,6 +521,7 @@ function VaultApp({
           <div className="nav-label">Tools</div>
           <NavBtn active={view.kind === "watchtower"} onClick={() => setView({ kind: "watchtower" })} icon={<IconShield size={15} />}>Watchtower</NavBtn>
           <NavBtn active={false} onClick={() => setShowGenerator(true)} icon={<IconLock size={15} />}>Password Generator</NavBtn>
+          <NavBtn active={view.kind === "trash"} onClick={() => setView({ kind: "trash" })} icon={<IconLock size={15} />}>Trash</NavBtn>
           <NavBtn active={view.kind === "settings"} onClick={() => setView({ kind: "settings" })} icon={<IconSettings size={15} />}>Settings / Backup</NavBtn>
           <button className="lock-btn" onClick={lockNow}><IconLock size={15} /> Lock</button>
         </div>
@@ -530,6 +531,8 @@ function VaultApp({
         <WatchtowerPane onOpen={(id) => { setView({ kind: "all" }); setSelectedId(id); }} />
       ) : view.kind === "settings" ? (
         <SettingsPane status={status} onLocked={onLocked} notify={notify} />
+      ) : view.kind === "trash" ? (
+        <TrashPane notify={notify} onRestored={refresh} />
       ) : (
         <>
           <section className="list-pane">
@@ -566,9 +569,9 @@ function VaultApp({
                   <div className="item-icon"><CategoryIcon category={item.category} /></div>
                   <div>
                     <div className="item-title">{item.title}{item.favorite ? <span className="fav">★</span> : null}</div>
-                    <div className="item-sub">{item.subtitle || CATEGORY_LABEL[item.category]}</div>
+                    <div className="item-sub">{item.unreadable ? (item.error || "Unreadable item") : (item.subtitle || CATEGORY_LABEL[item.category])}</div>
                   </div>
-                  {item.has_totp ? <span className="muted">2FA</span> : <span />}
+                  {item.unreadable ? <span className="muted">Error</span> : item.has_totp ? <span className="muted">2FA</span> : <span />}
                 </button>
               ))}
             </div>
@@ -586,11 +589,17 @@ function VaultApp({
                 }}
               />
             ) : selected ? (
+              selected && items.find((i) => i.id === selected.id)?.unreadable ? (
+                <div className="error">This item could not be read. Strongbox will not open it as a blank editable item.</div>
+              ) : (
               <ItemDetail
                 item={selected}
                 totpEnabled={totpEnabled}
                 notify={notify}
-                onEdit={async () => setEditing(await api.getItemForEdit(selected.id))}
+                onEdit={async () => {
+                  if (items.find((i) => i.id === selected.id)?.unreadable) return;
+                  setEditing(await api.getItemForEdit(selected.id));
+                }}
                 onDeleted={async () => {
                   setSelectedId(null);
                   await refresh();
@@ -601,6 +610,7 @@ function VaultApp({
                   await refresh();
                 }}
               />
+              )
             ) : (
               <div className="empty detail-empty">Select an item, or create a new one.</div>
             )}
@@ -702,7 +712,10 @@ function ItemDetail({
             {item.favorite ? "Unfavorite" : "Favorite"}
           </button>
           <button className="ghost" onClick={onEdit}>Edit</button>
-          <button className="danger" onClick={() => api.deleteItem(item.id).then(onDeleted)}>Delete</button>
+          <button className="danger" onClick={() => {
+            if (!window.confirm("Move this item to Trash? You can restore it for 30 days.")) return;
+            api.deleteItem(item.id).then(onDeleted);
+          }}>Delete</button>
         </div>
       </div>
 
@@ -877,6 +890,26 @@ function ItemEditor({ item, onCancel, onSaved }: { item: VaultItem; onCancel: ()
         <button className="ghost" onClick={onCancel}>Cancel</button>
       </div>
     </div>
+  );
+}
+
+function TrashPane({ notify, onRestored }: { notify: (m: string) => void; onRestored: () => Promise<void> }) {
+  const [items, setItems] = useState<ItemSummary[]>([]);
+  useEffect(() => {
+    api.listTrash().then(setItems).catch((e) => notify(String(e)));
+  }, [notify]);
+  return (
+    <section className="full-pane">
+      <h2>Trash</h2>
+      <p className="muted">Deleted items stay here for 30 days, then they are removed.</p>
+      {items.length === 0 && <p className="muted">Trash is empty.</p>}
+      {items.map((item) => (
+        <div key={item.id} className="health-row">
+          <span>{item.title}</span>
+          <button className="ghost" onClick={() => api.restoreItem(item.id).then(() => api.listTrash()).then(setItems).then(() => onRestored()).then(() => notify("Item restored"))}>Restore</button>
+        </div>
+      ))}
+    </section>
   );
 }
 

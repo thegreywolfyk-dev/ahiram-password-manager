@@ -16,6 +16,7 @@ fn sample_item(title: &str, username: &str, password: &str, notes: &str) -> Vaul
         favorite: false,
         created_at: 0,
         updated_at: 0,
+        unreadable: false,
         payload: ItemPayload {
             title: title.into(),
             username: username.into(),
@@ -507,4 +508,81 @@ fn finding_7_pending_verify_survives_unlock_and_warnings_are_not_settings_only()
     let health = vault.backup_health();
     assert!(health.warnings.iter().any(|w| w.to_lowercase().contains("unplugged") || w.to_lowercase().contains("missing")));
     assert!(health.primary_missing || health.secondary_missing);
+}
+
+fn note_item(title: &str, notes: &str) -> VaultItem {
+    VaultItem {
+        id: String::new(),
+        category: Category::Note,
+        favorite: false,
+        created_at: 0,
+        updated_at: 0,
+        unreadable: false,
+        payload: ItemPayload {
+            title: title.into(),
+            notes: notes.into(),
+            ..Default::default()
+        },
+    }
+}
+
+/// Finding 8: deletes go to a 30-day trash, duplicates include title and ignore empty fields,
+/// overwrite merges secrets, and unreadable items are errors.
+#[test]
+fn finding_8_trash_duplicate_merge_and_unreadable_items() {
+    let app = repo_file("src/App.tsx");
+    assert!(app.contains("Move this item to Trash"), "delete must ask for confirmation");
+    assert!(app.contains("Trash"), "the UI must offer a Trash/Bin");
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+    vault.create_vault("MasterPassword-TEST").unwrap();
+    let saved = vault
+        .save_item(sample_item("Trash Me", "trash-user", "Made-up-Trash-88!", "note"))
+        .unwrap();
+    vault.delete_item(&saved.id).unwrap();
+    assert!(vault.list_items(None, None, None, false).unwrap().is_empty());
+    assert_eq!(vault.list_trash().unwrap().len(), 1);
+    vault.restore_item(&saved.id).unwrap();
+    assert_eq!(vault.list_items(Some("trash-user"), None, None, false).unwrap().len(), 1);
+
+    vault.delete_item(&saved.id).unwrap();
+    vault.set_now_for_tests(strongbox_lib::vault::now_secs() + 31 * 24 * 60 * 60);
+    vault.lock();
+    vault.unlock("MasterPassword-TEST", None).unwrap();
+    assert!(vault.list_trash().unwrap().is_empty(), "trash older than 30 days must be purged");
+
+    vault.save_item(note_item("Alpha note", "one")).unwrap();
+    vault.save_item(note_item("Beta note", "two")).unwrap();
+    let csv = "category,title,notes,card_number\nnote,Alpha note,updated alpha,\nnote,Gamma note,three,\n";
+    let preview = vault.preview_import(csv, None).unwrap();
+    assert_eq!(preview.duplicates.len(), 1, "notes must match on title, not collapse because website/username are empty");
+    vault.commit_import(&preview.import_id, strongbox_lib::models::DuplicatePolicy::Skip).unwrap();
+    let notes = vault.list_items(None, Some("note"), None, false).unwrap();
+    assert_eq!(notes.len(), 3);
+
+    let login = vault
+        .save_item(sample_item("Merge Login", "merge-user", "Made-up-Merge-99!", "keep-note"))
+        .unwrap();
+    let csv = "name,url,username,password,note\nMerge Login,https://restore.example/login,merge-user,Made-up-Merge-NEW!,\n";
+    let preview = vault.preview_import(csv, None).unwrap();
+    vault.commit_import(&preview.import_id, strongbox_lib::models::DuplicatePolicy::Overwrite).unwrap();
+    let merged = vault.get_item(&login.id).unwrap();
+    assert_eq!(merged.payload.password, "Made-up-Merge-NEW!");
+    assert!(
+        merged.payload.totp.contains("JBSWY3DPEHPK3PXP"),
+        "overwrite must keep a 2FA seed the CSV did not include"
+    );
+
+    let broken = vault
+        .save_item(sample_item("Broken", "broken-user", "Made-up-Broken-00!", "note"))
+        .unwrap();
+    vault.corrupt_item_payload_for_tests(&broken.id).unwrap();
+    vault.lock();
+    vault.unlock("MasterPassword-TEST", None).unwrap();
+    let listed = vault.list_items(None, None, None, false).unwrap();
+    let bad = listed.iter().find(|i| i.id == broken.id).expect("unreadable item stays listed");
+    assert!(bad.unreadable);
+    assert!(bad.error.as_deref().unwrap_or("").to_lowercase().contains("could not be read"));
+    assert!(vault.get_item(&broken.id).is_err());
 }
