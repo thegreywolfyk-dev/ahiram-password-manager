@@ -523,8 +523,8 @@ fn prune_backups(dir: &Path, keep: u32) -> AppResult<()> {
 }
 
 fn retention_keep_set(backups: &[BackupInfo], keep_count: u32) -> std::collections::HashSet<String> {
-    let daily_keep = keep_count.max(1) as usize;
-    let monthly_keep = if keep_count >= DAILY_KEEP as u32 { MONTHLY_KEEP } else { 0 };
+    let daily_keep = (keep_count as usize).max(DAILY_KEEP);
+    let monthly_keep = MONTHLY_KEEP;
     let mut keep = std::collections::HashSet::new();
     let mut seen_days = std::collections::HashSet::new();
     let mut seen_months = std::collections::HashSet::new();
