@@ -252,6 +252,8 @@ function RestoreScreen({ onCancel, onDone }: { onCancel: () => void; onDone: () 
       setError("Secret Key and Master Password are required to open the backup.");
       return;
     }
+    const confirmed = window.confirm("Restore this backup onto this PC? Strongbox checks the Secret Key and Master Password before writing the vault.");
+    if (!confirmed) return;
     setBusy(true);
     try {
       await api.restoreFromBackup(path, password, secretKey);
@@ -1067,10 +1069,21 @@ function SettingsPane({
         }}>Save backup as…</button>
         <button className="ghost" onClick={async () => {
           if (!isTauri()) return;
+          const confirmed = window.confirm("Restore will replace the current vault. Strongbox keeps a dated safety copy of the vault being replaced. Continue?");
+          if (!confirmed) return;
           const path = await open({ multiple: false, filters: [{ name: "Strongbox backup", extensions: ["db"] }] });
-          if (typeof path === "string") {
-            await api.restoreBackup(path);
+          if (typeof path !== "string") return;
+          const secretKey = window.prompt("Secret Key from your Emergency Kit") || "";
+          const masterPassword = window.prompt("Master Password for this backup") || "";
+          if (!secretKey.trim() || !masterPassword) {
+            notify("Restore cancelled: Secret Key and Master Password are required.");
+            return;
+          }
+          try {
+            await api.restoreFromBackup(path, masterPassword, secretKey);
             await onLocked();
+          } catch (e) {
+            notify(String(e));
           }
         }}>Restore backup…</button>
       </div>

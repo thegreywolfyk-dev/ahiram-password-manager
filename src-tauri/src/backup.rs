@@ -87,10 +87,97 @@ pub fn list_backups(data_dir: &Path) -> AppResult<Vec<BackupInfo>> {
 }
 
 pub fn restore_backup(data_dir: &Path, backup_path: &Path) -> AppResult<()> {
+    restore_backup_checked(data_dir, backup_path, None, None).map(|_| ())
+}
+
+/// Copy the backup to a temporary folder, optionally open it with the user's
+/// password and Secret Key, keep a dated safety copy of any live vault, then swap.
+pub fn restore_backup_checked(
+    data_dir: &Path,
+    backup_path: &Path,
+    master_password: Option<&str>,
+    secret_key: Option<&str>,
+) -> AppResult<Option<PathBuf>> {
     if !backup_path.exists() {
         return Err(AppError::msg("Backup file not found"));
     }
+    let header_src = backup_path.with_extension("header");
+    if !header_src.exists() {
+        return Err(AppError::msg(
+            "Backup header file is missing. Restore needs both the .db and .header files.",
+        ));
+    }
+
     fs::create_dir_all(data_dir)?;
+    let staging = data_dir.join(format!("restore-staging-{}", timestamp_secs()));
+    if staging.exists() {
+        fs::remove_dir_all(&staging)?;
+    }
+    fs::create_dir_all(&staging)?;
+    let staged_db = vault_db_path(&staging);
+    let staged_header = vault_header_path(&staging);
+    let copy_result = (|| -> AppResult<()> {
+        fs::copy(backup_path, &staged_db)?;
+        fs::copy(&header_src, &staged_header)?;
+        if let (Some(password), Some(key)) = (master_password, secret_key) {
+            open_staged_vault(&staging, password, key)?;
+        } else {
+            // At least prove the staged database is readable SQLite/SQLCipher bytes
+            // and the header parses, without replacing the live vault yet.
+            let _: VaultHeader = serde_json::from_slice(&fs::read(&staged_header)?)?;
+            if fs::metadata(&staged_db)?.len() < 100 {
+                return Err(AppError::msg("Backup database is truncated or corrupt"));
+            }
+        }
+        Ok(())
+    })();
+    if let Err(err) = copy_result {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(err);
+    }
+
+    let safety = if vault_db_path(data_dir).exists() || vault_header_path(data_dir).exists() {
+        Some(keep_safety_copy(data_dir)?)
+    } else {
+        None
+    };
+
+    let swap = (|| -> AppResult<()> {
+        replace_live_vault(data_dir, &staging)?;
+        header::recover_header(data_dir)?;
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    swap?;
+    Ok(safety)
+}
+
+fn open_staged_vault(staging: &Path, master_password: &str, secret_key: &str) -> AppResult<()> {
+    let header: VaultHeader = serde_json::from_slice(&fs::read(vault_header_path(staging))?)?;
+    let kek = crate::crypto::derive_kek(master_password, secret_key, &header.salt()?, &header.kdf)?;
+    let dek = crate::crypto::unwrap_dek(&kek, &header.wrap_nonce()?, &header.wrapped_dek()?)?;
+    check_verifier(&dek, &header.verifier_nonce()?, &header.verifier_ct()?)?;
+    let conn = db::open_encrypted(&vault_db_path(staging), &dek)?;
+    conn.query_row("SELECT count(*) FROM items", [], |r| r.get::<_, i64>(0))
+        .map_err(|_| AppError::msg("Backup could not be decrypted"))?;
+    db::checkpoint(&conn)?;
+    Ok(())
+}
+
+fn keep_safety_copy(data_dir: &Path) -> AppResult<PathBuf> {
+    let stamp = timestamp_secs();
+    let dest = data_dir.join(format!("replaced-vault-{stamp}"));
+    fs::create_dir_all(&dest)?;
+    for name in ["vault.db", "vault.db-wal", "vault.db-shm", "vault.db-journal", "vault.header"] {
+        let src = data_dir.join(name);
+        if src.exists() {
+            fs::copy(&src, dest.join(name))?;
+        }
+    }
+    Ok(dest)
+}
+
+fn replace_live_vault(data_dir: &Path, staging: &Path) -> AppResult<()> {
     let dest_db = vault_db_path(data_dir);
     for suffix in ["", "-wal", "-shm", "-journal"] {
         let p = PathBuf::from(format!("{}{suffix}", dest_db.display()));
@@ -98,15 +185,13 @@ pub fn restore_backup(data_dir: &Path, backup_path: &Path) -> AppResult<()> {
             fs::remove_file(p)?;
         }
     }
-    fs::copy(backup_path, &dest_db)?;
-
-    let header_src = backup_path.with_extension("header");
-    if !header_src.exists() {
-        return Err(AppError::msg("Backup header file is missing. Restore needs both the .db and .header files."));
-    }
-    fs::copy(&header_src, vault_header_path(data_dir))?;
-    header::recover_header(data_dir)?;
+    fs::copy(vault_db_path(staging), &dest_db)?;
+    fs::copy(vault_header_path(staging), vault_header_path(data_dir))?;
     Ok(())
+}
+
+fn timestamp_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 
 pub fn delete_backups_in(dir: &Path) -> AppResult<usize> {

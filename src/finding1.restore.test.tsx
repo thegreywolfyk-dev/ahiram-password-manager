@@ -111,6 +111,7 @@ describe("Finding 1 restore through the real screens", () => {
     });
 
     openDialog.mockResolvedValue("C:\\Backups\\strongbox-backup-1.db");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
 
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Create your vault" })).toBeTruthy();
