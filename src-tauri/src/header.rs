@@ -61,6 +61,7 @@ pub fn read_header(data_dir: &Path) -> AppResult<VaultHeader> {
     if header.vault_format_version > VAULT_FORMAT_VERSION {
         return Err(AppError::msg("This vault was created by a newer Strongbox version"));
     }
+    header.kdf.validate()?;
     Ok(header)
 }
 

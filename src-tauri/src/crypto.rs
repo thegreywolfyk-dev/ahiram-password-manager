@@ -23,12 +23,21 @@ pub struct KdfParams {
     pub parallelism: u32,
 }
 
+/// Lowest memory accepted from a vault header, including older 19 MiB vaults and tests.
+pub const KDF_MIN_MEMORY_KIB: u32 = 8_192;
+/// Upper bound so a tampered header cannot ask Argon2 to allocate unbounded memory.
+pub const KDF_MAX_MEMORY_KIB: u32 = 1_048_576; // 1 GiB
+pub const KDF_MIN_ITERATIONS: u32 = 1;
+pub const KDF_MAX_ITERATIONS: u32 = 16;
+pub const KDF_MIN_PARALLELISM: u32 = 1;
+pub const KDF_MAX_PARALLELISM: u32 = 8;
+
 impl KdfParams {
     pub fn production() -> Self {
         Self {
             algorithm: "argon2id".into(),
-            memory_kib: 19_456,
-            iterations: 2,
+            memory_kib: 65_536,
+            iterations: 3,
             parallelism: 1,
         }
     }
@@ -40,6 +49,35 @@ impl KdfParams {
             iterations: 1,
             parallelism: 1,
         }
+    }
+
+    pub fn legacy_minimum() -> Self {
+        Self {
+            algorithm: "argon2id".into(),
+            memory_kib: 19_456,
+            iterations: 2,
+            parallelism: 1,
+        }
+    }
+
+    pub fn validate(&self) -> AppResult<()> {
+        if !self.algorithm.eq_ignore_ascii_case("argon2id") {
+            return Err(AppError::msg("Vault header KDF algorithm is not supported"));
+        }
+        if self.memory_kib < KDF_MIN_MEMORY_KIB || self.memory_kib > KDF_MAX_MEMORY_KIB {
+            return Err(AppError::msg("Vault header KDF memory is outside the allowed range"));
+        }
+        if self.iterations < KDF_MIN_ITERATIONS || self.iterations > KDF_MAX_ITERATIONS {
+            return Err(AppError::msg("Vault header KDF iterations are outside the allowed range"));
+        }
+        if self.parallelism < KDF_MIN_PARALLELISM || self.parallelism > KDF_MAX_PARALLELISM {
+            return Err(AppError::msg("Vault header KDF parallelism is outside the allowed range"));
+        }
+        Ok(())
+    }
+
+    pub fn meets_production_floor(&self) -> bool {
+        self.memory_kib >= 65_536 && self.iterations >= 3
     }
 }
 
@@ -137,8 +175,9 @@ pub fn derive_kek(master_password: &str, secret_key: &str, salt: &[u8], params: 
     ikm.push(0x1f);
     ikm.extend_from_slice(normalized.as_bytes());
 
+    params.validate()?;
     let argon_params = Params::new(params.memory_kib, params.iterations, params.parallelism, Some(VAULT_KEY_LEN))
-        .map_err(|e| AppError::msg(format!("Invalid Argon2 parameters: {e}")))?;
+        .map_err(|_| AppError::msg("Invalid Argon2 parameters"))?;
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, argon_params);
     let mut out = [0u8; VAULT_KEY_LEN];
     argon2
