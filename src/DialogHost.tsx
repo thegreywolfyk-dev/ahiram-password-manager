@@ -89,7 +89,7 @@ function FileDialog({ request, done }: { request: Exclude<DialogRequest, { kind:
   }, [request.extensions]);
   useEffect(() => { void go(null); }, [go]);
 
-  function finish() {
+  async function finish() {
     if (!view) return;
     if (request.kind === "folder") return done(view.path);
     if (request.kind === "open") return chosen ? done(chosen) : undefined;
@@ -97,9 +97,11 @@ function FileDialog({ request, done }: { request: Exclude<DialogRequest, { kind:
     if (!typed || /[<>:"/\\|?*]/.test(typed)) return setError('Use a file name without any of these: < > : " / \\ | ? *');
     const extension = request.extensions[0];
     const full = extension && !typed.toLowerCase().endsWith(`.${extension}`) ? `${typed}.${extension}` : typed;
-    const taken = view.entries.some((entry) => entry.name.toLowerCase() === full.toLowerCase());
-    if (taken && !replace) { setReplace(true); return setError(`${full} already exists here. Press Replace to overwrite it, or change the name.`); }
-    done(`${view.path.replace(/\\$/, "")}\\${full}`);
+    const path = `${view.path.replace(/\\$/, "")}\\${full}`;
+    const kind = await api.pathKind(path);
+    if (kind === "folder") return setError(`There is already a folder called ${full} here. Choose another name.`);
+    if (kind === "file" && !replace) { setReplace(true); return setError(`${full} already exists here. Press Replace to overwrite it, or change the name.`); }
+    done(path);
   }
 
   const action = request.kind === "folder" ? "Use this folder" : request.kind === "open" ? "Open" : replace ? "Replace" : "Save";

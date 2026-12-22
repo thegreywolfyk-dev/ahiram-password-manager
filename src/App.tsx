@@ -46,12 +46,20 @@ export default function App() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [error, setError] = useState("");
   const [restoreError, setRestoreError] = useState("");
+  const [locks, setLocks] = useState(0);
   const [theme, setTheme] = useState<ThemeName>(loadTheme);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("strongbox-theme", theme);
   }, [theme]);
+
+  // A new unlock page after every lock, so a half-typed Master Password is not left in its box.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const unlisten = listen("vault-locked", () => setLocks((n) => n + 1));
+    return () => { void unlisten.then((stop) => stop()); };
+  }, []);
 
   // The browser part of the window has its own right-click menu. Strongbox does not use it.
   useEffect(() => {
@@ -106,7 +114,7 @@ export default function App() {
     return frame(<SetupScreen onDone={refreshStatus} />);
   }
   if (status.locked) {
-    return frame(<UnlockScreen status={status} restoreError={restoreError} onUnlocked={async () => { setRestoreError(""); return refreshStatus(); }} />);
+    return frame(<UnlockScreen key={locks} status={status} restoreError={restoreError} onUnlocked={async () => { setRestoreError(""); return refreshStatus(); }} />);
   }
   return frame(<VaultApp status={status} onLocked={refreshStatus} onRestoreFailed={async (reason) => { setRestoreError(reason); return refreshStatus(); }} theme={theme} onTheme={setTheme} />);
 }
@@ -623,10 +631,11 @@ function VaultApp({
               ))}
             </div>
           </section>
-          <section className="detail-pane" onInput={() => { if (editing) typed.current = true; }}>
+          <section className="detail-pane">
             {editing ? (
               <ItemEditor
                 item={editing}
+                onDirty={() => { typed.current = true; }}
                 onCancel={() => { typed.current = false; setEditing(null); }}
                 onSaved={async (saved) => {
                   typed.current = false;
@@ -949,15 +958,16 @@ function SecretEditField({
   );
 }
 
-function ItemEditor({ item, onCancel, onSaved }: { item: ItemEditView; onCancel: () => void; onSaved: (item: ItemDetailView) => void }) {
+function ItemEditor({ item, onDirty, onCancel, onSaved }: { item: ItemEditView; onDirty: () => void; onCancel: () => void; onSaved: (item: ItemDetailView) => void }) {
   const [draft, setDraft] = useState<ItemEditView>(item);
   // Kept as typed, so a comma can be entered. Split into tags only when saving.
   const [tagText, setTagText] = useState(item.tags.join(", "));
   const [secrets, setSecrets] = useState<ItemSecretPatch>({});
   const [removed, setRemoved] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
-  const set = (patch: Partial<ItemEditView>) => setDraft((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<ItemEditView>) => { onDirty(); setDraft((d) => ({ ...d, ...patch })); };
   const setSecret = (key: keyof ItemSecretPatch, value: string | null) => {
+    onDirty();
     setRemoved((current) => ({ ...current, [key]: false }));
     setSecrets((s) => ({ ...s, [key]: value }));
   };
@@ -970,6 +980,7 @@ function ItemEditor({ item, onCancel, onSaved }: { item: ItemEditView; onCancel:
     });
   };
   const removeSecret = (key: keyof ItemSecretPatch) => {
+    onDirty();
     setRemoved((current) => ({ ...current, [key]: true }));
     setSecrets((s) => ({ ...s, [key]: "" }));
   };
@@ -1035,7 +1046,7 @@ function ItemEditor({ item, onCancel, onSaved }: { item: ItemEditView; onCancel:
       )}
       <SecretEditField label="Notes" itemId={draft.id} field="notes" present={draft.has_notes} value={secrets.notes ?? null} removed={Boolean(removed.notes)} multiline onChange={(v) => setSecret("notes", v)} onRemove={() => removeSecret("notes")} onKeep={() => keepSecret("notes")} />
       <label>Tags (comma separated)
-        <input value={tagText} onChange={(e) => setTagText(e.target.value)} />
+        <input value={tagText} onChange={(e) => { onDirty(); setTagText(e.target.value); }} />
       </label>
       <Check label="Favorite" checked={draft.favorite} onChange={(favorite) => set({ favorite })} />
       {error && <div className="error">{error}</div>}
@@ -1152,7 +1163,9 @@ function SettingsPane({
   const [actionError, setActionError] = useState("");
 
   const reload = useCallback(async () => {
-    setSettings(await api.getSettings());
+    const fresh = await api.getSettings();
+    // Keep what is being edited on this page. Only the backup records change by themselves.
+    setSettings((now) => now ? { ...now, last_secondary_backup_at: fresh.last_secondary_backup_at, last_secondary_reminder_at: fresh.last_secondary_reminder_at, pending_backup_verify: fresh.pending_backup_verify } : fresh);
     setBackups(await api.listBackups());
     setHealth(await api.backupHealth());
   }, []);
@@ -1168,6 +1181,7 @@ function SettingsPane({
       if (!folder) return;
       const saved = await api.getSettings();
       if (saved.backup_secondary_dir !== folder) await api.updateSettings({ ...saved, backup_secondary_dir: folder });
+      setSettings((now) => now && { ...now, backup_secondary_dir: folder });
       await api.createSecondaryBackup();
       await reload();
       notify("Secondary backup created");

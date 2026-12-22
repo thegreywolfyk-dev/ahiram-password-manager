@@ -150,6 +150,7 @@ pub fn run() {
             commands::preview_sample_import,
             commands::open_emergency_kit,
             commands::list_folder,
+            commands::path_kind,
             commands::quit_app,
         ])
         .build(tauri::generate_context!())

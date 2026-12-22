@@ -95,6 +95,15 @@ pub fn list_folder(path: Option<&str>, extensions: &[String]) -> AppResult<Folde
     })
 }
 
+/// Used before saving, because the list above leaves out hidden files.
+pub fn path_kind(path: &Path) -> &'static str {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => "folder",
+        Ok(_) => "file",
+        Err(_) => "none",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,6 +121,9 @@ mod tests {
         };
         assert_eq!(names(&["csv".into()]), ["zoo", "a.csv", "b.CSV"]);
         assert_eq!(names(&[]), ["zoo"], "a folder chooser shows no files");
+        assert_eq!(path_kind(&dir.path().join(".hidden.csv")), "file", "a hidden file still counts when saving");
+        assert_eq!(path_kind(&dir.path().join("zoo")), "folder");
+        assert_eq!(path_kind(&dir.path().join("new.csv")), "none");
         assert!(list_folder(Some(&dir.path().join("missing").display().to_string()), &[]).is_err());
     }
 }

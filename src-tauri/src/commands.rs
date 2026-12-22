@@ -312,9 +312,15 @@ pub fn preview_sample_import(state: State<AppState>) -> AppResult<ImportPreview>
     state.vault.lock().preview_import(text, None)
 }
 
-#[tauri::command]
+// Off the main thread: a drive that does not answer must not freeze the window.
+#[tauri::command(async)]
 pub fn list_folder(path: Option<String>, extensions: Vec<String>) -> AppResult<crate::files::FolderView> {
     crate::files::list_folder(path.as_deref(), &extensions)
+}
+
+#[tauri::command(async)]
+pub fn path_kind(path: String) -> &'static str {
+    crate::files::path_kind(std::path::Path::new(&path))
 }
 
 #[tauri::command]
