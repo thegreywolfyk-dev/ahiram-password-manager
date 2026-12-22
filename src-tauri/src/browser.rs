@@ -41,6 +41,8 @@ struct Pairing {
 #[derive(Serialize)]
 pub struct ChromeStatus {
     pub connected: bool,
+    /// A code is showing that nobody has used yet.
+    pub waiting: bool,
     pub folder: String,
 }
 
@@ -84,7 +86,9 @@ impl Browser {
 
     pub fn status(&self) -> AppResult<ChromeStatus> {
         let folder = std::env::current_exe()?.with_file_name("extension");
-        Ok(ChromeStatus { connected: self.vault.lock().chrome_token()?.is_some(), folder: folder.display().to_string() })
+        let connected = self.vault.lock().chrome_token()?.is_some();
+        let waiting = self.pairing.lock().as_ref().is_some_and(|p| p.until > Instant::now());
+        Ok(ChromeStatus { connected, waiting, folder: folder.display().to_string() })
     }
 
     /// Starts waiting for the extension. The person copies the code from this window into Chrome, so a
@@ -143,7 +147,10 @@ impl Browser {
         match command {
             "status" => Ok(json!({})),
             "list" => Ok(json!({ "items": names(&logins(&vault, url)?) })),
-            "generate" => Ok(json!({ "password": generator::generate(&GeneratorOptions::default())? })),
+            "generate" => {
+                vault.touch(); // stay open long enough to save it
+                Ok(json!({ "password": generator::generate(&GeneratorOptions::default())? }))
+            }
             "fill" => {
                 // The site is checked again here, so the extension can't be talked into giving a login to another site.
                 let item = own_login(&vault, text(message, "item"), url)?;
@@ -238,7 +245,11 @@ fn save(vault: &mut VaultService, url: &str, username: &str, password: &str, id:
     } else {
         own_login(vault, id, url)?
     };
-    if item.payload.username.is_empty() {
+    let saved = item.payload.username.trim();
+    if !username.is_empty() && !saved.is_empty() && !saved.eq_ignore_ascii_case(username) {
+        return Err(AppError::msg("That password belongs to another username, so nothing was changed."));
+    }
+    if saved.is_empty() {
         item.payload.username = username.into();
     }
     item.payload.password = password.into();
@@ -288,7 +299,7 @@ pub fn run_host() {
         let mut reply = windows_link::ask(&pipe, &message).unwrap_or_else(|_| {
             let asked: Value = serde_json::from_slice(&message).unwrap_or_default();
             let started = text(&asked, "cmd") == "show"
-                && std::env::current_exe().and_then(|exe| std::process::Command::new(exe).spawn()).is_ok();
+                && windows_link::start_app().is_ok();
             let reply = if started { json!({ "id": asked["id"] }) } else { json!({ "id": asked["id"], "error": "not_running" }) };
             serde_json::to_vec(&reply).unwrap_or_default()
         });
@@ -304,16 +315,19 @@ pub fn run_host() {
 /// Answers the extension for as long as the app runs.
 pub fn start(browser: Arc<Browser>) {
     std::thread::spawn(move || {
-        if let Err(err) = windows_link::serve(&pipe_name(), |bytes| browser.handle(bytes)) {
-            eprintln!("The Chrome link could not start: {err}");
+        // Only fails while an older copy is still closing, so try again.
+        while let Err(err) = windows_link::serve(&pipe_name(), |bytes| browser.handle(bytes)) {
+            eprintln!("The Chrome link could not start yet: {err}");
+            std::thread::sleep(Duration::from_secs(1));
         }
     });
 }
 
 /// Tells Chrome where this program is, and that only the Strongbox extension may start it.
-pub fn register() -> AppResult<()> {
+pub fn register(data_dir: &std::path::Path) -> AppResult<()> {
     let exe = std::env::current_exe()?;
-    let file = exe.with_file_name("chrome-link.json");
+    // Not beside the program, so the program's own folder never needs to be writable.
+    let file = data_dir.join("chrome-link.json");
     let manifest = json!({ "name": HOST_NAME, "description": "Strongbox", "path": exe, "type": "stdio", "allowed_origins": [EXTENSION] });
     std::fs::write(&file, serde_json::to_vec_pretty(&manifest)?)?;
     windows_link::set_registered(HOST_NAME, Some(&file.display().to_string()))
@@ -329,6 +343,8 @@ mod windows_link {
     use std::mem::ManuallyDrop;
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
     use windows::core::{w, HSTRING, PWSTR};
@@ -432,6 +448,15 @@ mod windows_link {
         }
         write_message(&mut pipe, message)?;
         read_message(&mut pipe)
+    }
+
+    /// Starts the app on its own, so that Chrome closing this copy doesn't close the app too.
+    pub fn start_app() -> io::Result<()> {
+        const DETACHED: u32 = 0x0000_0008;
+        const LEAVE_JOB: u32 = 0x0100_0000;
+        let exe = std::env::current_exe()?;
+        let start = |flags| Command::new(&exe).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(flags).spawn();
+        start(DETACHED | LEAVE_JOB).or_else(|_| start(DETACHED)).map(|_| ())
     }
 
     pub fn set_registered(host: &str, file: Option<&str>) -> AppResult<()> {

@@ -627,7 +627,7 @@ impl VaultService {
         let mut value = self.reveal_secret(id, field)?;
         let secret = matches!(
             field,
-            "password" | "previous_password" | "card_number" | "card_cvv" | "card_pin" | "api_key" | "api_secret" | "license_key" | "totp" | "notes"
+            "password" | "previous_password" | "card_number" | "card_cvv" | "card_pin" | "api_key" | "api_secret" | "license_key" | "totp" | "notes" | "codes"
         );
         let result = if secret {
             clipboard::copy_secret(&value, settings.clipboard_clear_seconds)
@@ -678,6 +678,7 @@ impl VaultService {
         item.payload.tags = view.tags;
         item.payload.cardholder = view.cardholder;
         item.payload.card_expiry = view.card_expiry;
+        item.payload.linked = view.linked;
         if let Some(value) = secrets.password {
             item.payload.password = value.into();
         }
@@ -704,6 +705,9 @@ impl VaultService {
         }
         if let Some(value) = secrets.license_key {
             item.payload.license_key = value.into();
+        }
+        if let Some(value) = secrets.codes {
+            item.payload.codes = value.into();
         }
         self.save_item(item)
     }
@@ -781,6 +785,28 @@ impl VaultService {
         item.favorite = !item.favorite;
         self.save_item(item)?;
         self.get_item_detail(id)
+    }
+
+    /// Puts logins in a group. An empty name goes back to sorting them by address.
+    pub fn set_group(&mut self, ids: &[String], group: &str) -> AppResult<()> {
+        self.require_unlocked()?;
+        let group = group.trim();
+        if group.chars().count() > 40 {
+            return Err(AppError::msg("Use a shorter group name, up to 40 characters."));
+        }
+        let conn = self.conn.as_ref().ok_or(AppError::Locked)?;
+        // All or nothing, and written to disk once.
+        let change = conn.unchecked_transaction()?;
+        for id in ids {
+            let mut item = self.get_item(id)?;
+            item.payload.group = group.into();
+            db::upsert_item(&change, &item)?;
+            zeroize_payload(&mut item.payload);
+        }
+        change.commit()?;
+        self.reload_summaries()?;
+        self.touch();
+        Ok(())
     }
 
     pub fn watchtower(&self) -> AppResult<WatchtowerReport> {
@@ -1318,6 +1344,7 @@ fn zeroize_payload(payload: &mut ItemPayload) {
     payload.username.zeroize();
     payload.password.zeroize();
     payload.previous_password.zeroize();
+    payload.group.zeroize();
     payload.url.zeroize();
     payload.notes.zeroize();
     payload.totp.zeroize();
@@ -1332,6 +1359,8 @@ fn zeroize_payload(payload: &mut ItemPayload) {
     payload.api_key.zeroize();
     payload.api_secret.zeroize();
     payload.license_key.zeroize();
+    payload.codes.zeroize();
+    payload.linked.zeroize();
 }
 
 pub fn now_secs() -> i64 {

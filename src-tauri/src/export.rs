@@ -61,7 +61,7 @@ pub fn write_plaintext_csv(path: &Path, items: &[VaultItem]) -> AppResult<()> {
     writer.write_record([
         "id", "category", "favorite", "created_at", "updated_at", "title", "username", "password",
         "url", "notes", "totp", "tags", "cardholder", "card_number", "card_expiry", "card_cvv",
-        "card_pin", "api_key", "api_secret", "license_key",
+        "card_pin", "api_key", "api_secret", "license_key", "codes", "group",
     ])?;
     for item in items {
         writer.write_record([
@@ -85,6 +85,8 @@ pub fn write_plaintext_csv(path: &Path, items: &[VaultItem]) -> AppResult<()> {
             item.payload.api_key.as_str(),
             item.payload.api_secret.as_str(),
             item.payload.license_key.as_str(),
+            item.payload.codes.as_str(),
+            item.payload.group.as_str(),
         ])?;
     }
     writer.flush()?;

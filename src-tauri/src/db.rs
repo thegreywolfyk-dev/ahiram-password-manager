@@ -190,6 +190,12 @@ struct SummaryPayload {
     #[serde(default)]
     tags: Vec<String>,
     #[serde(default)]
+    group: String,
+    #[serde(default)]
+    codes: SecretText,
+    #[serde(default)]
+    linked: String,
+    #[serde(default)]
     totp: SecretText,
 }
 
@@ -228,6 +234,7 @@ fn row_to_summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<ItemSummary> {
                     }
                 }
                 Category::Note => "Secure note".into(),
+                Category::Codes => crate::models::codes_line(&payload.username, &payload.codes),
             };
             ItemSummary {
                 id: r.get(0)?,
@@ -237,6 +244,8 @@ fn row_to_summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<ItemSummary> {
                 subtitle,
                 url: payload.url,
                 tags: payload.tags,
+                group: payload.group,
+                linked: payload.linked,
                 updated_at: r.get(4)?,
                 has_totp: !payload.totp.trim().is_empty(),
                 unreadable: false,
@@ -251,6 +260,8 @@ fn row_to_summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<ItemSummary> {
             subtitle: String::new(),
             url: String::new(),
             tags: Vec::new(),
+            group: String::new(),
+            linked: String::new(),
             updated_at: r.get(4)?,
             has_totp: false,
             unreadable: true,

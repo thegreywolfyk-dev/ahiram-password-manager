@@ -34,10 +34,13 @@ export const OTHER = "Other";
 
 const byName = new Map(Object.entries(KNOWN).flatMap(([group, names]) => names.split(" ").map((name) => [name, group] as const)));
 
-/** Sorts a login by its address, on this PC. A tag with a group's name puts it there by hand. */
-export function groupOf(item: Pick<ItemSummary, "url" | "tags" | "title">): string {
-  const chosen = Object.keys(KNOWN).find((group) => item.tags.some((tag) => tag.trim().toLowerCase() === group.toLowerCase()));
-  if (chosen) return chosen;
+/** The groups Strongbox sorts into by itself. */
+export const BUILT_IN = [...Object.keys(KNOWN), OTHER];
+
+/** The group the person chose, or else one by address, worked out on this PC. */
+export const groupOf = (item: Pick<ItemSummary, "url" | "group" | "title">) => item.group || automatic(item);
+
+export function automatic(item: Pick<ItemSummary, "url" | "title">): string {
   let host = "";
   try { host = new URL(/^[a-z][a-z0-9+.-]*:/i.test(item.url) ? item.url : `https://${item.url || item.title.trim().replace(/\s+/g, "-")}`).hostname; } catch { return OTHER; }
   const parts = host.toLowerCase().split(".");

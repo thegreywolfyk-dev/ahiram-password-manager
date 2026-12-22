@@ -129,6 +129,11 @@ pub fn toggle_favorite(state: State<AppState>, id: String) -> AppResult<ItemDeta
 }
 
 #[tauri::command]
+pub fn set_group(state: State<AppState>, ids: Vec<String>, group: String) -> AppResult<()> {
+    state.vault.lock().set_group(&ids, &group)
+}
+
+#[tauri::command]
 pub fn generate_secret(options: GeneratorOptions) -> AppResult<String> {
     generator::generate(&options)
 }
@@ -186,6 +191,17 @@ pub fn copy_generated_secret(state: State<AppState>, value: String) -> AppResult
 pub fn preview_import(state: State<AppState>, path: String) -> AppResult<ImportPreview> {
     let text = Zeroizing::new(fs::read_to_string(&path).map_err(|e| AppError::msg(format!("Could not read CSV: {e}")))?);
     state.vault.lock().preview_import(&text, Some(PathBuf::from(path)))
+}
+
+#[tauri::command]
+pub fn read_codes_file(state: State<AppState>, path: String) -> AppResult<crate::codes::CodesFile> {
+    state.vault.lock().touch();
+    crate::codes::read_file(&PathBuf::from(path))
+}
+
+#[tauri::command]
+pub fn delete_codes_file(path: String) -> AppResult<()> {
+    crate::codes::delete_file(&PathBuf::from(path))
 }
 
 #[tauri::command]
@@ -331,9 +347,10 @@ pub fn chrome_status(browser: State<Arc<Browser>>) -> AppResult<ChromeStatus> {
 
 /// Returns the code to type into the extension.
 #[tauri::command]
-pub fn connect_chrome(browser: State<Arc<Browser>>) -> AppResult<String> {
+pub fn connect_chrome(state: State<AppState>, browser: State<Arc<Browser>>) -> AppResult<String> {
     let code = browser.start_pairing()?;
-    crate::browser::register()?;
+    let data_dir = state.vault.lock().data_dir.clone();
+    crate::browser::register(&data_dir)?;
     Ok(code)
 }
 

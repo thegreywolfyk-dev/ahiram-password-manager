@@ -90,7 +90,7 @@ fn a_password_goes_only_to_its_own_site() {
 }
 
 #[test]
-fn cards_can_be_used_but_notes_and_api_keys_never() {
+fn cards_can_be_used_but_notes_api_keys_and_backup_codes_never() {
     let (_dir, vault, browser) = setup();
     let token = connect(&browser);
     let add = |category: Category, payload: ItemPayload| {
@@ -110,10 +110,13 @@ fn cards_can_be_used_but_notes_and_api_keys_never() {
     assert!(!filled.to_string().contains("9876"), "the PIN is never given out");
     assert!(!fill(&card, "http://pay.example.com")["error"].is_null(), "not on a page without encryption");
 
-    for id in [&note, &key] {
+    let codes = add(Category::Codes, ItemPayload { title: "Spare codes".into(), codes: "SECRET-1111\nused SECRET-2222\nSECRET-3333".into(), username: "ada".into(), password: "SECRET-PW".into(), url: url.into(), ..Default::default() });
+    assert_eq!(vault.lock().list_items(None, Some("codes"), None, false).unwrap()[0].subtitle, "ada · 2 left");
+
+    for id in [&note, &key, &codes] {
         for cmd in ["status", "list", "cards", "fill", "fill_card", "check", "save", "generate"] {
             let reply = send(&browser, json!({ "cmd": cmd, "item": id, "url": url, "username": "x", "password": "y", "token": token })).to_string();
-            assert!(!reply.contains("SECRET") && !reply.contains("Private note") && !reply.contains("Cloud key"), "{cmd}: {reply}");
+            assert!(!reply.contains("SECRET") && !reply.contains("Private note") && !reply.contains("Cloud key") && !reply.contains("Spare codes"), "{cmd}: {reply}");
         }
     }
     assert_eq!(vault.lock().reveal_secret(&note, "password").unwrap(), "SECRET-PW", "and they can't be changed");
@@ -139,9 +142,32 @@ fn typed_logins_are_saved_and_an_old_password_is_kept() {
     assert_eq!(vault.lock().reveal_secret(id, "password").unwrap(), "Changed-3!");
     assert_eq!(vault.lock().reveal_secret(id, "previous_password").unwrap(), "Made-up-One-1!");
 
+    assert!(!ask("save", "grace", "Hers-9!", &update["item"])["error"].is_null(), "one account's password never replaces another's");
+    assert_eq!(vault.lock().reveal_secret(id, "password").unwrap(), "Changed-3!");
+
     assert_eq!(ask("save", "grace", "Brand-new-4!", &json!(""))["saved"], true);
     assert_eq!(vault.lock().list_items(Some("grace"), None, None, false).unwrap()[0].title, "example.com");
     let other = vault.lock().list_items(Some("other.test"), None, None, false).unwrap()[0].id.clone();
     assert!(!ask("save", "ada", "Stolen-5!", &json!(other))["error"].is_null(), "one site can't change another site's login");
     assert!(!ask("save", "x", "", &json!(""))["error"].is_null());
+}
+
+#[test]
+fn logins_can_be_put_in_a_group_and_taken_out_again() {
+    let (_dir, vault, _browser) = setup();
+    let mut vault = vault.lock();
+    let before = vault.list_items(None, None, None, false).unwrap();
+    let ids: Vec<String> = before.iter().map(|i| i.id.clone()).collect();
+    vault.set_group(&ids, "  My things ").unwrap();
+    let after = vault.list_items(None, None, None, false).unwrap();
+    assert!(after.iter().all(|i| i.group == "My things"));
+    assert!(after.iter().all(|i| before.iter().any(|b| b.id == i.id && b.updated_at == i.updated_at)), "grouping is not an edit");
+    assert_eq!(vault.reveal_secret(&ids[0], "username").unwrap(), "ada", "nothing else changes");
+
+    let broken = [ids[0].clone(), "no-such-item".into()];
+    assert!(vault.set_group(&broken, "Half").is_err());
+    assert!(vault.set_group(&ids, &"x".repeat(41)).is_err());
+    assert!(vault.list_items(None, None, None, false).unwrap().iter().all(|i| i.group == "My things"), "a failed change changes nothing");
+    vault.set_group(&ids[..1], "").unwrap();
+    assert_eq!(vault.list_items(None, None, None, false).unwrap().iter().filter(|i| i.group.is_empty()).count(), 1);
 }

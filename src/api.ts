@@ -64,6 +64,7 @@ const native = {
   listTrash: () => invoke<ItemSummary[]>("list_trash"),
   restoreItem: (id: string) => invoke<void>("restore_item", { id }),
   toggleFavorite: (id: string) => invoke<ItemDetailView>("toggle_favorite", { id }),
+  setGroup: (ids: string[], group: string) => invoke<void>("set_group", { ids, group }),
   generate: (options: GeneratorOptions) => invoke<string>("generate_secret", { options }),
   generateDiceware: () => invoke<string>("generate_diceware"),
   passwordStrength: (password: string) => invoke<PasswordStrength>("password_strength", { password }),
@@ -73,6 +74,8 @@ const native = {
   previewSampleImport: () => invoke<ImportPreview>("preview_sample_import"),
   commitImport: (importId: string, policy: DuplicatePolicy) =>
     invoke<ImportCommitResult>("commit_import", { importId, policy }),
+  readCodesFile: (path: string) => invoke<{ codes: string[]; about: string }>("read_codes_file", { path }),
+  deleteCodesFile: (path: string) => invoke<void>("delete_codes_file", { path }),
   deleteImportCsv: (path: string) => invoke<void>("delete_import_csv", { path }),
   changeMasterPassword: (currentPassword: string, newPassword: string, secretKey?: string, rotateVaultKey?: boolean) =>
     invoke<void>("change_master_password", {
@@ -108,7 +111,7 @@ const native = {
   listFolder: (path: string | null, extensions: string[]) => invoke<FolderView>("list_folder", { path, extensions }),
   pathKind: (path: string) => invoke<"none" | "file" | "folder">("path_kind", { path }),
   quit: () => invoke<void>("quit_app"),
-  chromeStatus: () => invoke<{ connected: boolean; folder: string }>("chrome_status"),
+  chromeStatus: () => invoke<{ connected: boolean; waiting: boolean; folder: string }>("chrome_status"),
   connectChrome: () => invoke<string>("connect_chrome"),
   disconnectChrome: () => invoke<void>("disconnect_chrome"),
   seedDemoItems: () => invoke<number>("seed_demo_items"),

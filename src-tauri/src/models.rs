@@ -93,6 +93,7 @@ pub enum Category {
     Card,
     ApiKey,
     Note,
+    Codes,
 }
 
 impl Category {
@@ -102,6 +103,7 @@ impl Category {
             Category::Card => "card",
             Category::ApiKey => "api_key",
             Category::Note => "note",
+            Category::Codes => "codes",
         }
     }
 
@@ -111,6 +113,7 @@ impl Category {
             "card" => Some(Category::Card),
             "api_key" => Some(Category::ApiKey),
             "note" => Some(Category::Note),
+            "codes" => Some(Category::Codes),
             _ => None,
         }
     }
@@ -134,6 +137,9 @@ pub struct ItemPayload {
     pub totp: SecretText,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// The group the person chose. Empty means sorted by address.
+    #[serde(default)]
+    pub group: String,
     #[serde(default)]
     pub cardholder: String,
     #[serde(default)]
@@ -150,6 +156,12 @@ pub struct ItemPayload {
     pub api_secret: SecretText,
     #[serde(default)]
     pub license_key: SecretText,
+    /// Backup codes, one per line. See codes.rs.
+    #[serde(default)]
+    pub codes: SecretText,
+    /// The login these codes belong to.
+    #[serde(default)]
+    pub linked: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -174,6 +186,10 @@ pub struct ItemSummary {
     pub subtitle: String,
     pub url: String,
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub linked: String,
     pub updated_at: i64,
     pub has_totp: bool,
     #[serde(default)]
@@ -204,6 +220,10 @@ pub struct ItemEditView {
     pub has_api_key: bool,
     pub has_api_secret: bool,
     pub has_license_key: bool,
+    #[serde(default)]
+    pub has_codes: bool,
+    #[serde(default)]
+    pub linked: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -226,6 +246,8 @@ pub struct ItemSecretPatch {
     pub api_secret: Option<String>,
     #[serde(default)]
     pub license_key: Option<String>,
+    #[serde(default)]
+    pub codes: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -252,6 +274,14 @@ pub struct ItemDetailView {
     pub has_api_key: bool,
     pub has_api_secret: bool,
     pub has_license_key: bool,
+    pub has_codes: bool,
+    pub linked: String,
+}
+
+/// The line under a set of backup codes: whose they are and how many are left.
+pub fn codes_line(username: &str, codes: &str) -> String {
+    let left = format!("{} left", crate::codes::left(codes));
+    if username.is_empty() { left } else { format!("{username} · {left}") }
 }
 
 impl VaultItem {
@@ -273,6 +303,7 @@ impl VaultItem {
                 }
             }
             Category::Note => "Secure note".into(),
+            Category::Codes => codes_line(&self.payload.username, &self.payload.codes),
         };
         ItemSummary {
             id: self.id.clone(),
@@ -282,6 +313,8 @@ impl VaultItem {
             subtitle,
             url: self.payload.url.clone(),
             tags: self.payload.tags.clone(),
+            group: self.payload.group.clone(),
+            linked: self.payload.linked.clone(),
             updated_at: self.updated_at,
             has_totp: !self.payload.totp.trim().is_empty(),
             unreadable: self.unreadable,
@@ -317,6 +350,8 @@ impl VaultItem {
             has_api_key: !self.payload.api_key.is_empty(),
             has_api_secret: !self.payload.api_secret.is_empty(),
             has_license_key: !self.payload.license_key.is_empty(),
+            has_codes: !self.payload.codes.is_empty(),
+            linked: self.payload.linked.clone(),
         }
     }
 
@@ -344,6 +379,8 @@ impl VaultItem {
             has_api_key: !self.payload.api_key.is_empty(),
             has_api_secret: !self.payload.api_secret.is_empty(),
             has_license_key: !self.payload.license_key.is_empty(),
+            has_codes: !self.payload.codes.is_empty(),
+            linked: self.payload.linked.clone(),
         }
     }
 
@@ -357,6 +394,7 @@ impl VaultItem {
             "api_key" => self.payload.api_key.as_str(),
             "api_secret" => self.payload.api_secret.as_str(),
             "license_key" => self.payload.license_key.as_str(),
+            "codes" => self.payload.codes.as_str(),
             "totp" => self.payload.totp.as_str(),
             "notes" => self.payload.notes.as_str(),
             "username" => self.payload.username.as_str(),

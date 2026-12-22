@@ -3,7 +3,8 @@
 
 use std::collections::HashSet;
 
-use strongbox_lib::generator::generate_diceware;
+use strongbox_lib::generator::{generate, generate_diceware};
+use strongbox_lib::models::GeneratorOptions;
 use strongbox_lib::password_strength::evaluate;
 use strongbox_lib::vault::VaultService;
 use strongbox_lib::wordlist::WORDS;
@@ -21,8 +22,9 @@ fn finding_14_wordlist_has_7776_unique_eff_words() {
 fn finding_14_generated_six_word_passphrases_use_eff_words_and_pass_strength() {
     let allowed: HashSet<&str> = WORDS.iter().copied().collect();
     for _ in 0..12 {
-        let phrase = generate_diceware().expect("generate 6-word passphrase");
-        let words: Vec<&str> = phrase.split('-').collect();
+        // A few words in the list have a hyphen themselves, such as yo-yo, so count them with spaces between.
+        let spaced = generate(&GeneratorOptions { passphrase: true, word_count: 6, separator: " ".into(), ..Default::default() }).unwrap();
+        let words: Vec<&str> = spaced.split(' ').collect();
         assert_eq!(words.len(), 6, "generated passphrase must have 6 words");
         for word in &words {
             assert!(
@@ -30,6 +32,7 @@ fn finding_14_generated_six_word_passphrases_use_eff_words_and_pass_strength() {
                 "generated word must come from the EFF long list"
             );
         }
+        let phrase = generate_diceware().expect("generate 6-word passphrase");
         let strength = evaluate(&phrase);
         assert!(
             strength.accepted,

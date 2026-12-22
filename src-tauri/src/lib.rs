@@ -1,6 +1,7 @@
 pub mod backup;
 pub mod browser;
 pub mod clipboard;
+pub mod codes;
 pub mod commands;
 pub mod config;
 pub mod crypto;
@@ -128,6 +129,7 @@ pub fn run() {
             commands::list_trash,
             commands::restore_item,
             commands::toggle_favorite,
+            commands::set_group,
             commands::generate_secret,
             commands::generate_diceware,
             commands::password_strength,
@@ -136,6 +138,8 @@ pub fn run() {
             commands::preview_import,
             commands::commit_import,
             commands::delete_import_csv,
+            commands::read_codes_file,
+            commands::delete_codes_file,
             commands::change_master_password,
             commands::watchtower_report,
             commands::get_settings,

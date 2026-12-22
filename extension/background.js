@@ -1,6 +1,7 @@
 // Passes requests between web pages, the popup and the Strongbox app on this PC. Nothing goes to the internet.
 const HOST = "com.strongbox.app";
-const PENDING_MS = 10 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const PENDING_MS = 10 * MINUTE;
 
 // Pages and content scripts can't read the pairing key.
 chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
@@ -43,7 +44,8 @@ const pendingKey = (tab) => `pending-${tab}`;
 const stepKey = (tab) => `step-${tab}`;
 async function fresh(key) {
   const value = (await chrome.storage.session.get(key))[key];
-  if (value && Date.now() - value.at < PENDING_MS) return value;
+  // A password Strongbox made is kept much longer: without it the new account would be lost.
+  if (value && Date.now() - value.at < (value.made ? 24 * 60 * MINUTE : PENDING_MS)) return value;
   if (value) await chrome.storage.session.remove(key);
   return null;
 }
@@ -57,7 +59,7 @@ async function fromPage(message, tab, url, frame) {
     const reply = await ask({ cmd: "cards" });
     if (reply.error === "not_paired" || reply.error === "not_installed" || reply.items?.length === 0) return {};
     await chrome.storage.session.set({ [cardKey]: { url, at: Date.now() } });
-    await chrome.tabs.sendMessage(tab, { cmd: "show_cards", items: reply.items, error: reply.error, host: new URL(url).hostname, framed: frame !== 0 }, { frameId: 0 });
+    await chrome.tabs.sendMessage(tab, { cmd: "show_cards", items: reply.items, error: reply.error, from: url, host: new URL(url).hostname, framed: frame !== 0 }, { frameId: 0 });
     return {};
   }
   if (message.cmd === "font") {
@@ -76,11 +78,12 @@ async function fromPage(message, tab, url, frame) {
     case "generate": return ask({ cmd: "generate" });
     case "fill_card": {
       const wanted = await fresh(cardKey);
-      if (!wanted) return { error: "Click the card box again." };
+      // The card goes to the box the person saw named in the menu, never to one that asked in between.
+      if (!wanted || wanted.url !== message.from) return { error: "Click the card box again." };
       const details = await ask({ cmd: "fill_card", url, item: String(message.item) });
       if (details.error) return details;
-      card = { tab, url: wanted.url, at: Date.now(), details };
-      setTimeout(() => { card = null; }, 3000);
+      const mine = card = { tab, url: wanted.url, at: Date.now(), details };
+      setTimeout(() => { if (card === mine) card = null; }, 3000);
       await chrome.tabs.sendMessage(tab, { cmd: "card_ready" }).catch(() => {});
       return {};
     }
@@ -91,15 +94,24 @@ async function fromPage(message, tab, url, frame) {
     case "typed": {
       const step = await fresh(stepKey(tab));
       const username = String(message.username || (step?.url === url ? step.username : ""));
-      await chrome.storage.session.set({ [pendingKey(tab)]: { url, username, password: String(message.password), at: Date.now() } });
+      await chrome.storage.session.set({ [pendingKey(tab)]: { url, username, password: String(message.password), made: Boolean(message.made), at: Date.now() } });
+      return {};
+    }
+    case "shown": {
+      const typed = await fresh(pendingKey(tab));
+      if (typed) await chrome.storage.session.set({ [pendingKey(tab)]: { ...typed, shown: true } });
       return {};
     }
     case "pending": {
       const typed = await fresh(pendingKey(tab));
-      if (!typed) return { kind: "none" };
+      // An accepted login moves on within seconds. Later than that it was probably refused, so don't offer to save it.
+      if (!typed || (!typed.made && !typed.shown && Date.now() - typed.at > MINUTE / 2)) {
+        await chrome.storage.session.remove(pendingKey(tab));
+        return { kind: "none" };
+      }
       const reply = await ask({ cmd: "check", url: typed.url, username: typed.username, password: typed.password });
       if (reply.kind === "same" || ["not_paired", "not_installed"].includes(reply.error)) await chrome.storage.session.remove(pendingKey(tab));
-      return { ...reply, username: typed.username, host: new URL(typed.url).hostname, sameSite: typed.url === url };
+      return { ...reply, username: typed.username, host: new URL(typed.url).hostname, sameSite: typed.url === url, made: typed.made };
     }
     case "save": {
       const typed = await fresh(pendingKey(tab));

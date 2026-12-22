@@ -194,6 +194,7 @@ fn row_to_item(
                 username: text_field(headers, record, &["username"]),
                 password: SecretText::from(secret_field(headers, record, &["password"])),
                 previous_password: Default::default(),
+                group: text_field(headers, record, &["group"]),
                 url: text_field(headers, record, &["url"]),
                 notes: SecretText::from(secret_field(headers, record, &["notes"])),
                 totp: SecretText::from(secret_field(headers, record, &["totp"])),
@@ -206,6 +207,8 @@ fn row_to_item(
                 api_key: SecretText::from(secret_field(headers, record, &["api_key"])),
                 api_secret: SecretText::from(secret_field(headers, record, &["api_secret"])),
                 license_key: SecretText::from(secret_field(headers, record, &["license_key"])),
+                codes: SecretText::from(secret_field(headers, record, &["codes"])),
+                linked: String::new(),
             },
         });
     }
@@ -270,6 +273,7 @@ pub fn merge_nonempty(existing: &VaultItem, mut incoming: VaultItem) -> VaultIte
     keep!(username);
     keep!(password);
     keep!(previous_password);
+    keep!(group);
     keep!(url);
     keep!(notes);
     keep!(totp);
@@ -281,6 +285,8 @@ pub fn merge_nonempty(existing: &VaultItem, mut incoming: VaultItem) -> VaultIte
     keep!(api_key);
     keep!(api_secret);
     keep!(license_key);
+    keep!(codes);
+    keep!(linked);
     if incoming.payload.tags.is_empty() {
         incoming.payload.tags = existing.payload.tags.clone();
     }

@@ -5,7 +5,8 @@ import { closeDialogs, request } from "./dialogState";
 import { Dialog, DialogHost } from "./DialogHost";
 import { Check, NumberField, PasswordField, Select, TitleBar } from "./ui";
 import { api, isDemoPreview, isTauri } from "./api";
-import { grouped } from "./groups";
+import { accountsFor, readCodes, writeCodes } from "./codes";
+import { automatic, BUILT_IN, groupOf, grouped, OTHER } from "./groups";
 import { CategoryIcon, IconImport, IconLock, IconMoon, IconPlus, IconSearch, IconSettings, IconShield, IconSpark, IconStar, IconSun, IconTag, IconTrash, IconVault, Logo } from "./icons";
 import {
   type AppSettings,
@@ -33,12 +34,14 @@ const CATEGORY_LABEL: Record<Category, string> = {
   card: "Payment Cards",
   api_key: "API Keys & Licenses",
   note: "Secure Notes",
+  codes: "Backup Codes",
 };
 const ONE_OF: Record<Category, string> = {
   login: "login",
   card: "card",
   api_key: "key or license",
   note: "secure note",
+  codes: "backup codes",
 };
 
 function loadTheme(): ThemeName {
@@ -410,7 +413,11 @@ function VaultApp({
   const [showQuickSearch, setShowQuickSearch] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [totpEnabled, setTotpEnabled] = useState(false);
+  const [formNo, setFormNo] = useState(0); // a new number gives a fresh form
+  const [file, setFile] = useState<{ path: string; about: string; codes: string } | null>(null);
   const [group, setGroup] = useState("");
+  // The group being made or changed. "" is a new one, which may start with one login in it.
+  const [groupEdit, setGroupEdit] = useState<{ name: string; start?: string } | null>(null);
   const [toast, setToast] = useState("");
   const [health, setHealth] = useState<BackupHealth | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -430,7 +437,26 @@ function VaultApp({
     if (await leaveEditor()) setView(next);
   }
   async function newItem(category: Category) {
-    if (await leaveEditor()) setEditing(emptyEdit(category));
+    if (!(await leaveEditor())) return;
+    setFile(null);
+    setFormNo((n) => n + 1);
+    setEditing(emptyEdit(category));
+  }
+  /** Reads a downloaded list of backup codes and opens the form with them, for a last look before saving. */
+  async function importCodes() {
+    if (!(await leaveEditor())) return;
+    const path = await open({ title: "Choose the file with your backup codes", filters: [{ name: "Backup codes", extensions: ["txt", "csv", "md", "json", "text"] }] });
+    if (!path) return;
+    try {
+      const { codes, about } = await api.readCodesFile(path);
+      const { sure } = accountsFor(about, allItems.filter((i) => i.category === "login"));
+      setFile({ path, about, codes: codes.join("\n") });
+      setFormNo((n) => n + 1);
+      typed.current = true;
+      setEditing({ ...emptyEdit("codes"), ...(sure && accountFields(sure)) });
+    } catch (e) {
+      await request({ kind: "ask", message: String(e), okOnly: true });
+    }
   }
 
   const refresh = useCallback(async () => {
@@ -603,6 +629,7 @@ function VaultApp({
                 <span className="muted">{items.length}</span>
               </div>
               {view.kind === "category" && <button onClick={() => newItem(view.category)}><IconPlus /> Add new {ONE_OF[view.category]}</button>}
+              {view.kind === "category" && view.category === "codes" && <button className="ghost" onClick={importCodes}><IconImport /> Import from a file</button>}
               <div className="search-wrap">
                 <IconSearch />
                 <input
@@ -613,8 +640,11 @@ function VaultApp({
                   onChange={(e) => setQuery(e.target.value)}
                 />
               </div>
-              {groups.length > 1 && (
-                <Select label="Group" value={picked} onChange={setGroup} options={[["", "All groups"], ...groups.map(([name, list]): [string, string] => [name, `${name} (${list.length})`])]} />
+              {groups.length > 0 && (
+                <div className="row fill bottom">
+                  <Select label="Group" value={picked} onChange={(name) => name === NEW_GROUP ? setGroupEdit({ name: "" }) : setGroup(name)} options={[["", "All groups"], ...groups.map(([name, list]): [string, string] => [name, `${name} (${list.length})`]), [NEW_GROUP, "New group…"]]} />
+                  {picked && picked !== OTHER && <button className="ghost" onClick={() => setGroupEdit({ name: picked })}>Edit</button>}
+                </div>
               )}
             </div>
             <div className="item-list">
@@ -650,7 +680,11 @@ function VaultApp({
           <section className="detail-pane">
             {editing ? (
               <ItemEditor
+                key={`${editing.id} ${formNo}`}
                 item={editing}
+                logins={allItems.filter((i) => i.category === "login" && !i.unreadable)}
+                about={editing.id ? "" : file?.about ?? ""}
+                codes={editing.id ? undefined : file?.codes}
                 onDirty={() => { typed.current = true; }}
                 onCancel={() => { typed.current = false; setEditing(null); }}
                 onSaved={async (saved) => {
@@ -660,6 +694,11 @@ function VaultApp({
                   setSelected(saved);
                   await refresh();
                   notify("Item saved");
+                  if (!file) return;
+                  setFile(null);
+                  if (await confirmDialog("Your codes are saved. Delete the downloaded file? Anyone who opens it can read them.", { okLabel: "Delete the file", danger: true })) {
+                    await api.deleteCodesFile(file.path).then(() => notify("File deleted")).catch((e) => notify(String(e)));
+                  }
                 }}
               />
             ) : selected ? (
@@ -669,9 +708,21 @@ function VaultApp({
               <ItemDetail
                 item={selected}
                 totpEnabled={totpEnabled}
+                group={(() => {
+                  const summary = allItems.find((i) => i.id === selected.id);
+                  if (selected.category !== "login" || !summary) return null;
+                  const names = [...new Set([...BUILT_IN, ...allItems.flatMap((i) => i.group || [])])].sort((a, b) => a.localeCompare(b));
+                  return (
+                    <Select label="Group" value={summary.group ?? ""} options={[["", `Automatic (${automatic(summary)})`], ...names.map((name): [string, string] => [name, name]), [NEW_GROUP, "New group…"]]}
+                      onChange={(name) => name === NEW_GROUP ? setGroupEdit({ name: "", start: selected.id }) : api.setGroup([selected.id], name).then(refresh).catch((e) => notify(String(e)))} />
+                  );
+                })()}
+                related={selected.category === "codes" ? allItems.filter((i) => i.id === selected.linked) : allItems.filter((i) => i.category === "codes" && i.linked === selected.id)}
+                onOpen={(item) => { setView({ kind: "category", category: item.category }); setSelectedId(item.id); }}
                 notify={notify}
                 onEdit={async () => {
                   if (items.find((i) => i.id === selected.id)?.unreadable) return;
+                  setFile(null);
                   setEditing(await api.getItemForEdit(selected.id));
                 }}
                 onDeleted={async () => {
@@ -702,6 +753,15 @@ function VaultApp({
           }}
         />
       )}
+      {groupEdit && (
+        <GroupModal
+          name={groupEdit.name}
+          start={groupEdit.start}
+          logins={allItems.filter((i) => i.category === "login" && !i.unreadable)}
+          onClose={() => setGroupEdit(null)}
+          onDone={async (name, message) => { setGroupEdit(null); await refresh(); setGroup(name); notify(message); }}
+        />
+      )}
       {showGenerator && <GeneratorModal onClose={() => setShowGenerator(false)} notify={notify} />}
       {showQuickSearch && (
         <QuickSearchOverlay
@@ -726,11 +786,138 @@ function NavBtn({ active, onClick, children, icon }: { active: boolean; onClick:
   return <button className={`nav-btn ${active ? "active" : ""}`} onClick={onClick}>{icon}{children}</button>;
 }
 
+const accountFields = (login: ItemSummary) => ({ linked: login.id, title: login.title, username: login.subtitle === login.url ? "" : login.subtitle, url: login.url });
+
+function BackupCodes({ item, notify, onChanged }: { item: ItemDetailView; notify: (m: string) => void; onChanged: () => Promise<void> }) {
+  const [text, setText] = useState<string | null>(null);
+  const codes = readCodes(text ?? "");
+  const show = () => api.revealSecret(item.id, "codes").then(setText).catch((e) => notify(String(e)));
+  async function mark(at: number) {
+    const next = writeCodes(codes.map((c, i) => i === at ? { ...c, used: !c.used } : c));
+    try {
+      await api.saveItemEdit(await api.getItemForEdit(item.id), { codes: next });
+      setText(next);
+      await onChanged();
+    } catch (e) { notify(String(e)); }
+  }
+  return (
+    <>
+      <Field label="Account" value={item.username} onCopy={() => api.copySecret(item.id, "username").then(() => notify("Account copied"))} />
+      <div className="field">
+        <div className="field-label">Codes</div>
+        <div className="codes">
+          <div className="codes-head">
+            <span>{text === null ? "Hidden" : `${codes.filter((c) => !c.used).length} of ${codes.length} left`}</span>
+            <button className="ghost" onClick={text === null ? show : () => setText(null)}>{text === null ? "Show codes" : "Hide"}</button>
+          </div>
+          {codes.map((c, i) => (
+            <div key={i} className={`code ${c.used ? "used" : ""}`}>
+              <span className="mono">{c.code}</span>
+              {!c.used && <button className="quiet" onClick={() => api.copyGenerated(c.code).then(() => notify("Code copied. Clipboard clears shortly if unchanged."))}>Copy</button>}
+              <button className="quiet" onClick={() => mark(i)}>{c.used ? "Not used" : "Mark used"}</button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** Says which saved account some backup codes are for. */
+function AccountPicker({ logins, about, value, onChange }: { logins: ItemSummary[]; about: string; value: string; onChange: (login: ItemSummary | null) => void }) {
+  const [query, setQuery] = useState("");
+  const chosen = logins.find((i) => i.id === value);
+  const q = query.trim().toLowerCase();
+  const shown = useMemo(() => accountsFor(about, logins).sorted.filter((i) => `${i.title} ${i.subtitle} ${i.url}`.toLowerCase().includes(q)), [logins, about, q]);
+  if (chosen) {
+    return (
+      <div className="labelled"><span className="label-text">Which account are these for?</span>
+        <div className="field-value"><span>{chosen.title} · {chosen.subtitle}</span><button className="ghost" type="button" onClick={() => onChange(null)}>Change</button></div>
+      </div>
+    );
+  }
+  return (
+    <div className="labelled">
+      <label>Which account are these for?<input value={query} placeholder="Search your logins" onChange={(e) => setQuery(e.target.value)} /></label>
+      <div className="pick-list short">
+        {shown.map((login) => <button key={login.id} type="button" className="file-row" onClick={() => onChange(login)}>{login.title}<span className="muted">{login.subtitle}</span></button>)}
+        {shown.length === 0 && <div className="empty">No matching logins. You can type the names below instead.</div>}
+      </div>
+    </div>
+  );
+}
+
+const NEW_GROUP = "\n"; // can't be a real name
+
+/** Makes a group, or changes its name and which logins are in it. */
+function GroupModal({ name: before, start, logins, onClose, onDone }: { name: string; start?: string; logins: ItemSummary[]; onClose: () => void; onDone: (name: string, message: string) => void }) {
+  const was = useMemo(() => new Set(logins.filter((i) => before ? groupOf(i) === before : i.id === start).map((i) => i.id)), [logins, before, start]);
+  const [name, setName] = useState(before);
+  const [chosen, setChosen] = useState(was);
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState("");
+  const own = !BUILT_IN.includes(before);
+  const q = query.trim().toLowerCase();
+  const shown = useMemo(() => logins
+    .filter((i) => `${i.title} ${i.subtitle} ${i.url}`.toLowerCase().includes(q))
+    .sort((a, b) => Number(was.has(b.id)) - Number(was.has(a.id)) || a.title.localeCompare(b.title)), [logins, q, was]);
+
+  async function run(work: () => Promise<void>, name: string, message: string) {
+    setError("");
+    try { await work(); onDone(name, message); } catch (e) { setError(String(e)); }
+  }
+  function submit() {
+    const typed = name.trim();
+    if (!typed) { setError("Give the group a name."); return; }
+    if (!chosen.size) { setError("Choose at least one login."); return; }
+    // "shopping" means the Shopping group that is already there.
+    const real = [...BUILT_IN, ...logins.map(groupOf)].find((g) => g !== before && g.toLowerCase() === typed.toLowerCase()) ?? typed;
+    void run(async () => {
+      await api.setGroup([...chosen], real);
+      // Taken out: back to its automatic group, or Other when that is this very group.
+      const out = logins.filter((i) => was.has(i.id) && !chosen.has(i.id));
+      const stuck = out.filter((i) => automatic(i) === real);
+      if (stuck.length) await api.setGroup(stuck.map((i) => i.id), OTHER);
+      const rest = out.filter((i) => automatic(i) !== real);
+      if (rest.length) await api.setGroup(rest.map((i) => i.id), "");
+    }, real, before ? "Group saved" : `Group ${real} made`);
+  }
+
+  return (
+    <Dialog
+      title={before ? "Edit group" : "New group"}
+      onClose={onClose}
+      actions={<>
+        {before && own && <button className="danger push" onClick={() => run(() => api.setGroup([...was], ""), "", "Group deleted. Its logins are still here.")}>Delete group</button>}
+        <button className="ghost" onClick={onClose}>Cancel</button>
+        <button onClick={submit}>{before ? "Save" : "Make group"}</button>
+      </>}
+    >
+      <label>Name<input data-first maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label>Logins ({chosen.size} chosen)
+        <input value={query} placeholder="Search titles, usernames, sites" onChange={(e) => setQuery(e.target.value)} />
+      </label>
+      <div className="pick-list">
+        {shown.map((item) => (
+          <Check key={item.id} label={item.subtitle ? `${item.title} · ${item.subtitle}` : item.title} checked={chosen.has(item.id)}
+            onChange={(on) => setChosen((now) => { const next = new Set(now); if (on) next.add(item.id); else next.delete(item.id); return next; })} />
+        ))}
+        {shown.length === 0 && <div className="empty">No matching logins.</div>}
+      </div>
+      {error && <div className="error">{error}</div>}
+    </Dialog>
+  );
+}
+
 function ItemDetail({
-  item, totpEnabled, notify, onEdit, onDeleted, onChanged,
+  item, totpEnabled, group, related, onOpen, notify, onEdit, onDeleted, onChanged,
 }: {
   item: ItemDetailView;
   totpEnabled: boolean;
+  group: ReactNode;
+  /** The backup codes of a login, or the login of some backup codes. */
+  related: ItemSummary[];
+  onOpen: (item: ItemSummary) => void;
   notify: (m: string) => void;
   onEdit: () => void;
   onDeleted: () => Promise<void>;
@@ -852,6 +1039,14 @@ function ItemDetail({
         </>
       )}
 
+      {item.category === "codes" && <BackupCodes key={item.id} item={item} notify={notify} onChanged={onChanged} />}
+      {related.map((other) => (
+        <div key={other.id} className="field">
+          <div className="field-label">{item.category === "codes" ? "Belongs to" : "Backup codes"}</div>
+          <div className="field-value"><span>{item.category === "codes" ? `${other.title} · ${other.subtitle}` : other.subtitle}</span><button className="ghost" onClick={() => onOpen(other)}>Open</button></div>
+        </div>
+      ))}
+      {group}
       {item.has_notes && (
         <SecretField
           label="Notes"
@@ -915,6 +1110,8 @@ function emptyEdit(category: Category): ItemEditView {
     has_api_key: false,
     has_api_secret: false,
     has_license_key: false,
+    has_codes: false,
+    linked: "",
   };
 }
 
@@ -982,11 +1179,11 @@ function SecretEditField({
   );
 }
 
-function ItemEditor({ item, onDirty, onCancel, onSaved }: { item: ItemEditView; onDirty: () => void; onCancel: () => void; onSaved: (item: ItemDetailView) => void }) {
+function ItemEditor({ item, logins, about, codes, onDirty, onCancel, onSaved }: { item: ItemEditView; logins: ItemSummary[]; about: string; codes?: string; onDirty: () => void; onCancel: () => void; onSaved: (item: ItemDetailView) => void }) {
   const [draft, setDraft] = useState<ItemEditView>(item);
   // Kept as typed, so a comma can be entered. Split into tags only when saving.
   const [tagText, setTagText] = useState(item.tags.join(", "));
-  const [secrets, setSecrets] = useState<ItemSecretPatch>({});
+  const [secrets, setSecrets] = useState<ItemSecretPatch>(codes ? { codes } : {});
   const [removed, setRemoved] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const set = (patch: Partial<ItemEditView>) => { onDirty(); setDraft((d) => ({ ...d, ...patch })); };
@@ -1040,7 +1237,10 @@ function ItemEditor({ item, onDirty, onCancel, onSaved }: { item: ItemEditView; 
   return (
     <div className="detail editor">
       <h2>{draft.id ? "Edit item" : `New ${ONE_OF[draft.category]}`}</h2>
-      {draft.id && <Select<Category> label="Category" value={draft.category} onChange={(category) => set({ category })} options={[["login", "Login"], ["card", "Payment Card"], ["api_key", "API Key / License"], ["note", "Secure Note"]]} />}
+      {draft.category === "codes" && (
+        <AccountPicker logins={logins} about={about} value={draft.linked ?? ""} onChange={(login) => set(login ? accountFields(login) : { linked: "" })} />
+      )}
+      {draft.id && draft.category !== "codes" && <Select<Category> label="Category" value={draft.category} onChange={(category) => set({ category })} options={[["login", "Login"], ["card", "Payment Card"], ["api_key", "API Key / License"], ["note", "Secure Note"]]} />}
       <label>Title<input value={draft.title} onChange={(e) => set({ title: e.target.value })} /></label>
       {draft.category === "login" && (
         <>
@@ -1058,6 +1258,12 @@ function ItemEditor({ item, onDirty, onCancel, onSaved }: { item: ItemEditView; 
           <label>Expiry<input value={draft.card_expiry} onChange={(e) => set({ card_expiry: e.target.value })} /></label>
           <SecretEditField label="CVV" itemId={draft.id} field="card_cvv" present={draft.has_card_cvv} value={secrets.card_cvv ?? null} removed={Boolean(removed.card_cvv)} onChange={(v) => setSecret("card_cvv", v)} onRemove={() => removeSecret("card_cvv")} onKeep={() => keepSecret("card_cvv")} />
           <SecretEditField label="PIN" itemId={draft.id} field="card_pin" present={draft.has_card_pin} value={secrets.card_pin ?? null} removed={Boolean(removed.card_pin)} onChange={(v) => setSecret("card_pin", v)} onRemove={() => removeSecret("card_pin")} onKeep={() => keepSecret("card_pin")} />
+        </>
+      )}
+      {draft.category === "codes" && (
+        <>
+          <label>Account<input value={draft.username} placeholder="Username or email" onChange={(e) => set({ username: e.target.value })} /></label>
+          <SecretEditField label="Backup codes, one on each line" itemId={draft.id} field="codes" present={Boolean(draft.has_codes)} value={secrets.codes ?? null} removed={Boolean(removed.codes)} multiline onChange={(v) => setSecret("codes", v)} onRemove={() => removeSecret("codes")} onKeep={() => keepSecret("codes")} />
         </>
       )}
       {draft.category === "api_key" && (
@@ -1345,10 +1551,10 @@ function FolderField({ label, value, placeholder, onChange }: { label: string; v
 }
 
 function ChromeSettings({ notify }: { notify: (m: string) => void }) {
-  const [status, setStatus] = useState<{ connected: boolean; folder: string } | null>(null);
+  const [status, setStatus] = useState<{ connected: boolean; waiting: boolean; folder: string } | null>(null);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
-  const load = useCallback(() => api.chromeStatus().then(setStatus).catch((e) => setError(String(e))), []);
+  const load = useCallback(() => api.chromeStatus().then((now) => { setStatus(now); if (!now.waiting) setCode(""); }).catch((e) => setError(String(e))), []);
   useEffect(() => { void load(); }, [load]);
   // While a code is showing, watch for Chrome to use it.
   useEffect(() => {
@@ -1356,16 +1562,18 @@ function ChromeSettings({ notify }: { notify: (m: string) => void }) {
     const id = window.setInterval(load, 1500);
     return () => window.clearInterval(id);
   }, [code, load]);
-  const connected = Boolean(status?.connected);
-  useEffect(() => { if (connected) setCode(""); }, [connected]);
+  async function connect() {
+    setError("");
+    try { setCode(await api.connectChrome()); } catch (e) { setError(String(e)); }
+  }
 
   return (
     <div className="card">
       <h3>Chrome</h3>
-      {connected ? (
+      {status?.connected && !code ? (
         <>
-          <p className="muted">Chrome is connected. While Strongbox is unlocked, click a sign-in box on a website to use your saved login, or a new-password box to make a strong one. A password only goes to the site it was saved for. Payment cards show on card boxes. Secure notes and API keys are never shared with Chrome.</p>
-          <div className="row"><button className="ghost" onClick={async () => {
+          <p className="muted">Chrome is connected. While Strongbox is unlocked, click a sign-in box on a website to use your saved login, or a new-password box to make a strong one. A password only goes to the site it was saved for. Payment cards show on card boxes. Secure notes, API keys and backup codes are never shared with Chrome.</p>
+          <div className="row"><button className="ghost" onClick={connect}>Connect again</button><button className="ghost" onClick={async () => {
             setError("");
             try { await api.disconnectChrome(); await load(); notify("Chrome disconnected"); } catch (e) { setError(String(e)); }
           }}>Disconnect Chrome</button></div>
@@ -1381,10 +1589,7 @@ function ChromeSettings({ notify }: { notify: (m: string) => void }) {
             <li>Press <strong>Connect Chrome</strong> below. In Chrome, click the Strongbox button in the toolbar and type the code.</li>
           </ol>
           {code && <div className="secret-key" aria-live="polite">{code}</div>}
-          <div className="row"><button onClick={async () => {
-            setError("");
-            try { setCode(await api.connectChrome()); } catch (e) { setError(String(e)); }
-          }}>{code ? "Get a new code" : "Connect Chrome"}</button></div>
+          <div className="row"><button onClick={connect}>{code ? "Get a new code" : "Connect Chrome"}</button></div>
         </>
       )}
       {error && <div className="error">{error}</div>}

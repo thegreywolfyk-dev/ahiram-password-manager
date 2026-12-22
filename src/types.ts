@@ -1,4 +1,4 @@
-export type Category = "login" | "card" | "api_key" | "note";
+export type Category = "login" | "card" | "api_key" | "note" | "codes";
 
 export interface OsCapabilities {
   os_name: string;
@@ -86,6 +86,8 @@ export interface ItemSummary {
   subtitle: string;
   url: string;
   tags: string[];
+  group?: string;
+  linked?: string;
   updated_at: number;
   has_totp: boolean;
   unreadable?: boolean;
@@ -115,6 +117,8 @@ export interface ItemDetailView {
   has_api_key: boolean;
   has_api_secret: boolean;
   has_license_key: boolean;
+  has_codes?: boolean;
+  linked?: string;
 }
 
 export interface ItemEditView {
@@ -138,6 +142,8 @@ export interface ItemEditView {
   has_api_key: boolean;
   has_api_secret: boolean;
   has_license_key: boolean;
+  has_codes?: boolean;
+  linked?: string;
 }
 
 export interface ItemSecretPatch {
@@ -150,6 +156,7 @@ export interface ItemSecretPatch {
   api_key?: string | null;
   api_secret?: string | null;
   license_key?: string | null;
+  codes?: string | null;
 }
 
 export interface VaultItem {

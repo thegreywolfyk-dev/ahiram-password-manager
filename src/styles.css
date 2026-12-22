@@ -153,6 +153,17 @@ button.select-button:hover:not(:disabled) { background: var(--field); border-col
 .error, .notice { padding: 12px 16px; border-radius: 10px; overflow-wrap: anywhere; }
 .error { background: var(--danger-soft); color: var(--danger); font-weight: 550; }
 .notice { background: var(--warn-soft); }
+.pick-list { display: grid; align-content: start; gap: 4px; height: 240px; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 12px; }
+.pick-list .check { min-height: 32px; padding: 0 8px; border-radius: 8px; }
+.pick-list .check:hover { background: color-mix(in srgb, var(--soft) 45%, transparent); }
+.pick-list.short { height: 176px; }
+.codes { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; }
+.codes-head { display: flex; align-items: center; justify-content: space-between; min-height: 54px; padding: 7px 7px 7px 16px; }
+.code { display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 4px 7px 4px 16px; border-top: 1px solid var(--line); }
+.code .mono { flex: 1; min-width: 0; font-variant-numeric: slashed-zero; }
+.code.used .mono { color: var(--muted); text-decoration: line-through; }
+.modal-actions .push { margin-right: auto; }
+.detail > .select { margin-bottom: 16px; }
 .steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
 .steps .row { margin-top: 4px; align-items: center; }
 .empty { display: grid; gap: 8px; justify-items: center; padding: 24px 16px; color: var(--muted); text-align: center; }

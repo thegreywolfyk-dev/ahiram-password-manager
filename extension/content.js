@@ -73,23 +73,28 @@
     if (message.cmd === "card_ready" && hasCard()) send({ cmd: "take_card" }).then((card) => { if (card.number) fillCard(card); });
     if (message.cmd === "show_cards" && window === top) showCards(message);
   });
-  document.addEventListener("focusin", (event) => { if (!filling && cardPart(event.composedPath()[0])) send({ cmd: "cards" }); }, true);
+  document.addEventListener("focusin", (event) => {
+    const field = event.composedPath()[0];
+    // Only after a real click or key press in this very frame, so an advert can't call up the cards by itself.
+    if (!filling && cardPart(field) && visible(field) && navigator.userActivation.isActive) send({ cmd: "cards" });
+  }, true);
   // Frames of other companies inside a page stop here: they never see logins.
   if (window !== top) return;
 
-  function showCards({ items, error, host, framed }) {
+  function showCards({ items, error, host, from, framed }) {
     closeMenu();
     menu = floating(() => { menu = null; });
     menu.head("", closeMenu);
+    menu.add(menu.box, "div", framed ? `Card box by ${host}` : "Pay with a card", "title");
+    menu.add(menu.box, "div", framed ? `Shown on ${location.hostname}. Go on only if you trust both.` : location.hostname, "note");
     if (error) menu.row(menu.box, "lock", "Open Strongbox", ERRORS[error] || error, openApp);
     else {
       const rows = menu.add(menu.box, "div", "", "rows");
       for (const item of items) menu.row(rows, "card", item.title, item.ends ? `\u2022\u2022\u2022\u2022 ${item.ends}` : "", async () => {
-        const reply = await send({ cmd: "fill_card", item: item.id });
+        const reply = await send({ cmd: "fill_card", item: item.id, from });
         if (reply.error) menu?.say(ERRORS[reply.error] || reply.error); else closeMenu();
       });
     }
-    menu.add(menu.box, "div", framed ? `Pays on ${location.hostname}. The card box belongs to ${host}.` : `Pays on ${location.hostname}.`, "note");
     const field = document.activeElement;
     if (!framed && cardPart(field)) placeMenu(field); else menu.place(Math.max(8, innerWidth - 336), 16);
   }
@@ -201,7 +206,8 @@
       /** A row with a picture (an icon's name, or the first letter), a name and a line below it. */
       row(parent, picture, text, sub, act) {
         const el = self.add(parent, "button", "", "row");
-        self.add(el, "span", ICONS[picture] ? "" : picture.slice(0, 1).toUpperCase(), "tile").append(ICONS[picture] ? icon(picture) : "");
+        const drawn = Object.hasOwn(ICONS, picture);
+        self.add(el, "span", drawn ? "" : picture.slice(0, 1).toUpperCase(), "tile").append(drawn ? icon(picture) : "");
         const lines = self.add(el, "span", "", "words");
         self.add(lines, "b", text);
         if (sub) self.add(lines, "span", sub);
@@ -297,7 +303,7 @@
     for (const el of fresh) type(el, reply.password);
     made = { scope, password: reply.password };
     // Offer to save at once. A made-up password that isn't kept would lock the person out.
-    await send({ cmd: "typed", username: usernameIn(scope)?.value.trim() || "", password: reply.password });
+    await send({ cmd: "typed", username: usernameIn(scope)?.value.trim() || "", password: reply.password, made: true });
     offerSave();
   }
 
@@ -333,7 +339,10 @@
       if (username && isUsername(usernameIn(scope))) send({ cmd: "step", username });
       return;
     }
-    await send({ cmd: "typed", username, password: used.value });
+    // A made password that isn't saved yet must not be replaced by something typed later.
+    if (made && used.value !== made.password) return;
+    if (bar && !made) bar.close(); // that question was about an earlier login
+    await send({ cmd: "typed", username, password: used.value, made: Boolean(made) });
     if (bar) return;
     // Still on this page after sending: wait for the password box to go, which means the site accepted it.
     const turn = ++watching;
@@ -341,6 +350,7 @@
       await wait(500);
       if (!visible(used)) { if (turn === watching) offerSave(); return; }
     }
+    if (turn === watching && !made) send({ cmd: "dismiss" }); // still asking for the password: it was refused
   }
   document.addEventListener("submit", (event) => { if (event.isTrusted) noteTyped(event.target); }, true);
   document.addEventListener("keydown", (event) => {
@@ -356,11 +366,12 @@
     const reply = await send({ cmd: "pending" });
     if (bar || !["new", "update", "choose"].includes(reply.kind) && !ERRORS[reply.error]) return;
     bar = floating(() => { bar = null; });
+    send({ cmd: "shown" });
     bar.place(Math.max(8, innerWidth - 336), 16);
     const no = () => { made = null; bar.close(); send({ cmd: "dismiss" }); };
     const save = async (item) => {
       const typedLater = made && usernameIn(made.scope)?.value.trim();
-      if (typedLater) await send({ cmd: "typed", username: typedLater, password: made.password });
+      if (typedLater) await send({ cmd: "typed", username: typedLater, password: made.password, made: true });
       const saved = await send({ cmd: "save", item });
       if (saved.error) { bar?.say(ERRORS[saved.error] || saved.error); return; }
       made = null;
@@ -392,9 +403,9 @@
     if (!reply.error) { bar.action(buttons, reply.kind === "new" ? "Save" : "Update", () => save(reply.item), "main"); return; }
     bar.action(buttons, "Open Strongbox", async () => {
       await send({ cmd: "show" });
-      for (let i = 0; i < 90 && bar; i++) {
+      while (bar) {
         await wait(2000);
-        if (!(await send({ cmd: "pending" })).error) { bar?.close(); offerSave(); return; }
+        if (bar && !(await send({ cmd: "pending" })).error) { bar?.close(); offerSave(); return; }
       }
     }, "main");
   }
@@ -402,7 +413,7 @@
   // A login usually loads a new page, so the question is asked there. A password box still showing means it was refused.
   wait(1200).then(async () => {
     const reply = await send({ cmd: "pending" });
-    if (reply.sameSite && inputs(document).some(isPassword)) return;
+    if (!reply.made && reply.sameSite && inputs(document).some(isPassword)) { send({ cmd: "dismiss" }); return; }
     offerSave();
   });
 })();

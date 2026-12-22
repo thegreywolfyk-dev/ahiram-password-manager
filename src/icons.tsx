@@ -61,6 +61,10 @@ export function IconNote(props: IconProps) {
   );
 }
 
+export function IconCodes(props: IconProps) {
+  return <Svg {...props}><path d="M5 7h7M5 12h7M5 17h7M15.5 7l1.5 1.5 3-3M15.5 12.5l1.5 1.5 3-3" /></Svg>;
+}
+
 export function IconStar(props: IconProps) {
   return (
     <Svg {...props}>
@@ -233,6 +237,7 @@ export function Logo({ size = 36 }: { size?: number }) {
 export function CategoryIcon({ category, size = 16 }: { category: Category; size?: number }) {
   if (category === "card") return <IconCard size={size} />;
   if (category === "api_key") return <IconKey size={size} />;
+  if (category === "codes") return <IconCodes size={size} />;
   if (category === "note") return <IconNote size={size} />;
   return <IconLogin size={size} />;
 }
