@@ -1,0 +1,453 @@
+//! The private link to the Strongbox extension in Chrome. Nothing here listens on the network.
+//!
+//! Chrome starts a second copy of this program (`run_host`), which only passes messages to the running
+//! app over a pipe that this Windows user alone can open. The app decides what to answer.
+use std::io::{self, Read, Write};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
+use rand::{rngs::OsRng, Rng, RngCore};
+use serde::Serialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use zeroize::Zeroize;
+
+use crate::error::{AppError, AppResult};
+use crate::generator;
+use crate::models::{Category, GeneratorOptions, ItemPayload, VaultItem};
+use crate::sites;
+use crate::vault::{SharedVault, VaultService};
+
+/// Fixed by the "key" in extension/manifest.json.
+const EXTENSION: &str = "chrome-extension://jaegpnmpjlpcpncpabbpbfiehpjphddh/";
+/// A trial build must never take over the real app's place in Chrome.
+#[cfg(debug_assertions)]
+const HOST_NAME: &str = "com.strongbox.trial";
+#[cfg(not(debug_assertions))]
+const HOST_NAME: &str = "com.strongbox.app";
+const MAX_MESSAGE: usize = 1024 * 1024;
+const CODE_LETTERS: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTVWXYZ";
+const CODE_LIFE: Duration = Duration::from_secs(10 * 60);
+const CODE_TRIES: u8 = 5;
+
+struct Pairing {
+    code: String,
+    until: Instant,
+    tries_left: u8,
+}
+
+#[derive(Serialize)]
+pub struct ChromeStatus {
+    pub connected: bool,
+    pub folder: String,
+}
+
+pub struct Browser {
+    vault: Arc<SharedVault>,
+    pairing: Mutex<Option<Pairing>>,
+    show: Box<dyn Fn() + Send + Sync>,
+}
+
+fn hash(token: &str) -> String {
+    hex::encode(Sha256::digest(token.as_bytes()))
+}
+
+fn text<'a>(message: &'a Value, key: &str) -> &'a str {
+    message[key].as_str().unwrap_or("")
+}
+
+/// The logins of one site, best fit first.
+fn logins(vault: &VaultService, url: &str) -> AppResult<Vec<VaultItem>> {
+    let mut found = Vec::new();
+    for item in vault.list_items(None, Some("login"), None, false)? {
+        if item.unreadable {
+            continue;
+        }
+        if let Some(fit) = sites::fit(&item.url, url) {
+            found.push((fit, vault.get_item(&item.id)?));
+        }
+    }
+    found.sort_by_key(|(fit, _)| *fit);
+    Ok(found.into_iter().map(|(_, item)| item).collect())
+}
+
+fn names(items: &[VaultItem]) -> Value {
+    items.iter().map(|i| json!({ "id": i.id, "title": i.payload.title, "username": i.payload.username })).collect()
+}
+
+impl Browser {
+    pub fn new(vault: Arc<SharedVault>, show: impl Fn() + Send + Sync + 'static) -> Self {
+        Self { vault, pairing: Mutex::new(None), show: Box::new(show) }
+    }
+
+    pub fn status(&self) -> AppResult<ChromeStatus> {
+        let folder = std::env::current_exe()?.with_file_name("extension");
+        Ok(ChromeStatus { connected: self.vault.lock().chrome_token()?.is_some(), folder: folder.display().to_string() })
+    }
+
+    /// Starts waiting for the extension. The person copies the code from this window into Chrome, so a
+    /// program that can't see the window can't connect.
+    pub fn start_pairing(&self) -> AppResult<String> {
+        self.vault.lock().chrome_token()?; // must be unlocked
+        let letters: String = (0..8).map(|_| CODE_LETTERS[OsRng.gen_range(0..CODE_LETTERS.len())] as char).collect();
+        *self.pairing.lock() = Some(Pairing { code: letters.clone(), until: Instant::now() + CODE_LIFE, tries_left: CODE_TRIES });
+        Ok(format!("{}-{}", &letters[..4], &letters[4..]))
+    }
+
+    pub fn disconnect(&self) -> AppResult<()> {
+        *self.pairing.lock() = None;
+        self.vault.lock().set_chrome_token(None)
+    }
+
+    fn pair(&self, vault: &mut VaultService, code: &str) -> AppResult<Value> {
+        let code: String = code.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_uppercase();
+        let mut slot = self.pairing.lock();
+        let Some(pairing) = slot.as_mut().filter(|p| p.until > Instant::now()) else {
+            *slot = None;
+            return Err(AppError::msg("In Strongbox, open Settings and press Connect Chrome to get a code."));
+        };
+        if pairing.code != code {
+            pairing.tries_left -= 1;
+            if pairing.tries_left == 0 {
+                *slot = None;
+                return Err(AppError::msg("Too many wrong codes. Press Connect Chrome again for a new one."));
+            }
+            return Err(AppError::msg("That code isn't right."));
+        }
+        let mut bytes = [0u8; 32];
+        OsRng.fill_bytes(&mut bytes);
+        let token = hex::encode(bytes);
+        vault.set_chrome_token(Some(&hash(&token)))?;
+        *slot = None;
+        Ok(json!({ "token": token }))
+    }
+
+    fn answer(&self, message: &Value) -> AppResult<Value> {
+        let command = text(message, "cmd");
+        if command == "show" {
+            (self.show)();
+            return Ok(json!({}));
+        }
+        let mut vault = self.vault.lock();
+        // Fails here while the vault is locked.
+        let known = vault.chrome_token()?;
+        if command == "pair" {
+            return self.pair(&mut vault, text(message, "code"));
+        }
+        if known.as_deref() != Some(hash(text(message, "token")).as_str()) {
+            return Ok(json!({ "error": "not_paired" }));
+        }
+        let url = text(message, "url");
+        match command {
+            "status" => Ok(json!({})),
+            "list" => Ok(json!({ "items": names(&logins(&vault, url)?) })),
+            "generate" => Ok(json!({ "password": generator::generate(&GeneratorOptions::default())? })),
+            "fill" => {
+                // The site is checked again here, so the extension can't be talked into giving a login to another site.
+                let item = own_login(&vault, text(message, "item"), url)?;
+                vault.touch();
+                Ok(json!({ "username": item.payload.username, "password": item.payload.password.as_str() }))
+            }
+            // Cards aren't tied to a site, so the list says only which card, and the person picks.
+            // Notes and API keys have no command here at all.
+            "cards" => {
+                let mut cards = Vec::new();
+                for item in vault.list_items(None, Some("card"), None, false)?.iter().filter(|i| !i.unreadable) {
+                    let card = vault.get_item(&item.id)?;
+                    let digits: String = card.payload.card_number.chars().filter(char::is_ascii_digit).collect();
+                    cards.push(json!({ "id": card.id, "title": card.payload.title, "ends": digits.get(digits.len().saturating_sub(4)..) }));
+                }
+                Ok(json!({ "items": cards }))
+            }
+            "fill_card" => {
+                let item = vault.get_item(text(message, "item"))?;
+                if item.category != Category::Card || sites::name(url).is_none() {
+                    return Err(AppError::msg("Cards are filled on secure pages only."));
+                }
+                vault.touch();
+                let card = &item.payload;
+                Ok(json!({ "number": card.card_number.as_str(), "name": card.cardholder, "expiry": card.card_expiry, "code": card.card_cvv.as_str() }))
+            }
+            "check" => check(&vault, url, text(message, "username").trim(), text(message, "password")),
+            "save" => {
+                save(&mut vault, url, text(message, "username").trim(), text(message, "password"), text(message, "item"))?;
+                Ok(json!({ "saved": true }))
+            }
+            _ => Err(AppError::msg("Unknown request")),
+        }
+    }
+
+    /// One message in, one message out. Never panics on bad input.
+    pub fn handle(&self, bytes: &[u8]) -> Vec<u8> {
+        let message: Value = serde_json::from_slice(bytes).unwrap_or_default();
+        let mut reply = match self.answer(&message) {
+            Ok(reply) => reply,
+            Err(AppError::Locked) => json!({ "error": "locked" }),
+            Err(err) => json!({ "error": err.to_string() }),
+        };
+        reply["id"] = message["id"].clone();
+        serde_json::to_vec(&reply).unwrap_or_default()
+    }
+}
+
+fn own_login(vault: &VaultService, id: &str, url: &str) -> AppResult<VaultItem> {
+    let item = vault.get_item(id)?;
+    if item.category != Category::Login || sites::fit(&item.payload.url, url).is_none() {
+        return Err(AppError::msg("That login belongs to another site."));
+    }
+    Ok(item)
+}
+
+/// Is a typed login new, changed, or already saved? Never says what the saved password is.
+fn check(vault: &VaultService, url: &str, username: &str, password: &str) -> AppResult<Value> {
+    let saved = logins(vault, url)?;
+    if username.is_empty() {
+        // A change-password page often doesn't show whose it is, so ask instead of guessing.
+        return Ok(if saved.iter().any(|i| i.payload.password == password) {
+            json!({ "kind": "same" })
+        } else if saved.is_empty() {
+            json!({ "kind": "new" })
+        } else {
+            json!({ "kind": "choose", "items": names(&saved) })
+        });
+    }
+    Ok(match saved.iter().find(|i| i.payload.username.trim().eq_ignore_ascii_case(username)) {
+        Some(item) if item.payload.password == password => json!({ "kind": "same" }),
+        Some(item) => json!({ "kind": "update", "item": item.id }),
+        None => json!({ "kind": "new" }),
+    })
+}
+
+fn save(vault: &mut VaultService, url: &str, username: &str, password: &str, id: &str) -> AppResult<()> {
+    if password.is_empty() || password.len() > 1024 || username.len() > 512 {
+        return Err(AppError::msg("That login can't be saved."));
+    }
+    let title = sites::name(url).ok_or_else(|| AppError::msg("Logins are saved from secure pages only."))?;
+    let mut item = if id.is_empty() {
+        VaultItem {
+            id: String::new(),
+            category: Category::Login,
+            favorite: false,
+            created_at: 0,
+            updated_at: 0,
+            unreadable: false,
+            payload: ItemPayload { title, url: url.into(), username: username.into(), ..Default::default() },
+        }
+    } else {
+        own_login(vault, id, url)?
+    };
+    if item.payload.username.is_empty() {
+        item.payload.username = username.into();
+    }
+    item.payload.password = password.into();
+    vault.save_item(item)?; // keeps the old password as the previous one
+    Ok(())
+}
+
+fn read_message(from: &mut impl Read) -> io::Result<Vec<u8>> {
+    let mut size = [0u8; 4];
+    from.read_exact(&mut size)?;
+    let size = u32::from_le_bytes(size) as usize;
+    if size > MAX_MESSAGE {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut bytes = vec![0; size];
+    from.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn write_message(to: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
+    to.write_all(&(bytes.len() as u32).to_le_bytes())?;
+    to.write_all(bytes)?;
+    to.flush()
+}
+
+/// One pipe per Windows user, and another for a trial vault.
+fn pipe_name() -> String {
+    #[allow(unused_mut)]
+    let mut place = dirs::data_local_dir().unwrap_or_default();
+    #[cfg(debug_assertions)]
+    if let Ok(custom) = std::env::var("STRONGBOX_DATA_DIR") {
+        place = PathBuf::from(custom);
+    }
+    format!(r"\\.\pipe\strongbox-{}", &hash(&place.to_string_lossy().to_lowercase())[..16])
+}
+
+/// True when Chrome started this copy to pass messages.
+pub fn started_by_chrome() -> bool {
+    std::env::args().any(|arg| arg == EXTENSION)
+}
+
+/// Passes messages between Chrome and the running app until Chrome closes the link.
+pub fn run_host() {
+    let (mut from, mut to) = (io::stdin().lock(), io::stdout().lock());
+    let pipe = pipe_name();
+    while let Ok(mut message) = read_message(&mut from) {
+        let mut reply = windows_link::ask(&pipe, &message).unwrap_or_else(|_| {
+            let asked: Value = serde_json::from_slice(&message).unwrap_or_default();
+            let started = text(&asked, "cmd") == "show"
+                && std::env::current_exe().and_then(|exe| std::process::Command::new(exe).spawn()).is_ok();
+            let reply = if started { json!({ "id": asked["id"] }) } else { json!({ "id": asked["id"], "error": "not_running" }) };
+            serde_json::to_vec(&reply).unwrap_or_default()
+        });
+        let sent = write_message(&mut to, &reply);
+        message.zeroize();
+        reply.zeroize();
+        if sent.is_err() {
+            break;
+        }
+    }
+}
+
+/// Answers the extension for as long as the app runs.
+pub fn start(browser: Arc<Browser>) {
+    std::thread::spawn(move || {
+        if let Err(err) = windows_link::serve(&pipe_name(), |bytes| browser.handle(bytes)) {
+            eprintln!("The Chrome link could not start: {err}");
+        }
+    });
+}
+
+/// Tells Chrome where this program is, and that only the Strongbox extension may start it.
+pub fn register() -> AppResult<()> {
+    let exe = std::env::current_exe()?;
+    let file = exe.with_file_name("chrome-link.json");
+    let manifest = json!({ "name": HOST_NAME, "description": "Strongbox", "path": exe, "type": "stdio", "allowed_origins": [EXTENSION] });
+    std::fs::write(&file, serde_json::to_vec_pretty(&manifest)?)?;
+    windows_link::set_registered(HOST_NAME, Some(&file.display().to_string()))
+}
+
+pub fn unregister() -> AppResult<()> {
+    windows_link::set_registered(HOST_NAME, None)
+}
+
+mod windows_link {
+    use std::fs::{File, OpenOptions};
+    use std::io;
+    use std::mem::ManuallyDrop;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle};
+    use std::time::{Duration, Instant};
+
+    use windows::core::{w, HSTRING, PWSTR};
+    use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_FILE_NOT_FOUND, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, INVALID_HANDLE_VALUE};
+    use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+    use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+    use windows::Win32::Storage::FileSystem::{FlushFileBuffers, FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
+    use windows::Win32::System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId, GetNamedPipeServerProcessId,
+        PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    };
+    use windows::Win32::System::Registry::{RegDeleteTreeW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    use super::{read_message, write_message};
+    use crate::error::{AppError, AppResult};
+
+    fn program(pid: u32) -> Option<String> {
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buffer = [0u16; 1024];
+            let mut size = buffer.len() as u32;
+            let found = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut size);
+            let _ = CloseHandle(process);
+            found.ok()?;
+            Some(String::from_utf16_lossy(&buffer[..size as usize]).to_lowercase())
+        }
+    }
+
+    /// Both ends must be this very program, so another program can't pose as either one.
+    fn is_us(pid: u32) -> bool {
+        let us = program(std::process::id());
+        us.is_some() && program(pid) == us
+    }
+
+    pub fn serve(name: &str, answer: impl Fn(&[u8]) -> Vec<u8>) -> AppResult<()> {
+        let failed = |err: windows::core::Error| AppError::msg(err.to_string());
+        unsafe {
+            // Only the Windows user who started the app may open the pipe, and never from another PC.
+            let mut owner_only = PSECURITY_DESCRIPTOR::default();
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(w!("D:P(A;;GA;;;OW)"), SDDL_REVISION_1, &mut owner_only, None).map_err(failed)?;
+            let security = SECURITY_ATTRIBUTES {
+                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: owner_only.0,
+                bInheritHandle: false.into(),
+            };
+            let pipe = CreateNamedPipeW(
+                &HSTRING::from(name),
+                PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                65536,
+                65536,
+                0,
+                Some(&security),
+            );
+            let _ = LocalFree(HLOCAL(owner_only.0));
+            if pipe == INVALID_HANDLE_VALUE {
+                return Err(io::Error::last_os_error().into());
+            }
+            // ponytail: one request at a time. Chrome sends few, and only our own program gets this far.
+            let mut file = ManuallyDrop::new(File::from_raw_handle(pipe.0));
+            loop {
+                if let Err(err) = ConnectNamedPipe(pipe, None) {
+                    if err.code() != ERROR_PIPE_CONNECTED.to_hresult() {
+                        let _ = DisconnectNamedPipe(pipe);
+                        std::thread::sleep(Duration::from_millis(100));
+                        continue;
+                    }
+                }
+                let mut pid = 0;
+                if GetNamedPipeClientProcessId(pipe, &mut pid).is_ok() && is_us(pid) {
+                    if let Ok(mut message) = read_message(&mut *file) {
+                        let mut reply = answer(&message);
+                        let _ = write_message(&mut *file, &reply);
+                        let _ = FlushFileBuffers(pipe);
+                        zeroize::Zeroize::zeroize(&mut message);
+                        zeroize::Zeroize::zeroize(&mut reply);
+                    }
+                }
+                let _ = DisconnectNamedPipe(pipe);
+            }
+        }
+    }
+
+    pub fn ask(name: &str, message: &[u8]) -> io::Result<Vec<u8>> {
+        const SECURITY_IDENTIFICATION: u32 = 0x0001_0000; // the other end may not act as us
+        let until = Instant::now() + Duration::from_secs(5);
+        let mut pipe = loop {
+            match OpenOptions::new().read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(name) {
+                Ok(pipe) => break pipe,
+                // Busy with another request: try again shortly.
+                Err(err) if err.raw_os_error() != Some(ERROR_FILE_NOT_FOUND.0 as i32) && Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+                Err(err) => return Err(err),
+            }
+        };
+        let mut pid = 0;
+        unsafe { GetNamedPipeServerProcessId(HANDLE(pipe.as_raw_handle()), &mut pid) }.map_err(io::Error::other)?;
+        if !is_us(pid) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        write_message(&mut pipe, message)?;
+        read_message(&mut pipe)
+    }
+
+    pub fn set_registered(host: &str, file: Option<&str>) -> AppResult<()> {
+        let key = HSTRING::from(format!(r"Software\Google\Chrome\NativeMessagingHosts\{host}"));
+        let result = unsafe {
+            match file {
+                Some(file) => {
+                    let value: Vec<u16> = file.encode_utf16().chain([0]).collect();
+                    RegSetKeyValueW(HKEY_CURRENT_USER, &key, None, REG_SZ.0, Some(value.as_ptr().cast()), (value.len() * 2) as u32)
+                }
+                None => RegDeleteTreeW(HKEY_CURRENT_USER, &key),
+            }
+        };
+        if result.is_err() && result != ERROR_FILE_NOT_FOUND {
+            return Err(AppError::msg(format!("Chrome could not be set up: {}", windows::core::Error::from(result.to_hresult()))));
+        }
+        Ok(())
+    }
+}

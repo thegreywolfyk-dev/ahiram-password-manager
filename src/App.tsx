@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { confirm as confirmDialog, open, save } from "./dialogs";
 import { closeDialogs, request } from "./dialogState";
 import { Dialog, DialogHost } from "./DialogHost";
 import { Check, NumberField, PasswordField, Select, TitleBar } from "./ui";
 import { api, isDemoPreview, isTauri } from "./api";
+import { grouped } from "./groups";
 import { CategoryIcon, IconImport, IconLock, IconMoon, IconPlus, IconSearch, IconSettings, IconShield, IconSpark, IconStar, IconSun, IconTag, IconTrash, IconVault, Logo } from "./icons";
 import {
   type AppSettings,
@@ -409,6 +410,7 @@ function VaultApp({
   const [showQuickSearch, setShowQuickSearch] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [totpEnabled, setTotpEnabled] = useState(false);
+  const [group, setGroup] = useState("");
   const [toast, setToast] = useState("");
   const [health, setHealth] = useState<BackupHealth | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -498,6 +500,11 @@ function VaultApp({
     await api.lock();
     await onLocked();
   }
+
+  const groups = useMemo(() => view.kind === "category" && view.category === "login" ? grouped(items) : [], [view, items]);
+  // A group can become empty, for example after a delete or while searching. Then show them all.
+  const picked = groups.some(([name]) => name === group) ? group : "";
+  const shown: [string, ItemSummary[]][] = groups.length > 1 ? groups.filter(([name]) => !picked || name === picked) : [["", items]];
 
   const viewTitle =
     view.kind === "all" ? "All Items"
@@ -606,6 +613,9 @@ function VaultApp({
                   onChange={(e) => setQuery(e.target.value)}
                 />
               </div>
+              {groups.length > 1 && (
+                <Select label="Group" value={picked} onChange={setGroup} options={[["", "All groups"], ...groups.map(([name, list]): [string, string] => [name, `${name} (${list.length})`])]} />
+              )}
             </div>
             <div className="item-list">
               {allItems.length === 0 && (
@@ -616,19 +626,24 @@ function VaultApp({
                 </div>
               )}
               {allItems.length > 0 && items.length === 0 && <div className="empty">No items in this view.</div>}
-              {items.map((item) => (
-                <button
-                  key={item.id}
-                  className={`item-row ${selectedId === item.id ? "active" : ""}`}
-                  onClick={async () => { if (await leaveEditor()) setSelectedId(item.id); }}
-                >
-                  <div className="item-icon"><CategoryIcon category={item.category} /></div>
-                  <div>
-                    <div className="item-title">{item.title}{item.favorite ? <span className="fav">★</span> : null}</div>
-                    <div className="item-sub">{item.unreadable ? (item.error || "Unreadable item") : (item.subtitle || CATEGORY_LABEL[item.category])}</div>
-                  </div>
-                  {item.unreadable ? <span className="muted">Error</span> : item.has_totp ? <span className="muted">2FA</span> : <span />}
-                </button>
+              {shown.map(([name, list]) => (
+                <Fragment key={name}>
+                  {name && <div className="group-label">{name}<span>{list.length}</span></div>}
+                  {list.map((item) => (
+                    <button
+                      key={item.id}
+                      className={`item-row ${selectedId === item.id ? "active" : ""}`}
+                      onClick={async () => { if (await leaveEditor()) setSelectedId(item.id); }}
+                    >
+                      <div className="item-icon"><CategoryIcon category={item.category} /></div>
+                      <div>
+                        <div className="item-title">{item.title}{item.favorite ? <span className="fav">★</span> : null}</div>
+                        <div className="item-sub">{item.unreadable ? (item.error || "Unreadable item") : (item.subtitle || CATEGORY_LABEL[item.category])}</div>
+                      </div>
+                      {item.unreadable ? <span className="muted">Error</span> : item.has_totp ? <span className="muted">2FA</span> : <span />}
+                    </button>
+                  ))}
+                </Fragment>
               ))}
             </div>
           </section>
@@ -790,6 +805,14 @@ function ItemDetail({
               value={revealed.password}
               onToggle={() => reveal("password")}
               onCopy={() => copy("password", "Password", true)}
+            />
+          )}
+          {item.has_previous_password && (
+            <SecretField
+              label="Previous password"
+              value={revealed.previous_password}
+              onToggle={() => reveal("previous_password")}
+              onCopy={() => copy("previous_password", "Previous password", true)}
             />
           )}
           <Field label="Website" value={item.url} onCopy={() => copy("url", "Website", false)} />
@@ -1298,6 +1321,7 @@ function SettingsPane({
       )}
       </div>
 
+      {isTauri() && <ChromeSettings notify={notify} />}
       <EmergencyKitSettings notify={notify} />
       <PasswordChangeForm notify={notify} />
 
@@ -1316,6 +1340,54 @@ function FolderField({ label, value, placeholder, onChange }: { label: string; v
     <div className="row fill bottom">
       <label>{label}<input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} /></label>
       <button className="ghost" type="button" aria-label={`Choose ${label.toLowerCase()}`} onClick={async () => { const folder = await open({ directory: true, title: label }); if (folder) onChange(folder); }}>Choose…</button>
+    </div>
+  );
+}
+
+function ChromeSettings({ notify }: { notify: (m: string) => void }) {
+  const [status, setStatus] = useState<{ connected: boolean; folder: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const load = useCallback(() => api.chromeStatus().then(setStatus).catch((e) => setError(String(e))), []);
+  useEffect(() => { void load(); }, [load]);
+  // While a code is showing, watch for Chrome to use it.
+  useEffect(() => {
+    if (!code) return;
+    const id = window.setInterval(load, 1500);
+    return () => window.clearInterval(id);
+  }, [code, load]);
+  const connected = Boolean(status?.connected);
+  useEffect(() => { if (connected) setCode(""); }, [connected]);
+
+  return (
+    <div className="card">
+      <h3>Chrome</h3>
+      {connected ? (
+        <>
+          <p className="muted">Chrome is connected. While Strongbox is unlocked, click a sign-in box on a website to use your saved login, or a new-password box to make a strong one. A password only goes to the site it was saved for. Payment cards show on card boxes. Secure notes and API keys are never shared with Chrome.</p>
+          <div className="row"><button className="ghost" onClick={async () => {
+            setError("");
+            try { await api.disconnectChrome(); await load(); notify("Chrome disconnected"); } catch (e) { setError(String(e)); }
+          }}>Disconnect Chrome</button></div>
+        </>
+      ) : (
+        <>
+          <p className="muted">Use your logins and payment cards on websites. Chrome talks to Strongbox on this PC only, and only while it's unlocked.</p>
+          <ol className="steps">
+            <li>In Chrome, open <strong>chrome://extensions</strong> and turn on <strong>Developer mode</strong>.</li>
+            <li>Press <strong>Load unpacked</strong> and choose this folder:
+              <div className="row fill"><span className="muted path">{status?.folder}</span><button className="ghost" onClick={() => navigator.clipboard.writeText(status?.folder ?? "").then(() => notify("Folder copied")).catch((e) => setError(String(e)))}>Copy</button></div>
+            </li>
+            <li>Press <strong>Connect Chrome</strong> below. In Chrome, click the Strongbox button in the toolbar and type the code.</li>
+          </ol>
+          {code && <div className="secret-key" aria-live="polite">{code}</div>}
+          <div className="row"><button onClick={async () => {
+            setError("");
+            try { setCode(await api.connectChrome()); } catch (e) { setError(String(e)); }
+          }}>{code ? "Get a new code" : "Connect Chrome"}</button></div>
+        </>
+      )}
+      {error && <div className="error">{error}</div>}
     </div>
   );
 }

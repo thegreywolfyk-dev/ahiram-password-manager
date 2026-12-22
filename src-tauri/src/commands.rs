@@ -9,6 +9,7 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use zeroize::Zeroizing;
 
+use crate::browser::{Browser, ChromeStatus};
 use crate::error::{AppError, AppResult};
 use crate::generator;
 use crate::models::*;
@@ -321,6 +322,25 @@ pub fn list_folder(path: Option<String>, extensions: Vec<String>) -> AppResult<c
 #[tauri::command(async)]
 pub fn path_kind(path: String) -> &'static str {
     crate::files::path_kind(std::path::Path::new(&path))
+}
+
+#[tauri::command]
+pub fn chrome_status(browser: State<Arc<Browser>>) -> AppResult<ChromeStatus> {
+    browser.status()
+}
+
+/// Returns the code to type into the extension.
+#[tauri::command]
+pub fn connect_chrome(browser: State<Arc<Browser>>) -> AppResult<String> {
+    let code = browser.start_pairing()?;
+    crate::browser::register()?;
+    Ok(code)
+}
+
+#[tauri::command]
+pub fn disconnect_chrome(browser: State<Arc<Browser>>) -> AppResult<()> {
+    browser.disconnect()?;
+    crate::browser::unregister()
 }
 
 #[tauri::command]

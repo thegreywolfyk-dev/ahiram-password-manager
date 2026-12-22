@@ -123,6 +123,9 @@ pub struct ItemPayload {
     pub username: String,
     #[serde(default)]
     pub password: SecretText,
+    /// The password before the last change, in case a site refused the new one.
+    #[serde(default)]
+    pub previous_password: SecretText,
     #[serde(default)]
     pub url: String,
     #[serde(default)]
@@ -241,6 +244,7 @@ pub struct ItemDetailView {
     pub card_expiry: String,
     pub has_notes: bool,
     pub has_password: bool,
+    pub has_previous_password: bool,
     pub has_totp: bool,
     pub has_card_number: bool,
     pub has_card_cvv: bool,
@@ -332,6 +336,7 @@ impl VaultItem {
             card_expiry: self.payload.card_expiry.clone(),
             has_notes: !self.payload.notes.is_empty(),
             has_password: !self.payload.password.is_empty(),
+            has_previous_password: !self.payload.previous_password.is_empty(),
             has_totp: !self.payload.totp.trim().is_empty(),
             has_card_number: !self.payload.card_number.is_empty(),
             has_card_cvv: !self.payload.card_cvv.is_empty(),
@@ -345,6 +350,7 @@ impl VaultItem {
     pub fn secret_field(&self, field: &str) -> Option<&str> {
         let value = match field {
             "password" => self.payload.password.as_str(),
+            "previous_password" => self.payload.previous_password.as_str(),
             "card_number" => self.payload.card_number.as_str(),
             "card_cvv" => self.payload.card_cvv.as_str(),
             "card_pin" => self.payload.card_pin.as_str(),

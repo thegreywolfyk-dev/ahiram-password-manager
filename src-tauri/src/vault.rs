@@ -567,6 +567,17 @@ impl VaultService {
         Ok(out)
     }
 
+    /// The fingerprint of the key the Chrome extension holds. Kept inside the encrypted vault.
+    pub fn chrome_token(&self) -> AppResult<Option<String>> {
+        self.require_unlocked()?;
+        db::get_value(self.conn.as_ref().ok_or(AppError::Locked)?, "chrome_token")
+    }
+
+    pub fn set_chrome_token(&mut self, hash: Option<&str>) -> AppResult<()> {
+        self.require_unlocked()?;
+        db::set_value(self.conn.as_ref().ok_or(AppError::Locked)?, "chrome_token", hash)
+    }
+
     pub fn all_tags(&self) -> AppResult<Vec<String>> {
         self.require_unlocked()?;
         let mut tags: Vec<String> = self.summaries.iter().flat_map(|i| i.tags.clone()).collect();
@@ -616,7 +627,7 @@ impl VaultService {
         let mut value = self.reveal_secret(id, field)?;
         let secret = matches!(
             field,
-            "password" | "card_number" | "card_cvv" | "card_pin" | "api_key" | "api_secret" | "license_key" | "totp" | "notes"
+            "password" | "previous_password" | "card_number" | "card_cvv" | "card_pin" | "api_key" | "api_secret" | "license_key" | "totp" | "notes"
         );
         let result = if secret {
             clipboard::copy_secret(&value, settings.clipboard_clear_seconds)
@@ -711,6 +722,9 @@ impl VaultService {
             item.created_at = now;
         } else if let Ok(existing) = self.get_item(&item.id) {
             item.created_at = existing.created_at;
+            if existing.payload.password != item.payload.password && !existing.payload.password.is_empty() {
+                item.payload.previous_password = existing.payload.password.clone();
+            }
         } else {
             item.created_at = now;
         }
@@ -1303,6 +1317,7 @@ fn zeroize_payload(payload: &mut ItemPayload) {
     payload.title.zeroize();
     payload.username.zeroize();
     payload.password.zeroize();
+    payload.previous_password.zeroize();
     payload.url.zeroize();
     payload.notes.zeroize();
     payload.totp.zeroize();

@@ -1,4 +1,5 @@
 pub mod backup;
+pub mod browser;
 pub mod clipboard;
 pub mod commands;
 pub mod config;
@@ -19,6 +20,7 @@ pub mod osinfo;
 pub mod password_strength;
 pub mod paths;
 pub mod session;
+pub mod sites;
 pub mod totp;
 pub mod vault;
 pub mod watchtower;
@@ -72,6 +74,10 @@ pub fn run() {
                 vault_for_power.lock().lock();
                 let _ = app_for_power.emit("vault-locked", ());
             });
+            let app_for_chrome = app.handle().clone();
+            let browser = Arc::new(crate::browser::Browser::new(vault_for_setup.clone(), move || show_main_window(&app_for_chrome)));
+            app.manage(browser.clone());
+            crate::browser::start(browser);
             protect_window_from_capture(app.handle());
             fit_main_window_to_work_area(app.handle());
 
@@ -152,6 +158,9 @@ pub fn run() {
             commands::list_folder,
             commands::path_kind,
             commands::quit_app,
+            commands::chrome_status,
+            commands::connect_chrome,
+            commands::disconnect_chrome,
         ])
         .build(tauri::generate_context!())
         .expect("error while running Strongbox")

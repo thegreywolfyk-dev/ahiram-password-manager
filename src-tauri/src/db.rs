@@ -340,6 +340,21 @@ pub fn save_settings(conn: &Connection, settings: &AppSettings) -> AppResult<()>
     Ok(())
 }
 
+/// One value beside the settings that the settings page never sees.
+pub fn get_value(conn: &Connection, key: &str) -> AppResult<Option<String>> {
+    let mut stmt = conn.prepare("SELECT value FROM settings WHERE key = ?1")?;
+    let mut rows = stmt.query(params![key])?;
+    Ok(rows.next()?.map(|row| row.get(0)).transpose()?)
+}
+
+pub fn set_value(conn: &Connection, key: &str, value: Option<&str>) -> AppResult<()> {
+    match value {
+        Some(value) => conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES (?1, ?2)", params![key, value])?,
+        None => conn.execute("DELETE FROM settings WHERE key = ?1", params![key])?,
+    };
+    Ok(())
+}
+
 pub fn checkpoint(conn: &Connection) -> AppResult<()> {
     conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
     Ok(())

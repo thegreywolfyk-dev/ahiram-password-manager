@@ -193,6 +193,7 @@ fn row_to_item(
                 title: text_field(headers, record, &["title"]),
                 username: text_field(headers, record, &["username"]),
                 password: SecretText::from(secret_field(headers, record, &["password"])),
+                previous_password: Default::default(),
                 url: text_field(headers, record, &["url"]),
                 notes: SecretText::from(secret_field(headers, record, &["notes"])),
                 totp: SecretText::from(secret_field(headers, record, &["totp"])),
@@ -268,6 +269,7 @@ pub fn merge_nonempty(existing: &VaultItem, mut incoming: VaultItem) -> VaultIte
     keep!(title);
     keep!(username);
     keep!(password);
+    keep!(previous_password);
     keep!(url);
     keep!(notes);
     keep!(totp);

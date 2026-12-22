@@ -102,7 +102,7 @@ export function Select<T extends string>({ label, value, options, onChange }: { 
         <ul id={`${id}-list`} role="listbox" aria-labelledby={`${id}-label`}>
           {options.map(([key, text], index) => (
             <li
-              key={key} id={`${id}-${index}`} role="option" aria-selected={key === value} className={index === active ? "active" : ""}
+              key={key} id={`${id}-${index}`} role="option" ref={index === active ? (el) => el?.scrollIntoView?.({ block: "nearest" }) : undefined} aria-selected={key === value} className={index === active ? "active" : ""}
               onMouseEnter={() => setActive(index)} onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(key); setOpen(false); }}
             >
               {text}{key === value && <IconCheck />}

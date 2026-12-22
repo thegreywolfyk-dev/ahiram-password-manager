@@ -108,6 +108,9 @@ const native = {
   listFolder: (path: string | null, extensions: string[]) => invoke<FolderView>("list_folder", { path, extensions }),
   pathKind: (path: string) => invoke<"none" | "file" | "folder">("path_kind", { path }),
   quit: () => invoke<void>("quit_app"),
+  chromeStatus: () => invoke<{ connected: boolean; folder: string }>("chrome_status"),
+  connectChrome: () => invoke<string>("connect_chrome"),
+  disconnectChrome: () => invoke<void>("disconnect_chrome"),
   seedDemoItems: () => invoke<number>("seed_demo_items"),
 };
 

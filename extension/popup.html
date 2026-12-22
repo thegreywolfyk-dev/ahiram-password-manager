@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Strongbox</title>
+<style>
+@font-face { font-family: "Strongbox Inter"; src: url(inter.woff2); font-weight: 100 900; }
+:root { --side: #e4ecea; --panel: #fff; --text: #14211f; --muted: #536763; --line: #d3dedb; --strong: #8fa39e; --accent: #0b6e63; --accent-hover: #095a51; --on: #fff; --soft: #d9e8e4; --soft-hover: #c9ded9; --danger: #a93226; --ok: #1c7a45; }
+@media (prefers-color-scheme: dark) { :root { --side: #0c1312; --panel: #172120; --text: #e6efed; --muted: #9db1ad; --line: #283634; --strong: #5b716c; --accent: #4fc7b3; --accent-hover: #6cd6c4; --on: #06211d; --soft: #223431; --soft-hover: #2c423e; --danger: #f0897c; --ok: #6fce97; } }
+* { box-sizing: border-box; margin: 0; }
+body { width: 336px; background: var(--panel); color: var(--text); font: 400 14px/20px "Strongbox Inter", sans-serif; -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }
+header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--side); border-bottom: 1px solid var(--line); }
+header strong { font-size: 16px; font-weight: 650; }
+header img { width: 32px; height: 32px; }
+.state { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 550; white-space: nowrap; }
+.state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--strong); }
+[data-state="ready"] .state::before { background: var(--ok); }
+main { display: grid; gap: 16px; padding: 24px 16px 16px; justify-items: center; text-align: center; }
+.tile { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: var(--soft); color: var(--accent); }
+svg { display: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+[data-state="ready"] .i-check, [data-state="locked"] .i-lock, body:not([data-state="ready"], [data-state="locked"]) .i-vault { display: block; }
+.words { display: grid; gap: 4px; }
+h1 { font-size: 16px; line-height: 24px; font-weight: 650; }
+.muted { color: var(--muted); }
+.error { color: var(--danger); }
+form, .actions { display: grid; gap: 8px; width: 100%; }
+input { width: 100%; height: 48px; padding: 0 12px; border: 1px solid var(--strong); border-radius: 10px; background: transparent; color: var(--text); font: 600 20px "Strongbox Inter", sans-serif; letter-spacing: 4px; text-align: center; text-transform: uppercase; font-variant-numeric: slashed-zero; }
+input::placeholder { color: var(--strong); font-weight: 400; }
+button { width: 100%; height: 40px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on); font: 600 14px "Strongbox Inter", sans-serif; cursor: pointer; white-space: nowrap; }
+button:hover { background: var(--accent-hover); }
+button.ghost { background: var(--soft); color: var(--text); }
+button.ghost:hover { background: var(--soft-hover); }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input:focus-visible { border-color: var(--accent); outline-offset: -1px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><img src="icon-128.png" alt=""><strong>Strongbox</strong><span class="state" id="state">Checking</span></header>
+<main>
+  <div class="tile" aria-hidden="true">
+    <svg class="i-check" width="28" height="28" viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9"/></svg>
+    <svg class="i-lock" width="28" height="28" viewBox="0 0 24 24"><rect x="5.5" y="11" width="13" height="9" rx="2"/><path d="M8.2 11V8.4a3.8 3.8 0 0 1 7.6 0V11"/></svg>
+    <svg class="i-vault" width="28" height="28" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2.4"/><circle cx="12" cy="12" r="3.1"/><path d="M12 12h2.4"/></svg>
+  </div>
+  <div class="words"><h1 id="title">Checking…</h1><p id="say" class="muted"></p></div>
+  <form id="pair" hidden>
+    <input id="code" aria-label="Code from Strongbox" placeholder="XXXX-XXXX" autocomplete="off" spellcheck="false" maxlength="9">
+    <button>Connect</button>
+  </form>
+  <p id="error" class="error" role="alert" hidden></p>
+  <div class="actions" id="actions">
+    <button id="open" hidden>Open Strongbox</button>
+    <button id="forget" class="ghost" hidden>Disconnect</button>
+  </div>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

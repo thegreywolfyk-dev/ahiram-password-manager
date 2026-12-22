@@ -107,6 +107,7 @@ export interface ItemDetailView {
   card_expiry: string;
   has_notes: boolean;
   has_password: boolean;
+  has_previous_password?: boolean;
   has_totp: boolean;
   has_card_number: boolean;
   has_card_cvv: boolean;
