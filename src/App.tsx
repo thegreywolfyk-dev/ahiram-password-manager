@@ -108,7 +108,23 @@ export default function App() {
   return <div className="app-frame">{banner}<VaultApp status={status} onLocked={refreshStatus} onRestoreFailed={async (reason) => { setRestoreError(reason); return refreshStatus(); }} theme={theme} onTheme={setTheme} /></div>;
 }
 
+/** Password box with a Show button that stays. The one built into WebView2 goes away when the box loses focus. */
+function PasswordField({ label, value, onChange, show, onShow, ...input }: {
+  label: string; value: string; onChange: (value: string) => void; show: boolean; onShow: (show: boolean) => void;
+  autoFocus?: boolean; onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+}) {
+  return (
+    <div className="password-field">
+      <label>{label}
+        <input {...input} type={show ? "text" : "password"} autoComplete="off" spellCheck={false} value={value} onChange={(e) => onChange(e.target.value)} />
+      </label>
+      <button className="ghost" type="button" aria-label={`${show ? "Hide" : "Show"} ${label}`} onClick={() => onShow(!show)}>{show ? "Hide" : "Show"}</button>
+    </div>
+  );
+}
+
 function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
+  const [show, setShow] = useState(false);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
@@ -135,6 +151,7 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
     const phrase = await api.generateDiceware();
     setPassword(phrase);
     setConfirm(phrase);
+    setShow(true);
   }
 
   async function submit() {
@@ -221,10 +238,10 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
         </div>
         <h1>Create your vault</h1>
         <p className="muted">Your Master Password never leaves this PC. Strongbox also generates a Secret Key for the Emergency Kit. Everything stays offline.</p>
-        <label>Master Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+        <PasswordField label="Master Password" value={password} onChange={setPassword} show={show} onShow={setShow} />
         <StrengthMeter strength={strength} />
         <button className="ghost" type="button" onClick={fillDiceware}>Generate 6-word passphrase</button>
-        <label>Confirm Master Password<input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></label>
+        <PasswordField label="Confirm Master Password" value={confirm} onChange={setConfirm} show={show} onShow={setShow} />
         {error && <div className="error">{error}</div>}
         <button disabled={busy} onClick={submit}>{busy ? "Creating vault…" : "Create vault"}</button>
         <button className="ghost" type="button" onClick={() => setRestoring(true)}>Restore from backup</button>
@@ -234,6 +251,7 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
 }
 
 function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; onDone: () => Promise<VaultStatus>; onFailed?: (reason: string) => Promise<VaultStatus> | void }) {
+  const [show, setShow] = useState(false);
   const [path, setPath] = useState("");
   const [password, setPassword] = useState("");
   const [secretKey, setSecretKey] = useState("");
@@ -300,9 +318,7 @@ function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; o
         <label>Secret Key
           <input value={secretKey} onChange={(e) => setSecretKey(e.target.value)} placeholder="A3-XXXXXX-XXXXXX-…" />
         </label>
-        <label>Master Password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
+        <PasswordField label="Master Password" value={password} onChange={setPassword} show={show} onShow={setShow} />
         {error && <div className="error">{error}</div>}
         {safetyCopy && (
           <div className="notice">
@@ -318,6 +334,7 @@ function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; o
 }
 
 function UnlockScreen({ status, restoreError, onUnlocked }: { status: VaultStatus; restoreError?: string; onUnlocked: () => Promise<VaultStatus> }) {
+  const [show, setShow] = useState(false);
   const [password, setPassword] = useState("");
   const [secretKey, setSecretKey] = useState("");
   const [needSecret, setNeedSecret] = useState(false);
@@ -360,15 +377,7 @@ function UnlockScreen({ status, restoreError, onUnlocked }: { status: VaultStatu
           </div>
         </div>
         <h1>Unlock vault</h1>
-        <label>Master Password
-          <input
-            type="password"
-            value={password}
-            autoFocus
-            onChange={(e) => setPassword(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && unlock()}
-          />
-        </label>
+        <PasswordField label="Master Password" value={password} onChange={setPassword} show={show} onShow={setShow} autoFocus onKeyDown={(e) => e.key === "Enter" && unlock()} />
         {showSecret && (
           <label>Secret Key
             <input value={secretKey} onChange={(e) => setSecretKey(e.target.value)} placeholder="A3-XXXXXX-XXXXXX-…" />
@@ -1298,6 +1307,7 @@ function SettingsPane({
 }
 
 function EmergencyKitSettings({ notify }: { notify: (m: string) => void }) {
+  const [show, setShow] = useState(false);
   const [masterPassword, setMasterPassword] = useState("");
   const [kit, setKit] = useState<import("./types").EmergencyKitView | null>(null);
   const [savedPath, setSavedPath] = useState("");
@@ -1378,9 +1388,7 @@ function EmergencyKitSettings({ notify }: { notify: (m: string) => void }) {
       <h3>Emergency Kit</h3>
       <p className="muted">Re-enter your Master Password to view, save, or print the Emergency Kit again. Strongbox saves one PDF to a folder you choose.</p>
       <p className="muted">Do not save the kit in OneDrive, Dropbox, Google Drive, or a synced Documents folder.</p>
-      <label>Master Password for Emergency Kit
-        <input type="password" value={masterPassword} onChange={(e) => setMasterPassword(e.target.value)} />
-      </label>
+      <PasswordField label="Master Password for Emergency Kit" value={masterPassword} onChange={setMasterPassword} show={show} onShow={setShow} />
       <div className="row">
         <button className="ghost" onClick={viewKit}>View Emergency Kit</button>
         <button className="ghost" onClick={saveKit}>Save Emergency Kit PDF…</button>
@@ -1402,6 +1410,7 @@ function EmergencyKitSettings({ notify }: { notify: (m: string) => void }) {
 }
 
 function PasswordChangeForm({ notify }: { notify: (m: string) => void }) {
+  const [show, setShow] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -1421,6 +1430,7 @@ function PasswordChangeForm({ notify }: { notify: (m: string) => void }) {
     const phrase = await api.generateDiceware();
     setNewPassword(phrase);
     setConfirm(phrase);
+    setShow(true);
   }
 
   async function submit() {
@@ -1439,6 +1449,7 @@ function PasswordChangeForm({ notify }: { notify: (m: string) => void }) {
       setCurrentPassword("");
       setNewPassword("");
       setConfirm("");
+      setShow(false);
       setRotateVaultKey(false);
       notify(rotateVaultKey
         ? "Master Password changed and the vault key was replaced. Old backups still need the old password and old vault key."
@@ -1450,11 +1461,11 @@ function PasswordChangeForm({ notify }: { notify: (m: string) => void }) {
 
   return (
     <div className="preview">
-      <label>Current Master Password<input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} /></label>
-      <label>New Master Password<input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></label>
+      <PasswordField label="Current Master Password" value={currentPassword} onChange={setCurrentPassword} show={show} onShow={setShow} />
+      <PasswordField label="New Master Password" value={newPassword} onChange={setNewPassword} show={show} onShow={setShow} />
       <StrengthMeter strength={strength} />
       <button className="ghost" type="button" onClick={fillDiceware}>Generate 6-word passphrase</button>
-      <label>Confirm new Master Password<input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></label>
+      <PasswordField label="Confirm new Master Password" value={confirm} onChange={setConfirm} show={show} onShow={setShow} />
       <label className="check">
         <input type="checkbox" checked={rotateVaultKey} onChange={(e) => setRotateVaultKey(e.target.checked)} />
         Change the vault key too

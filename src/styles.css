@@ -186,6 +186,12 @@ input, select, textarea {
 textarea { min-height: 110px; resize: vertical; }
 .check { display: flex; align-items: center; gap: 8px; color: var(--text); }
 
+/* Our own Show button replaces the WebView2 one, which disappears after the box loses focus. */
+input::-ms-reveal { display: none; }
+.password-field { position: relative; }
+.password-field input { width: 100%; padding-right: 72px; }
+.password-field button { position: absolute; right: 5px; bottom: 5px; padding: 5px 11px; }
+
 button, .primary-btn {
   background: var(--accent);
   color: white;
