@@ -7,6 +7,7 @@ import type {
   EmergencyKitSaveResult,
   EmergencyKitView,
   ExportResult,
+  FolderView,
   DuplicatePolicy,
   GeneratorOptions,
   ImportCommitResult,
@@ -104,6 +105,8 @@ const native = {
   emergencyKitCloudWarning: (path: string) => invoke<string | null>("emergency_kit_cloud_warning", { path }),
   deleteEmergencyKit: () => invoke<void>("delete_emergency_kit"),
   openEmergencyKit: (masterPassword?: string) => invoke<string>("open_emergency_kit", { masterPassword: masterPassword || null }),
+  listFolder: (path: string | null, extensions: string[]) => invoke<FolderView>("list_folder", { path, extensions }),
+  quit: () => invoke<void>("quit_app"),
   seedDemoItems: () => invoke<number>("seed_demo_items"),
 };
 

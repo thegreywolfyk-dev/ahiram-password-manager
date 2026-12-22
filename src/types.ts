@@ -287,3 +287,16 @@ export function emptyItem(category: Category = "login"): VaultItem {
     license_key: "",
   };
 }
+
+export interface FolderEntry {
+  name: string;
+  path: string;
+  is_folder: boolean;
+}
+
+export interface FolderView {
+  path: string;
+  parent?: string | null;
+  places: FolderEntry[];
+  entries: FolderEntry[];
+}

@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { confirm as confirmDialog, open, save } from "@tauri-apps/plugin-dialog";
+import { confirm as confirmDialog, open, save } from "./dialogs";
+import { closeDialogs, request } from "./dialogState";
+import { Dialog, DialogHost } from "./DialogHost";
+import { Check, NumberField, PasswordField, Select, TitleBar } from "./ui";
 import { api, isDemoPreview, isTauri } from "./api";
-import { CategoryIcon, IconImport, IconLock, IconMoon, IconPlus, IconSearch, IconSettings, IconShield, IconStar, IconSun, IconVault } from "./icons";
+import { CategoryIcon, IconImport, IconLock, IconMoon, IconPlus, IconSearch, IconSettings, IconShield, IconSpark, IconStar, IconSun, IconTag, IconTrash, IconVault, Logo } from "./icons";
 import {
   type AppSettings,
   type BackupHealth,
@@ -34,7 +37,7 @@ const CATEGORY_LABEL: Record<Category, string> = {
 function loadTheme(): ThemeName {
   const stored = localStorage.getItem("strongbox-theme");
   if (stored === "dark" || stored === "light") return stored;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return "light";
 }
 
 export default function App() {
@@ -50,10 +53,12 @@ export default function App() {
     localStorage.setItem("strongbox-theme", theme);
   }, [theme]);
 
+  // The browser part of the window has its own right-click menu. Strongbox does not use it.
   useEffect(() => {
-    const mica = Boolean(status?.os?.mica_supported);
-    document.documentElement.dataset.mica = mica ? "on" : "off";
-  }, [status]);
+    const block = (event: MouseEvent) => event.preventDefault();
+    window.addEventListener("contextmenu", block);
+    return () => window.removeEventListener("contextmenu", block);
+  }, []);
 
   const refreshStatus = useCallback(async () => {
     const next = await api.status();
@@ -78,47 +83,42 @@ export default function App() {
     <div className="test-banner" role="status">{bannerText}</div>
   ) : null;
 
-  if (!ready) {
-    return <div className="app-frame">{banner}<div className="center-screen">Opening Strongbox…</div></div>;
-  }
+  const frame = (content: ReactNode) => (
+    <div className="app-frame"><TitleBar>{banner}</TitleBar>{content}<DialogHost /></div>
+  );
+
+  if (!ready) return frame(<div className="center-screen">Opening Strongbox…</div>);
   if (!desktop) {
-    return (
-      <div className="app-frame">
-        {banner}
-        <div className="center-screen card-panel">
-          <div className="brand-lockup">
-            <div className="brand-mark"><IconVault size={18} /></div>
-            <div className="brand">Strongbox</div>
-          </div>
-          <h1>Windows desktop app</h1>
-          <p className="muted">Launch Strongbox with <code>npm run tauri dev</code> or the installed Windows program. This window is the local vault, not a website.</p>
+    return frame(
+      <div className="center-screen">
+        <div className="auth-card">
+          <Brand />
+          <h1>Open the desktop app</h1>
+          <p className="muted">Launch Strongbox with <code>npm run tauri dev</code> or the installed program. This page is not a website.</p>
         </div>
-      </div>
+      </div>,
     );
   }
   if (!status) {
-    return <div className="app-frame">{banner}<div className="center-screen">{error || "Could not read vault status."}</div></div>;
+    return frame(<div className="center-screen">{error || "Could not read vault status."}</div>);
   }
   if (!status.initialized) {
-    return <div className="app-frame">{banner}<SetupScreen onDone={refreshStatus} /></div>;
+    return frame(<SetupScreen onDone={refreshStatus} />);
   }
   if (status.locked) {
-    return <div className="app-frame">{banner}<UnlockScreen status={status} restoreError={restoreError} onUnlocked={async () => { setRestoreError(""); return refreshStatus(); }} /></div>;
+    return frame(<UnlockScreen status={status} restoreError={restoreError} onUnlocked={async () => { setRestoreError(""); return refreshStatus(); }} />);
   }
-  return <div className="app-frame">{banner}<VaultApp status={status} onLocked={refreshStatus} onRestoreFailed={async (reason) => { setRestoreError(reason); return refreshStatus(); }} theme={theme} onTheme={setTheme} /></div>;
+  return frame(<VaultApp status={status} onLocked={refreshStatus} onRestoreFailed={async (reason) => { setRestoreError(reason); return refreshStatus(); }} theme={theme} onTheme={setTheme} />);
 }
 
-/** Password box with a Show button that stays. The one built into WebView2 goes away when the box loses focus. */
-function PasswordField({ label, value, onChange, show, onShow, ...input }: {
-  label: string; value: string; onChange: (value: string) => void; show: boolean; onShow: (show: boolean) => void;
-  autoFocus?: boolean; onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
-}) {
+function Brand({ note }: { note?: string }) {
   return (
-    <div className="password-field">
-      <label>{label}
-        <input {...input} type={show ? "text" : "password"} autoComplete="off" spellCheck={false} value={value} onChange={(e) => onChange(e.target.value)} />
-      </label>
-      <button className="ghost" type="button" aria-label={`${show ? "Hide" : "Show"} ${label}`} onClick={() => onShow(!show)}>{show ? "Hide" : "Show"}</button>
+    <div className="brand">
+      <Logo />
+      <div>
+        <strong>Strongbox</strong>
+        {note && <span>{note}</span>}
+      </div>
     </div>
   );
 }
@@ -156,7 +156,7 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
 
   async function submit() {
     setError("");
-    const checked = strength ?? await api.passwordStrength(password);
+    const checked = await api.passwordStrength(password);
     if (!checked.accepted) {
       setError(checked.message);
       return;
@@ -198,23 +198,17 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
     return (
       <div className="center-screen">
         <div className="auth-card wide">
-          <div className="brand-lockup">
-            <div className="brand-mark"><IconVault size={18} /></div>
-            <div className="brand">Emergency Kit</div>
-          </div>
+          <Brand note="Emergency Kit" />
           <h1>Save your Secret Key</h1>
           <p className="muted">Print this Secret Key and keep it offline with your Emergency Kit. You need it with your Master Password to restore the vault on a new PC.</p>
           <div className="notice"><strong>If you lose both the Master Password and this Secret Key, the vault is permanently unrecoverable.</strong> Strongbox cannot reset it.</div>
           <div className="secret-key">{created.secret_key}</div>
           <p className="muted">Vault ID: {created.vault_id}</p>
-          <p className="muted">Strongbox does not leave a plaintext Emergency Kit on disk unless you save or print one. After printing, delete the file. Stolen-laptop protection uses your Windows login, DPAPI, and this Master Password. It does not depend on BitLocker. Windows 10 Home often has no BitLocker.</p>
+          <p className="muted">Strongbox does not leave a plaintext Emergency Kit on disk unless you save or print one. After printing, delete the file.</p>
           {kitPath && <p className="muted">Saved as one PDF:<br />{kitPath}</p>}
           <p className="muted">Do not save the Emergency Kit in OneDrive, Dropbox, Google Drive, or a synced Documents folder.</p>
           {error && <div className="error">{error}</div>}
-          <label className="check">
-            <input type="checkbox" checked={savedKit} onChange={(e) => setSavedKit(e.target.checked)} />
-            I have saved my Secret Key and Emergency Kit offline.
-          </label>
+          <Check label="I have saved my Secret Key and Emergency Kit offline." checked={savedKit} onChange={setSavedKit} />
           <div className="row">
             <button className="ghost" onClick={saveKit}>Save Emergency Kit</button>
             <button className="ghost" disabled={!kitPath} onClick={() => api.openEmergencyKit()}>Open kit to print</button>
@@ -229,13 +223,7 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
   return (
     <div className="center-screen">
       <div className="auth-card">
-        <div className="brand-lockup">
-          <div className="brand-mark"><IconVault size={18} /></div>
-          <div>
-            <div className="brand">Strongbox</div>
-            <div className="sidebar-os">Windows 10 and Windows 11</div>
-          </div>
-        </div>
+        <Brand note="Private and offline" />
         <h1>Create your vault</h1>
         <p className="muted">Your Master Password never leaves this PC. Strongbox also generates a Secret Key for the Emergency Kit. Everything stays offline.</p>
         <PasswordField label="Master Password" value={password} onChange={setPassword} show={show} onShow={setShow} />
@@ -304,17 +292,11 @@ function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; o
   return (
     <div className="center-screen">
       <div className="auth-card">
-        <div className="brand-lockup">
-          <div className="brand-mark"><IconVault size={18} /></div>
-          <div>
-            <div className="brand">Strongbox</div>
-            <div className="sidebar-os">Restore on this PC</div>
-          </div>
-        </div>
+        <Brand note="Restore on this PC" />
         <h1>Restore from backup</h1>
         <p className="muted">Choose a .db backup or a .sbx encrypted export, then enter the Secret Key from your Emergency Kit and the Master Password. Strongbox checks that they open the file before saving the Secret Key on this PC.</p>
         <button className="ghost" type="button" onClick={pickBackup}>{path ? "Choose a different backup" : "Choose backup file"}</button>
-        {path && <p className="muted">{path}</p>}
+        {path && <p className="muted path">{path}</p>}
         <label>Secret Key
           <input value={secretKey} onChange={(e) => setSecretKey(e.target.value)} placeholder="A3-XXXXXX-XXXXXX-…" />
         </label>
@@ -369,13 +351,7 @@ function UnlockScreen({ status, restoreError, onUnlocked }: { status: VaultStatu
   return (
     <div className="center-screen">
       <div className="auth-card">
-        <div className="brand-lockup">
-          <div className="brand-mark"><IconLock size={18} /></div>
-          <div>
-            <div className="brand">Strongbox</div>
-            <div className="sidebar-os">{status.vault_id ? `Vault ${status.vault_id}` : "Local encrypted vault"}</div>
-          </div>
-        </div>
+        <Brand note={status.vault_id ? `Vault ${status.vault_id}` : "Private and offline"} />
         <h1>Unlock vault</h1>
         <PasswordField label="Master Password" value={password} onChange={setPassword} show={show} onShow={setShow} autoFocus onKeyDown={(e) => e.key === "Enter" && unlock()} />
         {showSecret && (
@@ -386,12 +362,12 @@ function UnlockScreen({ status, restoreError, onUnlocked }: { status: VaultStatu
         {!needSecret && !differentSecret && (
           <button className="ghost" type="button" onClick={() => setDifferentSecret(true)}>Use a different Secret Key</button>
         )}
-        {status.os?.notice && <div className="notice">{status.os.notice}</div>}
         {status.restore_recovery_notice && <div className="notice">{status.restore_recovery_notice}</div>}
         {restoreError && <div className="error">{restoreError}</div>}
         {error && <div className="error">{error}</div>}
         <button disabled={busy} onClick={unlock}>{busy ? "Unlocking…" : "Unlock"}</button>
         <button className="ghost" type="button" onClick={() => setRestoring(true)}>Restore from backup</button>
+        <button className="quiet" type="button" onClick={() => api.quit()}>Quit Strongbox</button>
       </div>
     </div>
   );
@@ -422,6 +398,27 @@ function VaultApp({
   const [toast, setToast] = useState("");
   const [health, setHealth] = useState<BackupHealth | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const typed = useRef(false);
+
+  // Locking must not leave a question from the open vault on screen.
+  useEffect(() => closeDialogs, []);
+
+  /** Every way out of the item form goes through here, so typed work is never lost by a stray click. */
+  async function leaveEditor() {
+    if (editing && typed.current && !(await confirmDialog("Leave this item without saving? What you typed will be lost.", { okLabel: "Leave", danger: true }))) return false;
+    typed.current = false;
+    setEditing(null);
+    return true;
+  }
+  async function go(next: SidebarView) {
+    if (await leaveEditor()) setView(next);
+  }
+  async function newItem() {
+    if (!(await leaveEditor())) return;
+    // Settings, Watchtower and Trash have no room for the form, so go back to the list first.
+    if (view.kind === "settings" || view.kind === "watchtower" || view.kind === "trash") setView({ kind: "all" });
+    setEditing(emptyEdit("login"));
+  }
 
   const refresh = useCallback(async () => {
     const everything = await api.listItems({});
@@ -534,47 +531,45 @@ function VaultApp({
     <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <div className="brand-mark"><IconVault size={18} /></div>
-          <div>
-            <strong>Strongbox</strong>
-            <div className="sidebar-os">{status.os?.os_name || "Windows"} · Offline</div>
-          </div>
-          <button className="theme-btn" title="Toggle theme" onClick={() => onTheme(theme === "light" ? "dark" : "light")}>
-            {theme === "light" ? <IconMoon /> : <IconSun />}
+          <Brand note="Private and offline" />
+          <button className="icon-btn" aria-label={theme === "light" ? "Use the dark theme" : "Use the light theme"} onClick={() => onTheme(theme === "light" ? "dark" : "light")}>
+            {theme === "light" ? <IconMoon size={18} /> : <IconSun size={18} />}
           </button>
         </div>
-        <button className="primary-btn" onClick={() => setEditing(emptyEdit("login"))}><IconPlus size={15} /> New Item</button>
-        <button className="ghost-btn" onClick={() => setShowImport(true)}><IconImport size={15} /> Import</button>
-        <button className="ghost-btn" onClick={() => setShowQuickSearch(true)}><IconSearch size={15} /> Quick Search</button>
+        <div className="sidebar-actions">
+          <button onClick={newItem}><IconPlus /> New Item</button>
+          <div>
+            <button className="ghost" onClick={() => setShowImport(true)}><IconImport /> Import</button>
+            <button className="ghost" aria-label="Quick Search" onClick={() => setShowQuickSearch(true)}><IconSearch /> Search</button>
+          </div>
+        </div>
         <nav>
-          <NavBtn active={view.kind === "all"} onClick={() => setView({ kind: "all" })} icon={<IconVault size={15} />}>All Items</NavBtn>
-          <NavBtn active={view.kind === "favorites"} onClick={() => setView({ kind: "favorites" })} icon={<IconStar size={15} />}>Favorites</NavBtn>
+          <NavBtn active={view.kind === "all"} onClick={() => go({ kind: "all" })} icon={<IconVault />}>All Items</NavBtn>
+          <NavBtn active={view.kind === "favorites"} onClick={() => go({ kind: "favorites" })} icon={<IconStar />}>Favorites</NavBtn>
           <div className="nav-label">Categories</div>
           {(Object.keys(CATEGORY_LABEL) as Category[]).map((category) => (
             <NavBtn
               key={category}
               active={view.kind === "category" && view.category === category}
-              onClick={() => setView({ kind: "category", category })}
-              icon={<CategoryIcon category={category} size={15} />}
+              onClick={() => go({ kind: "category", category })}
+              icon={<CategoryIcon category={category} />}
             >
               {CATEGORY_LABEL[category]}
             </NavBtn>
           ))}
-          <div className="nav-label">Tags</div>
-          {tags.length === 0 && <div className="muted pad">No tags yet</div>}
+          {tags.length > 0 && <div className="nav-label">Tags</div>}
           {tags.map((tag) => (
-            <NavBtn key={tag} active={view.kind === "tag" && view.tag === tag} onClick={() => setView({ kind: "tag", tag })}>
+            <NavBtn key={tag} active={view.kind === "tag" && view.tag === tag} onClick={() => go({ kind: "tag", tag })} icon={<IconTag />}>
               {tag}
             </NavBtn>
           ))}
         </nav>
         <div className="sidebar-tools">
-          <div className="nav-label">Tools</div>
-          <NavBtn active={view.kind === "watchtower"} onClick={() => setView({ kind: "watchtower" })} icon={<IconShield size={15} />}>Watchtower</NavBtn>
-          <NavBtn active={false} onClick={() => setShowGenerator(true)} icon={<IconLock size={15} />}>Password Generator</NavBtn>
-          <NavBtn active={view.kind === "trash"} onClick={() => setView({ kind: "trash" })} icon={<IconLock size={15} />}>Trash</NavBtn>
-          <NavBtn active={view.kind === "settings"} onClick={() => setView({ kind: "settings" })} icon={<IconSettings size={15} />}>Settings / Backup</NavBtn>
-          <button className="lock-btn" onClick={lockNow}><IconLock size={15} /> Lock</button>
+          <NavBtn active={view.kind === "watchtower"} onClick={() => go({ kind: "watchtower" })} icon={<IconShield />}>Watchtower</NavBtn>
+          <NavBtn active={false} onClick={() => setShowGenerator(true)} icon={<IconSpark />}>Password Generator</NavBtn>
+          <NavBtn active={view.kind === "trash"} onClick={() => go({ kind: "trash" })} icon={<IconTrash />}>Trash</NavBtn>
+          <NavBtn active={view.kind === "settings"} onClick={() => go({ kind: "settings" })} icon={<IconSettings />}>Settings / Backup</NavBtn>
+          <button className="ghost" onClick={lockNow}><IconLock /> Lock</button>
         </div>
       </aside>
 
@@ -593,7 +588,7 @@ function VaultApp({
                 <span className="muted">{items.length}</span>
               </div>
               <div className="search-wrap">
-                <IconSearch size={15} />
+                <IconSearch />
                 <input
                   ref={searchRef}
                   className="search"
@@ -607,7 +602,8 @@ function VaultApp({
               {allItems.length === 0 && (
                 <div className="empty">
                   <p>This vault is empty.</p>
-                  <button onClick={() => api.seedDemoItems().then(() => refresh()).then(() => notify("Sample items added"))}>Load sample items</button>
+                  <button onClick={() => setShowImport(true)}>Import passwords</button>
+                  <button className="ghost" onClick={() => api.seedDemoItems().then(() => refresh()).then(() => notify("Sample items added"))}>Load sample items</button>
                 </div>
               )}
               {allItems.length > 0 && items.length === 0 && <div className="empty">No items in this view.</div>}
@@ -615,7 +611,7 @@ function VaultApp({
                 <button
                   key={item.id}
                   className={`item-row ${selectedId === item.id ? "active" : ""}`}
-                  onClick={() => { setEditing(null); setSelectedId(item.id); }}
+                  onClick={async () => { if (await leaveEditor()) setSelectedId(item.id); }}
                 >
                   <div className="item-icon"><CategoryIcon category={item.category} /></div>
                   <div>
@@ -627,12 +623,13 @@ function VaultApp({
               ))}
             </div>
           </section>
-          <section className="detail-pane">
+          <section className="detail-pane" onInput={() => { if (editing) typed.current = true; }}>
             {editing ? (
               <ItemEditor
                 item={editing}
-                onCancel={() => setEditing(null)}
+                onCancel={() => { typed.current = false; setEditing(null); }}
                 onSaved={async (saved) => {
+                  typed.current = false;
                   setEditing(null);
                   setSelectedId(saved.id);
                   setSelected(saved);
@@ -685,8 +682,9 @@ function VaultApp({
         <QuickSearchOverlay
           items={allItems}
           onClose={() => setShowQuickSearch(false)}
-          onOpen={(id) => {
+          onOpen={async (id) => {
             setShowQuickSearch(false);
+            if (!(await leaveEditor())) return;
             setView({ kind: "all" });
             setSelectedId(id);
           }}
@@ -766,7 +764,7 @@ function ItemDetail({
           </button>
           <button className="ghost" onClick={onEdit}>Edit</button>
           <button className="danger" onClick={async () => {
-            if (!(await confirmDialog("Move this item to Trash? You can restore it for 30 days."))) return;
+            if (!(await confirmDialog("Move this item to Trash? You can restore it for 30 days.", { okLabel: "Move to Trash", danger: true }))) return;
             await api.deleteItem(item.id);
             await onDeleted();
           }}>Delete</button>
@@ -804,9 +802,9 @@ function ItemDetail({
 
       {item.category === "card" && (
         <>
-          <Field label="Cardholder" value={item.cardholder} onCopy={() => undefined} />
+          <Field label="Cardholder" value={item.cardholder} onCopy={() => copy("cardholder", "Cardholder", false)} />
           {item.has_card_number && <SecretField label="Card number" value={revealed.card_number} onToggle={() => reveal("card_number")} onCopy={() => copy("card_number", "Card number", true)} />}
-          <Field label="Expiry" value={item.card_expiry} onCopy={() => undefined} />
+          <Field label="Expiry" value={item.card_expiry} onCopy={() => copy("card_expiry", "Expiry", false)} />
           {item.has_card_cvv && <SecretField label="CVV" value={revealed.card_cvv} onToggle={() => reveal("card_cvv")} onCopy={() => copy("card_cvv", "CVV", true)} />}
           {item.has_card_pin && <SecretField label="PIN" value={revealed.card_pin} onToggle={() => reveal("card_pin")} onCopy={() => copy("card_pin", "PIN", true)} />}
         </>
@@ -888,7 +886,7 @@ function emptyEdit(category: Category = "login"): ItemEditView {
 }
 
 function SecretEditField({
-  label, itemId, field, present, value, removed, multiline, onChange, onRemove, onKeep,
+  label, itemId, field, present, value, removed, multiline, extra, onChange, onRemove, onKeep,
 }: {
   label: string;
   itemId: string;
@@ -897,6 +895,7 @@ function SecretEditField({
   value: string | null;
   removed: boolean;
   multiline?: boolean;
+  extra?: ReactNode;
   onChange: (value: string | null) => void;
   onRemove: () => void;
   onKeep: () => void;
@@ -934,12 +933,13 @@ function SecretEditField({
           {revealed && !multiline && <span className="mono revealed-secret">{revealed}</span>}
         </div>
       ) : (
-        <div className="row">
+        <div className="row fill">
           {multiline ? (
-            <textarea value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+            <textarea aria-label={label} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
           ) : (
-            <input value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+            <input aria-label={label} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
           )}
+          {extra}
           {present && itemId && (
             <button className="ghost" type="button" onClick={onKeep}>Keep the old one</button>
           )}
@@ -1005,20 +1005,12 @@ function ItemEditor({ item, onCancel, onSaved }: { item: ItemEditView; onCancel:
   return (
     <div className="detail editor">
       <h2>{draft.id ? "Edit item" : "New item"}</h2>
-      <label>Category
-        <select value={draft.category} onChange={(e) => set({ category: e.target.value as Category })}>
-          <option value="login">Login</option>
-          <option value="card">Payment Card</option>
-          <option value="api_key">API Key / License</option>
-          <option value="note">Secure Note</option>
-        </select>
-      </label>
+      <Select<Category> label="Category" value={draft.category} onChange={(category) => set({ category })} options={[["login", "Login"], ["card", "Payment Card"], ["api_key", "API Key / License"], ["note", "Secure Note"]]} />
       <label>Title<input value={draft.title} onChange={(e) => set({ title: e.target.value })} /></label>
       {draft.category === "login" && (
         <>
           <label>Username<input value={draft.username} onChange={(e) => set({ username: e.target.value })} /></label>
-          <SecretEditField label="Password" itemId={draft.id} field="password" present={draft.has_password} value={secrets.password ?? null} removed={Boolean(removed.password)} onChange={(v) => setSecret("password", v)} onRemove={() => removeSecret("password")} onKeep={() => keepSecret("password")} />
-          <button className="ghost" type="button" onClick={fillGenerated}>Generate</button>
+          <SecretEditField label="Password" itemId={draft.id} field="password" present={draft.has_password} value={secrets.password ?? null} removed={Boolean(removed.password)} onChange={(v) => setSecret("password", v)} onRemove={() => removeSecret("password")} onKeep={() => keepSecret("password")} extra={<button className="ghost" type="button" onClick={fillGenerated}>Generate</button>} />
           <label>Website<input value={draft.url} onChange={(e) => set({ url: e.target.value })} /></label>
           <SecretEditField label="TOTP secret or otpauth URI" itemId={draft.id} field="totp" present={draft.has_totp} value={secrets.totp ?? null} removed={Boolean(removed.totp)} onChange={(v) => setSecret("totp", v)} onRemove={() => removeSecret("totp")} onKeep={() => keepSecret("totp")} />
           <p className="honesty">A TOTP seed stored here is convenient, and it is only as safe as this vault.</p>
@@ -1045,12 +1037,9 @@ function ItemEditor({ item, onCancel, onSaved }: { item: ItemEditView; onCancel:
       <label>Tags (comma separated)
         <input value={tagText} onChange={(e) => setTagText(e.target.value)} />
       </label>
-      <label className="check">
-        <input type="checkbox" checked={draft.favorite} onChange={(e) => set({ favorite: e.target.checked })} />
-        Favorite
-      </label>
+      <Check label="Favorite" checked={draft.favorite} onChange={(favorite) => set({ favorite })} />
       {error && <div className="error">{error}</div>}
-      <div className="row">
+      <div className="row editor-actions">
         <button onClick={saveDraft}>Save</button>
         <button className="ghost" onClick={onCancel}>Cancel</button>
       </div>
@@ -1087,10 +1076,9 @@ function WatchtowerPane({ onOpen }: { onOpen: (id: string) => void }) {
   }, []);
   const score = useMemo(() => {
     if (!report) return 100;
-    const reusedItems = report.reused.reduce((sum, group) => sum + group.count, 0);
-    const issues = report.weak.length * 12 + report.short.length * 6 + reusedItems * 10 + report.missing_totp.length * 4;
-    return Math.max(8, Math.min(100, 100 - issues));
-  }, [report]);
+    const bad = new Set([...report.weak, ...report.short, ...report.reused.flatMap((group) => group.items)].map((item) => item.id));
+    return total ? Math.max(0, Math.round((100 * (total - bad.size)) / total)) : 100;
+  }, [report, total]);
   if (!report) return <section className="full-pane">Checking password health…</section>;
   const scoreColor = score >= 80 ? "var(--ok)" : score >= 55 ? "var(--warn)" : "var(--danger)";
   return (
@@ -1098,14 +1086,13 @@ function WatchtowerPane({ onOpen }: { onOpen: (id: string) => void }) {
       <div className="watchtower-hero">
         <div className="score-ring" style={{ ["--score" as string]: score, ["--score-color" as string]: scoreColor }}>
           <div>
-            <strong>{score}</strong>
-            <span>Health</span>
+            <strong>{score}%</strong>
+            <span>healthy</span>
           </div>
         </div>
         <div>
-          <div className="eyebrow">Watchtower</div>
           <h2>Password health</h2>
-          <p className="muted">A calm check of weak, short, reused, and missing 2FA logins in this vault. {total} logins scanned. This is guidance, not a breach monitor.</p>
+          <p className="muted">{total} logins checked. The number is the share that isn't weak, short or reused. Strongbox stays offline, so it can't tell you about leaked passwords.</p>
         </div>
       </div>
       <div className="metric-grid">
@@ -1172,69 +1159,57 @@ function SettingsPane({
 
   useEffect(() => { reload().catch((e) => notify(String(e))); }, [reload, notify]);
 
+  /** Asks for the folder the first time, remembers it, and makes the backup in one go. */
+  async function updateSecondary() {
+    setActionError("");
+    try {
+      let folder = settings?.backup_secondary_dir.trim() ?? "";
+      if (!folder) folder = (await open({ directory: true, title: "Choose a folder for the second backup" })) ?? "";
+      if (!folder) return;
+      const saved = await api.getSettings();
+      if (saved.backup_secondary_dir !== folder) await api.updateSettings({ ...saved, backup_secondary_dir: folder });
+      await api.createSecondaryBackup();
+      await reload();
+      notify("Secondary backup created");
+    } catch (e) {
+      setActionError(String(e));
+    }
+  }
+
   if (!settings) return <section className="full-pane">Loading settings…</section>;
 
   return (
     <section className="full-pane">
-      <h2>Settings, Backups & Export</h2>
-      <p className="muted">Vault folder: {status.data_dir}</p>
+      <h2>Settings and backups</h2>
       {actionError && <div className="error">{actionError}</div>}
-      {status.os?.notice && <div className="notice">{status.os.notice}</div>}
-      <div className="notice">
-        Stolen-laptop model: Windows login + DPAPI Secret Key + Master Password. BitLocker is helpful when present, but Strongbox does not depend on it. Windows 10 Home often has no BitLocker. Strongbox does not claim to survive malware running as you.
-      </div>
       {health?.warnings.map((warning) => <div key={warning} className="notice">{warning}</div>)}
-      <label>Auto-lock after minutes
-        <input type="number" min={1} value={settings.auto_lock_minutes}
-          onChange={(e) => setSettings({ ...settings, auto_lock_minutes: Number(e.target.value) })} />
-      </label>
-      <label>Clipboard clear seconds
-        <input type="number" min={5} value={settings.clipboard_clear_seconds}
-          onChange={(e) => setSettings({ ...settings, clipboard_clear_seconds: Number(e.target.value) })} />
-      </label>
+
+      <div className="card">
+      <h3>General</h3>
+      <div className="pair">
+        <NumberField label="Auto-lock after minutes" min={1} value={settings.auto_lock_minutes} onChange={(auto_lock_minutes) => setSettings({ ...settings, auto_lock_minutes })} />
+        <NumberField label="Clear the clipboard after seconds" min={5} value={settings.clipboard_clear_seconds} onChange={(clipboard_clear_seconds) => setSettings({ ...settings, clipboard_clear_seconds })} />
+      </div>
       <label>Quick-search shortcut
         <input value={settings.quick_search_shortcut}
           onChange={(e) => setSettings({ ...settings, quick_search_shortcut: e.target.value })} />
       </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.totp_enabled}
-          onChange={(e) => {
-            const enabled = e.target.checked;
-            setSettings({ ...settings, totp_enabled: enabled });
-            setTotpWarning(enabled);
-          }}
-        />
-        Enable two-factor (TOTP) codes
-      </label>
+      <Check label="Enable two-factor (TOTP) codes" checked={settings.totp_enabled} onChange={(totp_enabled) => { setSettings({ ...settings, totp_enabled }); setTotpWarning(totp_enabled); }} />
       {totpWarning && (
         <div className="notice">
           Do not store 2FA codes for your email or bank in the same vault as those passwords. If this vault is unlocked, both secrets are available together.
         </div>
       )}
-      <label>Primary backup folder
-        <input value={settings.backup_primary_dir} placeholder="Default vault backups folder"
-          onChange={(e) => setSettings({ ...settings, backup_primary_dir: e.target.value })} />
-      </label>
-      <label>Secondary / unplugged backup folder
-        <input value={settings.backup_secondary_dir} placeholder="USB or offline drive folder"
-          onChange={(e) => setSettings({ ...settings, backup_secondary_dir: e.target.value })} />
-      </label>
-      <label>Keep last backups
-        <input type="number" min={14} value={settings.backup_keep}
-          onChange={(e) => setSettings({ ...settings, backup_keep: Number(e.target.value) })} />
-      </label>
-      <p className="muted">Default global shortcut is Ctrl+Shift+Space. Saving settings re-registers it immediately. Ctrl+K also opens Quick Search inside the app.</p>
+      <FolderField label="Backup folder" value={settings.backup_primary_dir} placeholder="Inside the vault folder" onChange={(backup_primary_dir) => setSettings({ ...settings, backup_primary_dir })} />
+      <FolderField label="Second backup folder" value={settings.backup_secondary_dir} placeholder="For example, on a USB drive" onChange={(backup_secondary_dir) => setSettings({ ...settings, backup_secondary_dir })} />
+      <NumberField label="Backups to keep" min={14} value={settings.backup_keep} onChange={(backup_keep) => setSettings({ ...settings, backup_keep })} />
+      <p className="muted">The shortcut opens Quick Search from anywhere. Inside Strongbox, Ctrl+K does the same.</p>
       <div className="row">
-        <button onClick={() => api.updateSettings(settings).then(() => notify("Settings saved"))}>Save settings</button>
+        <button onClick={() => { setActionError(""); api.updateSettings(settings).then(() => notify("Settings saved")).catch((e) => setActionError(String(e))); }}>Save settings</button>
+      </div>
       </div>
 
-      <EmergencyKitSettings notify={notify} />
-
-      <h3>Change Master Password</h3>
-      <PasswordChangeForm notify={notify} />
-
+      <div className="card">
       <h3>Encrypted backups</h3>
       <p className="muted">Keep a backup off this disk if you can, for example a USB drive. Restore on a new PC needs the Secret Key and Master Password.</p>
       <div className="row">
@@ -1242,7 +1217,7 @@ function SettingsPane({
           setActionError("");
           api.createBackup().then(() => reload()).then(() => notify("Primary backup created and verified")).catch((e) => setActionError(String(e)));
         }}>Create primary backup</button>
-        <button className="ghost" onClick={() => api.createSecondaryBackup().then(() => reload()).then(() => notify("Secondary backup created")).catch((e) => notify(String(e)))}>Update secondary backup</button>
+        <button className="ghost" onClick={updateSecondary}>Update secondary backup</button>
         <button className="ghost" onClick={async () => {
           if (!isTauri()) return;
           const path = await save({ defaultPath: "strongbox-export.sbx", filters: [{ name: "Strongbox encrypted export", extensions: ["sbx"] }] });
@@ -1252,7 +1227,7 @@ function SettingsPane({
           }
         }}>Export encrypted archive</button>
         <button className="ghost" onClick={async () => {
-          if (!(await confirmDialog("Export a PLAIN CSV? This file is unencrypted and contains every password."))) return;
+          if (!(await confirmDialog("Export a PLAIN CSV? This file is unencrypted and contains every password.", { okLabel: "Export", danger: true }))) return;
           if (!isTauri()) return;
           const path = await save({ defaultPath: "strongbox-export.csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
           if (path) {
@@ -1268,7 +1243,7 @@ function SettingsPane({
                 }
                 result = await api.exportPlaintextCsv(path, true);
               }
-              window.alert(result.warning);
+              if (result.warning) await request({ kind: "ask", message: result.warning, okOnly: true });
               if (result.skipped_items && result.skipped_items.length > 0) {
                 setActionError(`Skipped damaged items: ${result.skipped_items.map((item) => `${item.title} (${item.id})`).join(", ")}`);
               }
@@ -1296,13 +1271,37 @@ function SettingsPane({
           onRestore();
         }}>Restore backup…</button>
       </div>
-      {backups.map((b) => (
-        <div key={b.path} className="health-row">
-          <span>{b.file_name}</span>
-          <span className="muted">{Math.round(b.size_bytes / 1024)} KB</span>
+      {backups.length > 0 && (
+        <div className="rows">
+          {backups.map((b) => (
+            <div key={b.path} className="health-row">
+              <span className="mono">{b.file_name}</span>
+              <span className="muted">{Math.round(b.size_bytes / 1024)} KB</span>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
+      </div>
+
+      <EmergencyKitSettings notify={notify} />
+      <PasswordChangeForm notify={notify} />
+
+      <div className="card">
+        <h3>About this vault</h3>
+        <p className="muted">Your vault is on this PC only. It needs your Master Password and the Secret Key kept for your user account. It can't protect you from harmful programs running while it's unlocked.</p>
+        <p className="muted path">{status.data_dir}</p>
+        <div className="row"><button className="ghost" onClick={() => api.quit()}>Quit Strongbox</button></div>
+      </div>
     </section>
+  );
+}
+
+function FolderField({ label, value, placeholder, onChange }: { label: string; value: string; placeholder: string; onChange: (value: string) => void }) {
+  return (
+    <div className="row fill bottom">
+      <label>{label}<input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} /></label>
+      <button className="ghost" type="button" aria-label={`Choose ${label.toLowerCase()}`} onClick={async () => { const folder = await open({ directory: true, title: label }); if (folder) onChange(folder); }}>Choose…</button>
+    </div>
   );
 }
 
@@ -1384,7 +1383,7 @@ function EmergencyKitSettings({ notify }: { notify: (m: string) => void }) {
   }
 
   return (
-    <div className="preview">
+    <div className="card">
       <h3>Emergency Kit</h3>
       <p className="muted">Re-enter your Master Password to view, save, or print the Emergency Kit again. Strongbox saves one PDF to a folder you choose.</p>
       <p className="muted">Do not save the kit in OneDrive, Dropbox, Google Drive, or a synced Documents folder.</p>
@@ -1398,7 +1397,7 @@ function EmergencyKitSettings({ notify }: { notify: (m: string) => void }) {
       {warning && <div className="notice">{warning}</div>}
       {error && <div className="error">{error}</div>}
       {kit && (
-        <div>
+        <div className="card-part">
           <p className="muted">Vault ID: {kit.vault_id}</p>
           <div className="secret-key">{kit.secret_key}</div>
           <button className="ghost" type="button" onClick={() => { setKit(null); setMasterPassword(""); }}>Hide Emergency Kit</button>
@@ -1435,7 +1434,7 @@ function PasswordChangeForm({ notify }: { notify: (m: string) => void }) {
 
   async function submit() {
     setError("");
-    const checked = strength ?? await api.passwordStrength(newPassword);
+    const checked = await api.passwordStrength(newPassword);
     if (!checked.accepted) {
       setError(checked.message);
       return;
@@ -1460,26 +1459,26 @@ function PasswordChangeForm({ notify }: { notify: (m: string) => void }) {
   }
 
   return (
-    <div className="preview">
+    <div className="card">
+      <h3>Change Master Password</h3>
       <PasswordField label="Current Master Password" value={currentPassword} onChange={setCurrentPassword} show={show} onShow={setShow} />
       <PasswordField label="New Master Password" value={newPassword} onChange={setNewPassword} show={show} onShow={setShow} />
       <StrengthMeter strength={strength} />
-      <button className="ghost" type="button" onClick={fillDiceware}>Generate 6-word passphrase</button>
       <PasswordField label="Confirm new Master Password" value={confirm} onChange={setConfirm} show={show} onShow={setShow} />
-      <label className="check">
-        <input type="checkbox" checked={rotateVaultKey} onChange={(e) => setRotateVaultKey(e.target.checked)} />
-        Change the vault key too
-      </label>
+      <Check label="Change the vault key too" checked={rotateVaultKey} onChange={setRotateVaultKey} />
       <p className="muted">
         Leave this off to keep the same vault key and only wrap it with the new Master Password.
         Turn it on to create a new vault key and re-encrypt the vault. Without a new vault key, someone who has an old backup, your Secret Key, and the old Master Password can recover the vault key and open the current vault.
       </p>
       {error && <div className="error">{error}</div>}
-      <button onClick={submit}>Change Master Password</button>
+      <div className="row">
+        <button onClick={submit}>Change Master Password</button>
+        <button className="ghost" type="button" onClick={fillDiceware}>Generate 6-word passphrase</button>
+      </div>
       <p className="muted">Backups made before a Master Password change still open with the OLD Master Password.</p>
-      <button className="ghost" onClick={() => api.refreshBackupsAfterPasswordChange().then(() => notify("Fresh backup created and old backups deleted")).catch((e) => setError(String(e)))}>
+      <div className="row"><button className="ghost" onClick={() => api.refreshBackupsAfterPasswordChange().then(() => notify("Fresh backup created and old backups deleted")).catch((e) => setError(String(e)))}>
         Create fresh backup and delete old ones
-      </button>
+      </button></div>
     </div>
   );
 }
@@ -1501,14 +1500,6 @@ function ImportModal({ onClose, onImported }: { onClose: () => void; onImported:
   const [error, setError] = useState("");
   const [csvPath, setCsvPath] = useState<string | null>(null);
   const [importedMessage, setImportedMessage] = useState("");
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   async function pick() {
     setError("");
@@ -1549,7 +1540,7 @@ function ImportModal({ onClose, onImported }: { onClose: () => void; onImported:
 
   async function deleteCsv() {
     if (!csvPath) return;
-    const confirmed = await confirmDialog("Delete the plaintext CSV file now? This cannot be undone. On an SSD, delete does not guarantee forensic erasure.");
+    const confirmed = await confirmDialog("Delete the plaintext CSV file now? This cannot be undone. On an SSD, delete does not guarantee forensic erasure.", { okLabel: "Delete file", danger: true });
     if (!confirmed) return;
     try {
       await api.deleteImportCsv(csvPath);
@@ -1560,11 +1551,16 @@ function ImportModal({ onClose, onImported }: { onClose: () => void; onImported:
   }
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal">
-        <div className="modal-body">
-          <div className="eyebrow">Import</div>
-          <h2>Bring passwords in</h2>
+    <Dialog
+      title="Import passwords"
+      onClose={onClose}
+      actions={<>
+        {!importedMessage && <button className="ghost" onClick={onClose}>Cancel</button>}
+        {importedMessage && <button className="ghost" onClick={() => onImported(importedMessage)}>Keep CSV for now</button>}
+        {!importedMessage && <button disabled={!preview} onClick={commit}>Import into vault</button>}
+        {importedMessage && csvPath && <button className="danger" onClick={deleteCsv}>Delete CSV file</button>}
+      </>}
+    >
           <p className="muted">CSV exports stay on this PC. Review the preview before anything is written to the vault.</p>
           <div className="format-chips">
             <span>Chrome / Google</span>
@@ -1588,13 +1584,7 @@ function ImportModal({ onClose, onImported }: { onClose: () => void; onImported:
               {preview.duplicates.length > 0 && (
                 <p className="muted">Duplicate: {preview.duplicates.map((d) => d.title).join(", ")}</p>
               )}
-              <label>Duplicate handling
-                <select value={policy} onChange={(e) => setPolicy(e.target.value as DuplicatePolicy)}>
-                  <option value="skip">Skip duplicates</option>
-                  <option value="overwrite">Overwrite duplicates</option>
-                  <option value="keep_both">Keep both</option>
-                </select>
-              </label>
+              <Select<DuplicatePolicy> label="Duplicate handling" value={policy} onChange={setPolicy} options={[["skip", "Skip duplicates"], ["overwrite", "Overwrite duplicates"], ["keep_both", "Keep both"]]} />
             </div>
           )}
           {importedMessage && (
@@ -1603,15 +1593,7 @@ function ImportModal({ onClose, onImported }: { onClose: () => void; onImported:
             </div>
           )}
           {error && <div className="error">{error}</div>}
-        </div>
-        <div className="row modal-actions">
-          {!importedMessage && <button disabled={!preview} onClick={commit}>Import into vault</button>}
-          {importedMessage && csvPath && <button className="danger" onClick={deleteCsv}>Delete CSV file</button>}
-          {importedMessage && <button className="ghost" onClick={() => onImported(importedMessage)}>Keep CSV for now</button>}
-          {!importedMessage && <button className="ghost" onClick={onClose}>Cancel</button>}
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -1631,38 +1613,33 @@ function GeneratorModal({ onClose, notify }: { onClose: () => void; notify: (m: 
   const summary = useMemo(() => options.passphrase ? `${options.word_count} words` : `${options.length} characters`, [options]);
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal">
-        <div className="eyebrow">Generator</div>
-        <h2>Password generator</h2>
-        <div className="secret-key">{value || "…"}</div>
+    <Dialog
+      title="Password generator"
+      size="small"
+      onClose={onClose}
+      actions={<>
+        <button className="ghost" onClick={onClose}>Close</button>
+        <button className="ghost" onClick={generate}>Generate</button>
+        <button data-first onClick={() => api.copyGenerated(value).then(() => notify("Generated secret copied"))}>Copy</button>
+      </>}
+    >
+        <div className="secret-key generated">{value || "…"}</div>
         <p className="muted">{summary}</p>
-        <label className="check">
-          <input type="checkbox" checked={options.passphrase} onChange={(e) => setOptions({ ...options, passphrase: e.target.checked })} />
-          Memorable passphrase
-        </label>
+        <Check label="Memorable passphrase" checked={options.passphrase} onChange={(passphrase) => setOptions({ ...options, passphrase })} />
         {options.passphrase ? (
-          <label>Word count
-            <input type="number" min={3} max={12} value={options.word_count} onChange={(e) => setOptions({ ...options, word_count: Number(e.target.value) })} />
-          </label>
+          <NumberField label="Word count" min={3} max={12} value={options.word_count} onChange={(word_count) => setOptions({ ...options, word_count })} />
         ) : (
           <>
-            <label>Length
-              <input type="number" min={8} max={128} value={options.length} onChange={(e) => setOptions({ ...options, length: Number(e.target.value) })} />
-            </label>
-            <label className="check"><input type="checkbox" checked={options.uppercase} onChange={(e) => setOptions({ ...options, uppercase: e.target.checked })} /> Uppercase</label>
-            <label className="check"><input type="checkbox" checked={options.lowercase} onChange={(e) => setOptions({ ...options, lowercase: e.target.checked })} /> Lowercase</label>
-            <label className="check"><input type="checkbox" checked={options.numbers} onChange={(e) => setOptions({ ...options, numbers: e.target.checked })} /> Numbers</label>
-            <label className="check"><input type="checkbox" checked={options.symbols} onChange={(e) => setOptions({ ...options, symbols: e.target.checked })} /> Symbols</label>
+            <NumberField label="Length" min={8} max={128} value={options.length} onChange={(length) => setOptions({ ...options, length })} />
+            <div className="pair">
+              <Check label="Uppercase" checked={options.uppercase} onChange={(uppercase) => setOptions({ ...options, uppercase })} />
+              <Check label="Lowercase" checked={options.lowercase} onChange={(lowercase) => setOptions({ ...options, lowercase })} />
+              <Check label="Numbers" checked={options.numbers} onChange={(numbers) => setOptions({ ...options, numbers })} />
+              <Check label="Symbols" checked={options.symbols} onChange={(symbols) => setOptions({ ...options, symbols })} />
+            </div>
           </>
         )}
-        <div className="row">
-          <button onClick={generate}>Generate</button>
-          <button className="ghost" onClick={() => api.copyGenerated(value).then(() => notify("Generated secret copied"))}>Copy</button>
-          <button className="ghost" onClick={onClose}>Close</button>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 

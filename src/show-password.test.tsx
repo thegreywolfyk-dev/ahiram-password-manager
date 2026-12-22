@@ -13,7 +13,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => undefined }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: async () => null, save: async () => null, confirm: async () => true }));
+vi.mock("./dialogs", () => ({ open: async () => null, save: async () => null, confirm: async () => true }));
 
 beforeEach(() => { (window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__ = {}; });
 afterEach(cleanup);

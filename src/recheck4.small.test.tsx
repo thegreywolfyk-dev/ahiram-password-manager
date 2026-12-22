@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args),
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => undefined }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: async () => null, save: async () => null, confirm: async () => true }));
+vi.mock("./dialogs", () => ({ open: async () => null, save: async () => null, confirm: async () => true }));
 
 const has = { has_password: true, has_notes: false, has_totp: false, has_card_number: false, has_card_cvv: false, has_card_pin: false, has_api_key: false, has_api_secret: false, has_license_key: false };
 let item = { id: "item-1", category: "login", favorite: false, created_at: 1, updated_at: 1, title: "Demo Login", username: "old-user", url: "https://example.test", notes: "", tags: ["work"], cardholder: "", card_expiry: "" };

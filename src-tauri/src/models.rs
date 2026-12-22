@@ -355,6 +355,8 @@ impl VaultItem {
             "notes" => self.payload.notes.as_str(),
             "username" => self.payload.username.as_str(),
             "url" => self.payload.url.as_str(),
+            "cardholder" => self.payload.cardholder.as_str(),
+            "card_expiry" => self.payload.card_expiry.as_str(),
             _ => return None,
         };
         Some(value)

@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("@tauri-apps/api/event", () => ({
   listen: async () => () => undefined,
 }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({
+vi.mock("./dialogs", () => ({
   open: async () => "C:\\Backups\\strongbox-backup-1.db",
   save: async () => null,
   confirm: (...args: unknown[]) => confirmDialog(...args),

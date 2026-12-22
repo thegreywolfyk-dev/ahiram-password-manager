@@ -7,6 +7,7 @@ pub mod db;
 pub mod emergency_kit;
 pub mod error;
 pub mod export;
+pub mod files;
 pub mod generator;
 pub mod header;
 pub mod dpapi;
@@ -25,8 +26,7 @@ pub mod wordlist;
 
 use std::sync::Arc;
 
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::{MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, LogicalSize, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -53,12 +53,12 @@ pub fn run() {
                 })
                 .build(),
         )
-        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
                         show_main_window(app);
+                        let _ = app.emit("open-quick-search", ());
                     }
                 })
                 .build(),
@@ -75,39 +75,16 @@ pub fn run() {
             protect_window_from_capture(app.handle());
             fit_main_window_to_work_area(app.handle());
 
-            let show = MenuItem::with_id(app, "show", "Open Strongbox", true, None::<&str>)?;
-            let lock = MenuItem::with_id(app, "lock", "Lock vault", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &lock, &quit])?;
-
-            let vault_for_tray = vault_for_setup.clone();
-            let _tray = TrayIconBuilder::new()
-                .menu(&menu)
-                .tooltip("Strongbox")
-                .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "show" => show_main_window(app),
-                    "lock" => {
-                        vault_for_tray.lock().lock();
-                        let _ = app.emit("vault-locked", ());
-                        show_main_window(app);
-                    }
-                    "quit" => {
-                        crate::vault::prepare_for_exit(&vault_for_tray);
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_main_window(tray.app_handle());
-                    }
-                })
-                .build(app)?;
+            // No Windows menu here: any click opens the window. Lock and Quit are inside the app.
+            let mut tray = TrayIconBuilder::new().on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click { button_state: MouseButtonState::Up, .. } = event {
+                    show_main_window(tray.app_handle());
+                }
+            });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
 
             let shortcut = vault_for_setup
                 .lock()
@@ -120,8 +97,11 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
+                // X keeps the app ready for its shortcut, but never leaves the vault open behind it.
                 api.prevent_close();
                 let _ = window.hide();
+                window.state::<AppState>().vault.lock().lock();
+                let _ = window.emit("vault-locked", ());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -169,6 +149,8 @@ pub fn run() {
             commands::seed_demo_items,
             commands::preview_sample_import,
             commands::open_emergency_kit,
+            commands::list_folder,
+            commands::quit_app,
         ])
         .build(tauri::generate_context!())
         .expect("error while running Strongbox")

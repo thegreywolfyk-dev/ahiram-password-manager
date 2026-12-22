@@ -168,6 +168,68 @@ export function IconVault(props: IconProps) {
   );
 }
 
+export function IconTrash(props: IconProps) {
+  return <Svg {...props}><path d="M5 7h14M10 4h4M7 7l.8 11.2A2 2 0 0 0 9.8 20h4.4a2 2 0 0 0 2-1.8L17 7M10.5 11v5M13.5 11v5" /></Svg>;
+}
+
+export function IconSpark(props: IconProps) {
+  return <Svg {...props}><path d="M12 4l1.7 5.3L19 11l-5.3 1.7L12 18l-1.7-5.3L5 11l5.3-1.7zM18.5 16.5v4M16.5 18.5h4" /></Svg>;
+}
+
+export function IconTag(props: IconProps) {
+  return <Svg {...props}><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h5.6a2 2 0 0 1 1.4.6l7 7a2 2 0 0 1 0 2.8l-5.1 5.1a2 2 0 0 1-2.8 0l-7-7A2 2 0 0 1 4 11.1z" /><circle cx="8.5" cy="8.5" r="1" /></Svg>;
+}
+
+export function IconFolder(props: IconProps) {
+  return <Svg {...props}><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 9.5V17a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17z" /></Svg>;
+}
+
+export function IconFile(props: IconProps) {
+  return <Svg {...props}><path d="M7 4h7l4.5 4.5V18.5A1.5 1.5 0 0 1 17 20H7a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 7 4zM14 4v4.5h4.5" /></Svg>;
+}
+
+export function IconArrowUp(props: IconProps) {
+  return <Svg {...props}><path d="M12 19V5M6 11l6-6 6 6" /></Svg>;
+}
+
+export function IconChevron(props: IconProps) {
+  return <Svg {...props}><path d="m7 10 5 5 5-5" /></Svg>;
+}
+
+export function IconCheck(props: IconProps) {
+  return <Svg {...props}><path d="m5.5 12.5 4 4 9-9" /></Svg>;
+}
+
+export function IconMinimize(props: IconProps) {
+  return <Svg {...props}><path d="M6 12h12" /></Svg>;
+}
+
+export function IconMaximize(props: IconProps) {
+  return <Svg {...props}><rect x="6.5" y="6.5" width="11" height="11" rx="2" /></Svg>;
+}
+
+export function IconClose(props: IconProps) {
+  return <Svg {...props}><path d="m7 7 10 10M17 7 7 17" /></Svg>;
+}
+
+/** Strongbox's own mark: a round safe door with a keyhole. Same drawing as src-tauri/icons/logo.svg. */
+export function Logo({ size = 36 }: { size?: number }) {
+  return (
+    <svg className="logo" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+      <defs>
+        <linearGradient id="logo-back" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#17a08c" />
+          <stop offset="1" stopColor="#075e55" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" rx="16" fill="url(#logo-back)" />
+      <circle cx="32" cy="32" r="19" fill="none" stroke="#fff" strokeWidth="5" />
+      <path d="M32 8v6M32 50v6M8 32h6M50 32h6" stroke="#fff" strokeWidth="5" strokeLinecap="round" />
+      <path d="M32 23a6 6 0 0 0-3 11.2L27.5 41h9L35 34.2A6 6 0 0 0 32 23z" fill="#fff" />
+    </svg>
+  );
+}
+
 export function CategoryIcon({ category, size = 16 }: { category: Category; size?: number }) {
   if (category === "card") return <IconCard size={size} />;
   if (category === "api_key") return <IconKey size={size} />;

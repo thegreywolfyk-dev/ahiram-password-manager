@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("@tauri-apps/api/event", () => ({
   listen: async () => () => undefined,
 }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({
+vi.mock("./dialogs", () => ({
   open: (...args: unknown[]) => openDialog(...args),
   save: async () => null,
   confirm: async () => true,

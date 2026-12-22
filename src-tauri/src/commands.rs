@@ -313,6 +313,17 @@ pub fn preview_sample_import(state: State<AppState>) -> AppResult<ImportPreview>
 }
 
 #[tauri::command]
+pub fn list_folder(path: Option<String>, extensions: Vec<String>) -> AppResult<crate::files::FolderView> {
+    crate::files::list_folder(path.as_deref(), &extensions)
+}
+
+#[tauri::command]
+pub fn quit_app(app: AppHandle, state: State<AppState>) {
+    crate::vault::prepare_for_exit(&state.vault);
+    app.exit(0);
+}
+
+#[tauri::command]
 pub fn open_emergency_kit(state: State<AppState>, master_password: Option<String>) -> AppResult<String> {
     let vault = state.vault.lock();
     if let Some(password) = master_password.as_deref().filter(|value| !value.is_empty()) {
@@ -479,7 +490,6 @@ pub fn focus_existing_instance(window: Option<&dyn FocusableWindow>) {
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         focus_existing_instance(Some(&window));
-        let _ = app.emit("open-quick-search", ());
     }
 }
 

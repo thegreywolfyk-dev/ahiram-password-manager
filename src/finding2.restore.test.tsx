@@ -14,7 +14,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 const confirmDialog = vi.fn();
 
-vi.mock("@tauri-apps/plugin-dialog", () => ({
+vi.mock("./dialogs", () => ({
   open: (...args: unknown[]) => openDialog(...args),
   save: async () => null,
   confirm: (...args: unknown[]) => confirmDialog(...args),
