@@ -156,6 +156,9 @@ button.select-button:hover:not(:disabled) { background: var(--field); border-col
 .pick-list { display: grid; align-content: start; gap: 4px; height: 240px; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 12px; }
 .pick-list .check { min-height: 32px; padding: 0 8px; border-radius: 8px; }
 .pick-list .check:hover { background: color-mix(in srgb, var(--soft) 45%, transparent); }
+.pick-list.asks { height: auto; max-height: 176px; }
+.asked { display: grid; gap: 4px; padding: 16px; background: var(--bg); border-radius: 12px; overflow-wrap: anywhere; }
+.asked > strong { font-size: 16px; }
 .pick-list.short { height: 176px; }
 .codes { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; }
 .codes-head { display: flex; align-items: center; justify-content: space-between; min-height: 54px; padding: 7px 7px 7px 16px; }

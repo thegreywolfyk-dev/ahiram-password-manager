@@ -78,6 +78,17 @@ export interface CreateVaultResult {
   created_at: string;
 }
 
+/** What Claude asks, and the logins or cards that fit. */
+export interface ClaudeRequest {
+  id: number;
+  card: boolean;
+  page: string;
+  path: string;
+  host: string;
+  note: string;
+  choices: { id: string; title: string; detail: string }[];
+}
+
 export interface ItemSummary {
   id: string;
   category: Category;

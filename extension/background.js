@@ -32,7 +32,13 @@ async function ask(message) {
   const { token = "" } = await chrome.storage.local.get("token");
   const id = ++sent;
   clearTimeout(idle);
-  idle = setTimeout(() => { port?.disconnect(); port = null; }, 25000);
+  idle = setTimeout(() => {
+    port?.disconnect();
+    port = null;
+    // Closing it ourselves gives no notice, so answer whoever is still waiting.
+    for (const done of waiting.values()) done({ error: "not_running" });
+    waiting.clear();
+  }, 25000);
   return new Promise((done) => {
     waiting.set(id, done);
     connect().postMessage({ ...message, id, token });
@@ -55,6 +61,12 @@ async function fromPage(message, tab, url, frame) {
   // A page can hold frames of other companies, such as the card boxes of a payment service.
   // Those may only ask for a card. Logins are for the page itself.
   const cardKey = `card-${tab}`;
+  if (message.cmd === "job") {
+    // Tells Strongbox which page is in front, in case Claude asked for it. The person decides in the Strongbox window.
+    const kind = message.kind === "card" ? "card" : "login";
+    if (frame !== 0 && kind !== "card") return { error: "Unknown request" };
+    return ask({ cmd: "job", kind, tab, url: frame === 0 ? url : String(message.top), host: new URL(url).hostname, path: String(message.path), password: Boolean(message.password) });
+  }
   if (message.cmd === "cards") {
     const reply = await ask({ cmd: "cards" });
     if (reply.error === "not_paired" || reply.error === "not_installed" || reply.items?.length === 0) return {};

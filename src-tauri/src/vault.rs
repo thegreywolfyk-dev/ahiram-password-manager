@@ -69,6 +69,8 @@ pub struct VaultService {
     boot_id_override: Option<i64>,
     now_override: Option<i64>,
     restore_recovery_notice: Option<String>,
+    /// Goes up with every lock, so that nothing allowed before a lock still counts after it.
+    pub locks: u64,
 }
 
 impl VaultService {
@@ -91,6 +93,7 @@ impl VaultService {
             boot_id_override: None,
             now_override: None,
             restore_recovery_notice,
+            locks: 0,
         }
     }
 
@@ -283,6 +286,7 @@ impl VaultService {
     /// Wipe the keys first. Windows gives an app about two seconds before sleep, so nothing
     /// that can wait, such as a busy clipboard, may come before this.
     pub fn lock(&mut self) {
+        self.locks += 1;
         if let Some(conn) = self.conn.take() {
             let _ = db::checkpoint(&conn);
         }
@@ -569,13 +573,27 @@ impl VaultService {
 
     /// The fingerprint of the key the Chrome extension holds. Kept inside the encrypted vault.
     pub fn chrome_token(&self) -> AppResult<Option<String>> {
-        self.require_unlocked()?;
-        db::get_value(self.conn.as_ref().ok_or(AppError::Locked)?, "chrome_token")
+        self.value("chrome_token")
     }
 
     pub fn set_chrome_token(&mut self, hash: Option<&str>) -> AppResult<()> {
+        self.set_value("chrome_token", hash)
+    }
+
+    pub fn value(&self, key: &str) -> AppResult<Option<String>> {
         self.require_unlocked()?;
-        db::set_value(self.conn.as_ref().ok_or(AppError::Locked)?, "chrome_token", hash)
+        db::get_value(self.conn.as_ref().ok_or(AppError::Locked)?, key)
+    }
+
+    pub fn set_value(&mut self, key: &str, value: Option<&str>) -> AppResult<()> {
+        self.require_unlocked()?;
+        db::set_value(self.conn.as_ref().ok_or(AppError::Locked)?, key, value)
+    }
+
+    /// The last four digits, to tell cards apart.
+    pub fn card_ends(&self, id: &str) -> AppResult<String> {
+        let digits: String = self.get_item(id)?.payload.card_number.chars().filter(char::is_ascii_digit).collect();
+        Ok(digits[digits.len().saturating_sub(4)..].to_string())
     }
 
     pub fn all_tags(&self) -> AppResult<Vec<String>> {

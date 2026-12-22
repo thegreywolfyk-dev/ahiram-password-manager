@@ -28,7 +28,7 @@ fn setup() -> (tempfile::TempDir, Arc<SharedVault>, Browser) {
     vault.save_item(login("Example", "https://accounts.example.com/signin", "ada", "Made-up-One-1!")).unwrap();
     vault.save_item(login("Other", "https://other.test", "ada", "Made-up-Two-2!")).unwrap();
     let vault = Arc::new(Mutex::new(vault));
-    let browser = Browser::new(vault.clone(), || ());
+    let browser = Browser::new(vault.clone(), |_| ());
     (dir, vault, browser)
 }
 
@@ -170,4 +170,130 @@ fn logins_can_be_put_in_a_group_and_taken_out_again() {
     assert!(vault.list_items(None, None, None, false).unwrap().iter().all(|i| i.group == "My things"), "a failed change changes nothing");
     vault.set_group(&ids[..1], "").unwrap();
     assert_eq!(vault.list_items(None, None, None, false).unwrap().iter().filter(|i| i.group.is_empty()).count(), 1);
+}
+
+#[test]
+fn claude_can_ask_but_only_the_person_can_allow() {
+    let (_dir, vault, browser) = setup();
+    let claude = |op: &str, more: Value| {
+        let mut message = json!({ "cmd": "claude", "op": op });
+        message.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        send(&browser, message)
+    };
+    let start = |site: &str| claude("start", json!({ "kind": "login", "site": site, "note": "to check the billing page" }));
+    assert!(!start("example.com")["error"].is_null(), "off until the person turns it on");
+    vault.lock().set_value("claude", Some("1")).unwrap();
+    assert!(!start("example.com")["error"].is_null(), "and Chrome must be connected");
+    let token = connect(&browser);
+    for bad in ["", "com", "file:///C:/x", "http://example.com", "not a site"] {
+        assert!(!start(bad)["error"].is_null(), "{bad}");
+    }
+    let page = |tab: i64, url: &str, password: bool| {
+        send(&browser, json!({ "cmd": "job", "kind": "login", "tab": tab, "url": url, "host": "x", "password": password, "token": token }))
+    };
+    let state = |job: &Value| claude("wait", json!({ "job": job }))["state"].as_str().unwrap().to_string();
+
+    let job = start("example.com")["job"].clone();
+    assert_eq!(start("example.com")["job"], job, "asking twice is one request");
+    assert!(!start("other.test")["error"].is_null(), "one request at a time");
+    page(1, "https://example.com.evil.net", true);
+    page(1, "https://other.test", true);
+    assert_eq!(state(&job), "looking", "another site doesn't count");
+    let own = "https://accounts.example.com";
+    assert_eq!(page(3, own, true), json!({ "id": null, "asked": true }), "nothing before an answer");
+    assert_eq!(state(&job), "asking");
+
+    let asked = serde_json::to_value(browser.desk.request(&vault.lock()).unwrap()).unwrap();
+    assert_eq!((&asked["page"], &asked["note"]), (&json!("accounts.example.com"), &json!("to check the billing page")));
+    let choice = asked["choices"][0]["id"].as_str().unwrap().to_string();
+    let other = vault.lock().list_items(Some("other.test"), None, None, false).unwrap()[0].id.clone();
+    let id = asked["id"].as_u64().unwrap();
+    assert!(browser.desk.answer(&mut vault.lock(), id, Some(&other)).is_err(), "not a login of another site");
+    assert!(browser.desk.answer(&mut vault.lock(), id + 1, Some(&choice)).is_err());
+    browser.desk.answer(&mut vault.lock(), id, Some(&choice)).unwrap();
+
+    assert!(page(4, own, true)["login"].is_null(), "only the tab the person was shown");
+    assert!(!page(3, "https://other.test", true).to_string().contains("Made-up"), "and only that site");
+    assert_eq!(page(3, own, false)["login"], json!({ "username": "ada" }), "first page of two");
+    assert!(page(3, own, false)["login"].is_null(), "once");
+    assert_eq!(page(3, "https://login.example.com", true)["login"]["password"], "Made-up-One-1!");
+    assert!(page(3, own, true)["login"].is_null(), "a yes works once");
+    let told = claude("wait", json!({ "job": job }));
+    assert_eq!(told, json!({ "id": null, "state": "done" }), "Claude hears only that it is done");
+    assert_eq!(state(&job), "gone");
+
+    let job = start("example.com")["job"].clone();
+    page(3, own, true);
+    let asked = serde_json::to_value(browser.desk.request(&vault.lock()).unwrap()).unwrap();
+    browser.desk.answer(&mut vault.lock(), asked["id"].as_u64().unwrap(), None).unwrap();
+    assert!(page(3, own, true)["login"].is_null());
+    assert_eq!(state(&job), "denied");
+    assert!(!start("example.com")["error"].is_null(), "a no is not asked again at once");
+}
+
+#[test]
+fn nothing_allowed_before_a_lock_counts_after_it() {
+    let (_dir, vault, browser) = setup();
+    let token = connect(&browser);
+    vault.lock().set_value("claude", Some("1")).unwrap();
+    let start = || send(&browser, json!({ "cmd": "claude", "op": "start", "kind": "login", "site": "example.com", "note": "x\u{202e}y" }));
+    let page = || send(&browser, json!({ "cmd": "job", "kind": "login", "tab": 1, "url": "https://example.com", "host": "example.com", "path": "/login", "password": true, "token": token }));
+    let relock = || {
+        vault.lock().lock();
+        vault.lock().unlock(MASTER, None).unwrap();
+    };
+    start();
+    page();
+    let asked = serde_json::to_value(browser.desk.request(&vault.lock()).unwrap()).unwrap();
+    assert_eq!((&asked["path"], &asked["note"]), (&json!("/login"), &json!("x y")), "hidden marks are taken out");
+    relock();
+    assert!(browser.desk.request(&vault.lock()).unwrap().is_none(), "the question is gone");
+    assert!(browser.desk.answer(&mut vault.lock(), asked["id"].as_u64().unwrap(), asked["choices"][0]["id"].as_str()).is_err());
+
+    let job = start()["job"].clone();
+    page();
+    let asked = serde_json::to_value(browser.desk.request(&vault.lock()).unwrap()).unwrap();
+    browser.desk.answer(&mut vault.lock(), asked["id"].as_u64().unwrap(), asked["choices"][0]["id"].as_str()).unwrap();
+    relock();
+    assert!(page()["login"].is_null(), "an old yes gives nothing");
+    assert_eq!(send(&browser, json!({ "cmd": "claude", "op": "wait", "job": job }))["state"], "gone");
+}
+
+#[test]
+fn a_card_for_claude_goes_only_to_the_box_the_person_was_shown() {
+    let (_dir, vault, browser) = setup();
+    let token = connect(&browser);
+    vault.lock().set_value("claude", Some("1")).unwrap();
+    let item = VaultItem {
+        id: String::new(),
+        category: Category::Card,
+        favorite: false,
+        created_at: 0,
+        updated_at: 0,
+        unreadable: false,
+        payload: ItemPayload { title: "Spare".into(), card_number: "4242424242424242".into(), card_cvv: "123".into(), ..Default::default() },
+    };
+    let card = vault.lock().save_item(item).unwrap().id;
+    let started = send(&browser, json!({ "cmd": "claude", "op": "start", "kind": "card", "site": "shop.test", "note": "$20, a book" }));
+    let page = |url: &str, host: &str| send(&browser, json!({ "cmd": "job", "kind": "card", "tab": 1, "url": url, "host": host, "token": token }));
+    page("https://shop.test", "js.payco.test");
+    assert!(browser.desk.request(&vault.lock()).unwrap().is_none(), "waits for the other frames first");
+    std::thread::sleep(std::time::Duration::from_millis(3600));
+    page("https://shop.test", "js.payco.test");
+    let asked = serde_json::to_value(browser.desk.request(&vault.lock()).unwrap()).unwrap();
+    assert_eq!((&asked["host"], &asked["choices"][0]["detail"]), (&json!("js.payco.test"), &json!("4242")));
+    browser.desk.answer(&mut vault.lock(), asked["id"].as_u64().unwrap(), Some(&card)).unwrap();
+    assert!(page("https://shop.test", "ads.test")["card"].is_null(), "not another frame");
+    assert!(page("https://other.test", "js.payco.test")["card"].is_null(), "not another page");
+    assert_eq!(page("https://shop.test", "js.payco.test")["card"]["number"], "4242424242424242");
+    assert_eq!(page("https://shop.test", "js.payco.test")["card"]["code"], "123", "the code can be in a second frame of the same company");
+    std::thread::sleep(std::time::Duration::from_millis(4200));
+    assert!(page("https://shop.test", "js.payco.test")["card"].is_null(), "and then it is over");
+    let wait = |job: &Value| send(&browser, json!({ "cmd": "claude", "op": "wait", "job": job }));
+    assert_eq!(wait(&started["job"]), json!({ "id": null, "state": "done" }));
+
+    let started = send(&browser, json!({ "cmd": "claude", "op": "start", "kind": "card", "site": "shop.test", "note": "$20, a book" }));
+    page("https://shop.test", "ads.test");
+    page("https://shop.test", "js.payco.test");
+    assert_eq!(wait(&started["job"])["state"], "unsure", "never guesses between two companies");
 }

@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
 
+use crate::claude::Desk;
 use crate::error::{AppError, AppResult};
 use crate::generator;
 use crate::models::{Category, GeneratorOptions, ItemPayload, VaultItem};
@@ -43,25 +44,30 @@ pub struct ChromeStatus {
     pub connected: bool,
     /// A code is showing that nobody has used yet.
     pub waiting: bool,
+    /// Claude may ask for a sign-in.
+    pub claude: bool,
     pub folder: String,
+    pub program: String,
 }
 
 pub struct Browser {
     vault: Arc<SharedVault>,
     pairing: Mutex<Option<Pairing>>,
-    show: Box<dyn Fn() + Send + Sync>,
+    /// Shows the window. True when a request from Claude is waiting in it.
+    show: Box<dyn Fn(bool) + Send + Sync>,
+    pub desk: Desk,
 }
 
 fn hash(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
-fn text<'a>(message: &'a Value, key: &str) -> &'a str {
+pub(crate) fn text<'a>(message: &'a Value, key: &str) -> &'a str {
     message[key].as_str().unwrap_or("")
 }
 
 /// The logins of one site, best fit first.
-fn logins(vault: &VaultService, url: &str) -> AppResult<Vec<VaultItem>> {
+pub(crate) fn logins(vault: &VaultService, url: &str) -> AppResult<Vec<VaultItem>> {
     let mut found = Vec::new();
     for item in vault.list_items(None, Some("login"), None, false)? {
         if item.unreadable {
@@ -80,15 +86,19 @@ fn names(items: &[VaultItem]) -> Value {
 }
 
 impl Browser {
-    pub fn new(vault: Arc<SharedVault>, show: impl Fn() + Send + Sync + 'static) -> Self {
-        Self { vault, pairing: Mutex::new(None), show: Box::new(show) }
+    pub fn new(vault: Arc<SharedVault>, show: impl Fn(bool) + Send + Sync + 'static) -> Self {
+        Self { vault, pairing: Mutex::new(None), show: Box::new(show), desk: Desk::default() }
     }
 
     pub fn status(&self) -> AppResult<ChromeStatus> {
-        let folder = std::env::current_exe()?.with_file_name("extension");
-        let connected = self.vault.lock().chrome_token()?.is_some();
+        let program = std::env::current_exe()?;
+        let folder = program.with_file_name("extension");
+        let (connected, claude) = {
+            let vault = self.vault.lock();
+            (vault.chrome_token()?.is_some(), vault.value("claude")?.is_some())
+        };
         let waiting = self.pairing.lock().as_ref().is_some_and(|p| p.until > Instant::now());
-        Ok(ChromeStatus { connected, waiting, folder: folder.display().to_string() })
+        Ok(ChromeStatus { connected, waiting, claude, folder: folder.display().to_string(), program: program.display().to_string() })
     }
 
     /// Starts waiting for the extension. The person copies the code from this window into Chrome, so a
@@ -131,7 +141,7 @@ impl Browser {
     fn answer(&self, message: &Value) -> AppResult<Value> {
         let command = text(message, "cmd");
         if command == "show" {
-            (self.show)();
+            (self.show)(false);
             return Ok(json!({}));
         }
         let mut vault = self.vault.lock();
@@ -139,6 +149,14 @@ impl Browser {
         let known = vault.chrome_token()?;
         if command == "pair" {
             return self.pair(&mut vault, text(message, "code"));
+        }
+        if command == "claude" {
+            // Only asks. The answer comes from the person, in the window.
+            return match text(message, "op") {
+                "start" => self.desk.start(&vault, message),
+                "wait" => self.desk.wait(&vault, message),
+                _ => Err(AppError::msg("Unknown request")),
+            };
         }
         if known.as_deref() != Some(hash(text(message, "token")).as_str()) {
             return Ok(json!({ "error": "not_paired" }));
@@ -162,20 +180,22 @@ impl Browser {
             "cards" => {
                 let mut cards = Vec::new();
                 for item in vault.list_items(None, Some("card"), None, false)?.iter().filter(|i| !i.unreadable) {
-                    let card = vault.get_item(&item.id)?;
-                    let digits: String = card.payload.card_number.chars().filter(char::is_ascii_digit).collect();
-                    cards.push(json!({ "id": card.id, "title": card.payload.title, "ends": digits.get(digits.len().saturating_sub(4)..) }));
+                    cards.push(json!({ "id": item.id, "title": item.title, "ends": vault.card_ends(&item.id)? }));
                 }
                 Ok(json!({ "items": cards }))
             }
             "fill_card" => {
-                let item = vault.get_item(text(message, "item"))?;
-                if item.category != Category::Card || sites::name(url).is_none() {
-                    return Err(AppError::msg("Cards are filled on secure pages only."));
-                }
+                let details = card_details(&vault, text(message, "item"), url)?;
                 vault.touch();
-                let card = &item.payload;
-                Ok(json!({ "number": card.card_number.as_str(), "name": card.cardholder, "expiry": card.card_expiry, "code": card.card_cvv.as_str() }))
+                Ok(details)
+            }
+            "job" => {
+                let (reply, call) = self.desk.page(&mut vault, message)?;
+                drop(vault);
+                if call {
+                    (self.show)(true);
+                }
+                Ok(reply)
             }
             "check" => check(&vault, url, text(message, "username").trim(), text(message, "password")),
             "save" => {
@@ -199,12 +219,21 @@ impl Browser {
     }
 }
 
-fn own_login(vault: &VaultService, id: &str, url: &str) -> AppResult<VaultItem> {
+pub(crate) fn own_login(vault: &VaultService, id: &str, url: &str) -> AppResult<VaultItem> {
     let item = vault.get_item(id)?;
     if item.category != Category::Login || sites::fit(&item.payload.url, url).is_none() {
         return Err(AppError::msg("That login belongs to another site."));
     }
     Ok(item)
+}
+
+pub(crate) fn card_details(vault: &VaultService, id: &str, url: &str) -> AppResult<Value> {
+    let item = vault.get_item(id)?;
+    if item.category != Category::Card || sites::name(url).is_none() {
+        return Err(AppError::msg("Cards are filled on secure pages only."));
+    }
+    let card = &item.payload;
+    Ok(json!({ "number": card.card_number.as_str(), "name": card.cardholder, "expiry": card.card_expiry, "code": card.card_cvv.as_str() }))
 }
 
 /// Is a typed login new, changed, or already saved? Never says what the saved password is.
@@ -290,6 +319,14 @@ fn pipe_name() -> String {
 pub fn started_by_chrome() -> bool {
     std::env::args().any(|arg| arg == EXTENSION)
 }
+
+/// One question to the running app, from another copy of this program.
+pub(crate) fn ask_app(message: &Value) -> io::Result<Value> {
+    let reply = windows_link::ask(&pipe_name(), &serde_json::to_vec(message)?)?;
+    Ok(serde_json::from_slice(&reply)?)
+}
+
+pub(crate) use windows_link::start_app;
 
 /// Passes messages between Chrome and the running app until Chrome closes the link.
 pub fn run_host() {

@@ -78,6 +78,55 @@
     // Only after a real click or key press in this very frame, so an advert can't call up the cards by itself.
     if (!filling && cardPart(field) && visible(field) && navigator.userActivation.isActive) send({ cmd: "cards" });
   }, true);
+  // ---- Requests from Claude that the person allowed in the Strongbox window ----
+  const pageWords = () => `${location.hostname} ${location.pathname} ${document.title}`;
+  const signInPage = () => /(^|[^a-z])(log.?in|sign.?in|sso|auth|identifier)([^a-z]|$)/i.test(pageWords());
+  /** A lone password box can also be for signing up, or for confirming a deletion. */
+  const forSigningIn = (el) => signInPage() || !/sign.?up|regist|join|creat|delet|remov|confirm|chang|reset/i.test(`${pageWords()} ${(el.form?.innerText || "").slice(0, 600)}`);
+  /** Presses the sign-in button that goes with a box, once the page has made it ready. When in doubt it presses nothing. */
+  async function sendForm(el) {
+    const label = (b) => (b.innerText || b.value || b.getAttribute("aria-label") || "").trim();
+    const right = (b) => /^((sign|log).?in(?!.*\bwith\b).*|next|continue|submit)$/i.test(label(b));
+    const ready = (b) => b.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    for (let i = 0; i < 15; i++) {
+      let button;
+      // The nearest one around the box, so a "Sign in" at the top of the page isn't taken.
+      for (let place = el.parentElement; place && !button; place = place === el.form ? null : place.parentElement) {
+        const near = [...place.querySelectorAll("button, input[type=submit], [role=button]")].filter(ready);
+        button = near.find(right);
+        // Another language: only when the form has a single button that says it sends the form.
+        const sends = near.filter((b) => b.getAttribute("type") === "submit");
+        if (!button && place === el.form && sends.length === 1) button = sends[0];
+      }
+      if (!button) return;
+      if (!button.disabled && button.getAttribute("aria-disabled") !== "true") { button.click(); return; }
+      await wait(200);
+    }
+  }
+  let next = 0, busy = false, called = false;
+  setInterval(async () => {
+    if (busy || Date.now() < next || (!called && document.visibilityState !== "visible")) return;
+    const boxes = inputs(document);
+    const password = window === top && boxes.map((el) => isPassword(el) && passwords(scopeOf(el)).current).find((el) => el && forSigningIn(el));
+    const username = window === top && (password ? usernameIn(scopeOf(password)) : signInPage() && !boxes.some(isPassword) && boxes.find(isUsername));
+    const kind = password || username ? "login" : hasCard() ? "card" : "";
+    if (!kind) return;
+    busy = true;
+    try {
+      // While the person is being asked, the Strongbox window may cover this page. Keep looking then.
+      const reply = await send({ cmd: "job", kind, password: Boolean(password), path: window === top ? location.pathname : "", top: location.ancestorOrigins[location.ancestorOrigins.length - 1] || "" });
+      called = Boolean(reply.asked);
+      // Locked, closed or turned off: ask less often. A filled card isn't filled twice.
+      next = Date.now() + (reply.off || reply.error || reply.card ? 15000 : 1500);
+      if (reply.login) {
+        if (username && reply.login.username) type(username, reply.login.username);
+        if (password && reply.login.password) type(password, reply.login.password);
+        await sendForm(password || username);
+      }
+      if (reply.card) fillCard(reply.card);
+    } catch { /* an odd page: try again on the next round */ } finally { busy = false; filling = false; }
+  }, 1500);
+
   // Frames of other companies inside a page stop here: they never see logins.
   if (window !== top) return;
 

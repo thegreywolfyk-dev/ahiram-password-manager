@@ -1,5 +1,6 @@
 pub mod backup;
 pub mod browser;
+pub mod claude;
 pub mod clipboard;
 pub mod codes;
 pub mod commands;
@@ -76,7 +77,12 @@ pub fn run() {
                 let _ = app_for_power.emit("vault-locked", ());
             });
             let app_for_chrome = app.handle().clone();
-            let browser = Arc::new(crate::browser::Browser::new(vault_for_setup.clone(), move || show_main_window(&app_for_chrome)));
+            let browser = Arc::new(crate::browser::Browser::new(vault_for_setup.clone(), move |claude| {
+                show_main_window(&app_for_chrome);
+                if claude {
+                    let _ = app_for_chrome.emit("claude-asks", ());
+                }
+            }));
             app.manage(browser.clone());
             crate::browser::start(browser);
             protect_window_from_capture(app.handle());
@@ -165,6 +171,9 @@ pub fn run() {
             commands::chrome_status,
             commands::connect_chrome,
             commands::disconnect_chrome,
+            commands::set_claude,
+            commands::claude_request,
+            commands::claude_answer,
         ])
         .build(tauri::generate_context!())
         .expect("error while running Strongbox")

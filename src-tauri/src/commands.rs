@@ -361,6 +361,23 @@ pub fn disconnect_chrome(browser: State<Arc<Browser>>) -> AppResult<()> {
 }
 
 #[tauri::command]
+pub fn set_claude(state: State<AppState>, on: bool) -> AppResult<()> {
+    state.vault.lock().set_value("claude", on.then_some("1"))
+}
+
+/// What Claude is asking right now, if anything.
+#[tauri::command]
+pub fn claude_request(state: State<AppState>, browser: State<Arc<Browser>>) -> AppResult<Option<crate::claude::Request>> {
+    browser.desk.request(&state.vault.lock())
+}
+
+/// The person's answer. No item means no.
+#[tauri::command]
+pub fn claude_answer(state: State<AppState>, browser: State<Arc<Browser>>, id: u64, item: Option<String>) -> AppResult<()> {
+    browser.desk.answer(&mut state.vault.lock(), id, item.as_deref())
+}
+
+#[tauri::command]
 pub fn quit_app(app: AppHandle, state: State<AppState>) {
     crate::vault::prepare_for_exit(&state.vault);
     app.exit(0);
