@@ -38,6 +38,7 @@ use crate::commands::{
     handle_second_instance, protect_window_from_capture, register_shortcut, show_main_window, spawn_autolock,
     AppState,
 };
+use crate::browser::Tell;
 use crate::vault::open_default;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -72,16 +73,24 @@ pub fn run() {
             spawn_autolock(app.handle().clone(), vault_for_setup.clone());
             let vault_for_power = vault_for_setup.clone();
             let app_for_power = app.handle().clone();
-            crate::session::start_lock_listener(move || {
-                vault_for_power.lock().lock();
+            crate::session::start_lock_listener(move |sleeping| {
+                let mut vault = vault_for_power.lock();
+                if sleeping {
+                    vault.lock();
+                } else {
+                    vault.rest();
+                }
+                drop(vault);
                 let _ = app_for_power.emit("vault-locked", ());
             });
             let app_for_chrome = app.handle().clone();
-            let browser = Arc::new(crate::browser::Browser::new(vault_for_setup.clone(), move |claude| {
-                show_main_window(&app_for_chrome);
-                if claude {
+            let browser = Arc::new(crate::browser::Browser::new(vault_for_setup.clone(), move |tell| match tell {
+                Tell::Window => show_main_window(&app_for_chrome),
+                Tell::Asks => {
+                    show_main_window(&app_for_chrome);
                     let _ = app_for_chrome.emit("claude-asks", ());
                 }
+                Tell::Notice(words) => show_notice(&app_for_chrome, &words),
             }));
             app.manage(browser.clone());
             crate::browser::start(browser);
@@ -109,15 +118,24 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return; // the small notice
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 // X keeps the app ready for its shortcut, but never leaves the vault open behind it.
                 api.prevent_close();
                 let _ = window.hide();
-                window.state::<AppState>().vault.lock().lock();
+                window.state::<AppState>().vault.lock().rest();
                 let _ = window.emit("vault-locked", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(|invoke| {
+            // Only the main window may ask the app for anything. The small notice just shows a line of text.
+            if invoke.message.webview_ref().label() != "main" {
+                invoke.resolver.reject("Not from this window");
+                return true;
+            }
+            let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
             commands::vault_status,
             commands::create_vault,
             commands::unlock_vault,
@@ -171,10 +189,16 @@ pub fn run() {
             commands::chrome_status,
             commands::connect_chrome,
             commands::disconnect_chrome,
+            commands::claude_settings,
             commands::set_claude,
+            commands::set_claude_where,
+            commands::set_away,
+            commands::claude_activity,
             commands::claude_request,
             commands::claude_answer,
-        ])
+            ];
+            commands(invoke)
+        })
         .build(tauri::generate_context!())
         .expect("error while running Strongbox")
         .run(|app, event| {
@@ -185,6 +209,39 @@ pub fn run() {
                 crate::session::stop_lock_listener();
             }
         });
+}
+
+/// A small note in the corner of the screen, for a few seconds. It is a window of our own, not a Windows
+/// notification, and the app doesn't answer it (see invoke_handler).
+fn show_notice(app: &tauri::AppHandle, words: &str) {
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let label = format!("notice-{}", COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let page: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let (width, height) = (360.0, 88.0);
+        let corner = app.primary_monitor().ok().flatten().map(|screen| {
+            let (scale, work) = (screen.scale_factor(), screen.work_area());
+            let right = (work.position.x as f64 + work.size.width as f64) / scale;
+            let bottom = (work.position.y as f64 + work.size.height as f64) / scale;
+            (right - width - 16.0, bottom - height - 16.0)
+        });
+        let (x, y) = corner.unwrap_or((40.0, 40.0));
+        let made = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(format!("index.html#notice={page}").into()))
+            .title("Strongbox")
+            .decorations(false)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .inner_size(width, height)
+            .position(x, y)
+            .build();
+        if let Ok(window) = made {
+            std::thread::sleep(std::time::Duration::from_secs(8));
+            let _ = window.destroy();
+        }
+    });
 }
 
 fn fit_main_window_to_work_area(app: &tauri::AppHandle) {

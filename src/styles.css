@@ -159,6 +159,14 @@ button.select-button:hover:not(:disabled) { background: var(--field); border-col
 .pick-list.asks { height: auto; max-height: 176px; }
 .asked { display: grid; gap: 4px; padding: 16px; background: var(--bg); border-radius: 12px; overflow-wrap: anywhere; }
 .asked > strong { font-size: 16px; }
+.switches { display: grid; gap: 12px; }
+.switches p { margin: 0 0 0 28px; font-size: 12px; }
+.activity { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; }
+.activity > div { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.activity .muted { font-size: 12px; }
+.activity-end { text-align: right; max-width: 176px; }
+.corner-note { display: flex; align-items: center; gap: 12px; height: 100%; padding: 16px; background: var(--panel); border: 1px solid var(--line-strong); font-weight: 550; overflow-wrap: anywhere; }
+.corner-note p { margin: 0; }
 .pick-list.short { height: 176px; }
 .codes { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; }
 .codes-head { display: flex; align-items: center; justify-content: space-between; min-height: 54px; padding: 7px 7px 7px 16px; }

@@ -103,27 +103,51 @@
       await wait(200);
     }
   }
-  let next = 0, busy = false, called = false;
+  /** The empty password boxes of a sign-up form. Not those for signing in, or for changing or resetting a password. */
+  function newBoxes(boxes) {
+    const signUp = /sign.?up|regist|join|creat/i, other = /reset|forgot|chang|delet|remov|current pass|old pass/i;
+    if (other.test(pageWords())) return [];
+    for (const el of boxes.filter(isPassword)) {
+      const { current, fresh } = passwords(scopeOf(el));
+      if (other.test((el.form?.innerText || "").slice(0, 600))) continue;
+      if (fresh.length && !current) return fresh;
+      // One plain password box: only when a button of this very form says it makes an account.
+      const buttons = [...(el.form?.querySelectorAll("button, input[type=submit]") || [])].map((b) => b.innerText || b.value || "");
+      if (current && !signInPage() && buttons.some((b) => signUp.test(b)) && !buttons.some((b) => /(log|sign).?in/i.test(b))) return [current];
+    }
+    return [];
+  }
+  const next = {};
+  let busy = false;
+  async function work(kind, boxes, password, username) {
+    if (Date.now() < (next[kind] || 0)) return;
+    const reply = await send({ cmd: "job", kind, password: Boolean(password), path: window === top ? location.pathname : "", top: location.ancestorOrigins[location.ancestorOrigins.length - 1] || "" });
+    // Locked, closed or turned off: ask less often. A filled card isn't filled twice.
+    next[kind] = Date.now() + (reply.off || reply.error || reply.card || reply.signup ? 15000 : reply.idle ? 5000 : 1500);
+    if (reply.login) {
+      if (username && reply.login.username) type(username, reply.login.username);
+      if (password && reply.login.password) type(password, reply.login.password);
+      await sendForm(password || username);
+    }
+    if (reply.signup) {
+      if (username) type(username, reply.signup.username);
+      for (const el of boxes) type(el, reply.signup.password); // not sent: the rest of the form is still empty
+    }
+    if (reply.card) fillCard(reply.card);
+  }
   setInterval(async () => {
-    if (busy || Date.now() < next || (!called && document.visibilityState !== "visible")) return;
-    const boxes = inputs(document);
-    const password = window === top && boxes.map((el) => isPassword(el) && passwords(scopeOf(el)).current).find((el) => el && forSigningIn(el));
-    const username = window === top && (password ? usernameIn(scopeOf(password)) : signInPage() && !boxes.some(isPassword) && boxes.find(isUsername));
-    const kind = password || username ? "login" : hasCard() ? "card" : "";
-    if (!kind) return;
+    if (busy) return;
     busy = true;
     try {
-      // While the person is being asked, the Strongbox window may cover this page. Keep looking then.
-      const reply = await send({ cmd: "job", kind, password: Boolean(password), path: window === top ? location.pathname : "", top: location.ancestorOrigins[location.ancestorOrigins.length - 1] || "" });
-      called = Boolean(reply.asked);
-      // Locked, closed or turned off: ask less often. A filled card isn't filled twice.
-      next = Date.now() + (reply.off || reply.error || reply.card ? 15000 : 1500);
-      if (reply.login) {
-        if (username && reply.login.username) type(username, reply.login.username);
-        if (password && reply.login.password) type(password, reply.login.password);
-        await sendForm(password || username);
+      if (window === top) {
+        const boxes = inputs(document);
+        const password = boxes.map((el) => isPassword(el) && passwords(scopeOf(el)).current).find((el) => el && forSigningIn(el));
+        const username = password ? usernameIn(scopeOf(password)) : signInPage() && !boxes.some(isPassword) && boxes.find(isUsername);
+        if (password || username) await work("login", [], password, username);
+        const fresh = newBoxes(boxes);
+        if (fresh.length) await work("signup", fresh, fresh[0], usernameIn(scopeOf(fresh[0])));
       }
-      if (reply.card) fillCard(reply.card);
+      if (hasCard()) await work("card", []);
     } catch { /* an odd page: try again on the next round */ } finally { busy = false; filling = false; }
   }, 1500);
 
@@ -228,6 +252,8 @@
     let clear = false;
     const watch = new IntersectionObserver((seen) => { clear = seen[seen.length - 1].isVisible; }, { trackVisibility: true, delay: 100, threshold: [0, 0.5, 1] });
     watch.observe(box);
+    // On a busy PC the first answer can come too early and then never change, so keep asking.
+    const again = setInterval(() => { watch.unobserve(box); watch.observe(box); }, 300);
     loadTypeface();
     const guard = (act) => (event) => {
       if (!event.isTrusted) return;
@@ -277,7 +303,7 @@
         host.style.setProperty("left", `${left}px`, "important");
         host.style.setProperty("top", `${top}px`, "important");
       },
-      close() { watch.disconnect(); host.remove(); onClose?.(); },
+      close() { clearInterval(again); watch.disconnect(); host.remove(); onClose?.(); },
     };
     return self;
   }
@@ -360,6 +386,9 @@
     const field = event.composedPath()[0];
     if (!filling && (isPassword(field) || isUsername(field))) openMenu(field);
   }, true);
+  // On a slow page the person may have clicked a box before this script was here.
+  const early = document.activeElement;
+  if (navigator.userActivation.hasBeenActive && (isPassword(early) || isUsername(early))) openMenu(early);
   document.addEventListener("pointerdown", (event) => {
     const field = event.composedPath()[0];
     if (menu && field !== menu.host && !isPassword(field) && !isUsername(field) && !cardPart(field)) closeMenu();

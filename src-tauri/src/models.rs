@@ -407,6 +407,18 @@ impl VaultItem {
     }
 }
 
+/// One thing Claude asked for, and how it ended.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Activity {
+    pub at: i64,
+    pub kind: String,
+    pub site: String,
+    /// The login or card that was used.
+    pub used: String,
+    pub note: String,
+    pub result: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub auto_lock_minutes: u32,

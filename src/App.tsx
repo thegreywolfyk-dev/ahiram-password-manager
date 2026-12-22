@@ -7,8 +7,9 @@ import { Dialog, DialogHost } from "./DialogHost";
 import { Check, NumberField, PasswordField, Select, TitleBar } from "./ui";
 import { api, isDemoPreview, isTauri } from "./api";
 import { accountsFor, readCodes, writeCodes } from "./codes";
+import { ClaudePane } from "./ClaudePane";
 import { automatic, BUILT_IN, groupOf, grouped, OTHER } from "./groups";
-import { CategoryIcon, IconImport, IconLock, IconMoon, IconPlus, IconSearch, IconSettings, IconShield, IconSpark, IconStar, IconSun, IconTag, IconTrash, IconVault, Logo } from "./icons";
+import { CategoryIcon, IconImport, IconLock, IconMoon, IconPlus, IconSearch, IconSettings, IconShield, IconSpark, IconStar, IconSun, IconTag, IconTrash, IconVault, IconClaude, Logo } from "./icons";
 import {
   type ClaudeRequest,
   type AppSettings,
@@ -609,6 +610,7 @@ function VaultApp({
         </nav>
         <div className="sidebar-tools">
           <NavBtn active={view.kind === "watchtower"} onClick={() => go({ kind: "watchtower" })} icon={<IconShield />}>Watchtower</NavBtn>
+          {isTauri() && <NavBtn active={view.kind === "claude"} onClick={() => go({ kind: "claude" })} icon={<IconClaude />}>Claude</NavBtn>}
           <NavBtn active={false} onClick={() => setShowGenerator(true)} icon={<IconSpark />}>Password Generator</NavBtn>
           <NavBtn active={view.kind === "trash"} onClick={() => go({ kind: "trash" })} icon={<IconTrash />}>Trash</NavBtn>
           <NavBtn active={view.kind === "settings"} onClick={() => go({ kind: "settings" })} icon={<IconSettings />}>Settings / Backup</NavBtn>
@@ -618,6 +620,8 @@ function VaultApp({
 
       {view.kind === "watchtower" ? (
         <WatchtowerPane onOpen={(id) => { setView({ kind: "all" }); setSelectedId(id); }} />
+      ) : view.kind === "claude" ? (
+        <ClaudePane notify={notify} />
       ) : view.kind === "settings" ? (
         <SettingsPane status={status} notify={notify} onRestore={() => setRestoring(true)} />
       ) : view.kind === "trash" ? (
@@ -789,8 +793,9 @@ function VaultApp({
 function ClaudeAsks({ notify }: { notify: (m: string) => void }) {
   const [asked, setAsked] = useState<ClaudeRequest | null>(null);
   const [chosen, setChosen] = useState("");
+  const [name, setName] = useState("");
   const [ready, setReady] = useState(false);
-  const load = useCallback(() => api.claudeRequest().then((now) => setAsked(now ?? null)).catch(() => setAsked(null)), []);
+  const load = useCallback(() => api.claudeRequest().then((now) => { setAsked(now ?? null); return now; }).catch(() => { setAsked(null); return null; }), []);
   useEffect(() => {
     void load();
     const unlisten = listen("claude-asks", () => { void load(); });
@@ -800,6 +805,7 @@ function ClaudeAsks({ notify }: { notify: (m: string) => void }) {
   useEffect(() => {
     if (id === undefined) return;
     setChosen("");
+    void load().then((now) => setName(now?.username ?? ""));
     // This window can jump in front in the middle of a double-click, so Allow starts a moment later.
     setReady(false);
     const soon = window.setTimeout(() => setReady(true), 1000);
@@ -809,11 +815,13 @@ function ClaudeAsks({ notify }: { notify: (m: string) => void }) {
   }, [id, load]);
   if (!asked) return null;
   const only = asked.choices.length === 1 ? asked.choices[0].id : "";
-  const item = chosen || only;
+  const card = asked.kind === "card";
+  const signup = asked.kind === "signup";
+  const item = signup ? name.trim() : chosen || only;
   async function answer(value: string | null) {
     try {
-      await api.claudeAnswer(asked!.id, value);
-      notify(value ? (asked!.card ? "Allowed. The card is being filled in Chrome." : "Allowed. Signing in in Chrome.") : "Claude was told no");
+      await api.claudeAnswer(asked!.id, signup ? null : value, signup ? value : null);
+      notify(value ? (card ? "Allowed. The card is being filled in Chrome." : signup ? "Allowed. The new login is saved." : "Allowed. Signing in in Chrome.") : "Claude was told no");
     } catch (e) { notify(String(e)); }
     setAsked(null);
     // Step aside, so the page in Chrome is in front again.
@@ -821,7 +829,7 @@ function ClaudeAsks({ notify }: { notify: (m: string) => void }) {
   }
   return (
     <Dialog
-      title={asked.card ? "Claude wants to use a card" : "Claude wants to sign in"}
+      title={card ? "Claude wants to use a card" : signup ? "Claude wants to make an account" : "Claude wants to sign in"}
       size="small"
       onClose={() => answer(null)}
       actions={<>
@@ -835,18 +843,22 @@ function ClaudeAsks({ notify }: { notify: (m: string) => void }) {
         {asked.host && <span>Card box by <strong>{asked.host}</strong></span>}
         {asked.note && <span className="muted">Claude says: {asked.note}</span>}
       </div>
-      <div className="labelled">
-        <span className="label-text">{asked.card ? "Which card?" : "Which account?"}</span>
-        <div className="pick-list asks" role="radiogroup" aria-label={asked.card ? "Which card?" : "Which account?"}>
-          {asked.choices.map((c) => (
-            <button key={c.id} type="button" role="radio" aria-checked={item === c.id} className={`file-row ${item === c.id ? "active" : ""}`} onClick={() => setChosen(c.id)}>
-              {c.title}<span className="muted">{asked.card && c.detail ? `ending ${c.detail}` : c.detail}</span>
-            </button>
-          ))}
-          {asked.choices.length === 0 && <div className="empty">You have no saved cards.</div>}
+      {signup ? (
+        <label>Email or username<input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
+      ) : (
+        <div className="labelled">
+          <span className="label-text">{card ? "Which card?" : "Which account?"}</span>
+          <div className="pick-list asks" role="radiogroup" aria-label={card ? "Which card?" : "Which account?"}>
+            {asked.choices.map((c) => (
+              <button key={c.id} type="button" role="radio" aria-checked={item === c.id} className={`file-row ${item === c.id ? "active" : ""}`} onClick={() => setChosen(c.id)}>
+                {c.title}<span className="muted">{card && c.detail ? `ending ${c.detail}` : c.detail}</span>
+              </button>
+            ))}
+            {asked.choices.length === 0 && <div className="empty">You have no saved cards.</div>}
+          </div>
         </div>
-      </div>
-      <p className="muted">{asked.card ? "This fills in the card. It doesn't press Pay. Check the shop and the total yourself." : "Claude won't see your password, but it can use this account until you sign out."} If you didn't ask for this, don't allow it.</p>
+      )}
+      <p className="muted">{card ? "This fills in the card. It doesn't press Pay. Check the shop and the total yourself." : signup ? "Strongbox makes a strong password and saves it. Claude won't see it." : "Claude won't see your password, but it can use this account until you sign out."} If you didn't ask for this, don't allow it.</p>
     </Dialog>
   );
 }
@@ -1620,7 +1632,7 @@ function FolderField({ label, value, placeholder, onChange }: { label: string; v
 }
 
 function ChromeSettings({ notify }: { notify: (m: string) => void }) {
-  const [status, setStatus] = useState<{ connected: boolean; waiting: boolean; claude: boolean; folder: string; program: string } | null>(null);
+  const [status, setStatus] = useState<{ connected: boolean; waiting: boolean; folder: string } | null>(null);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const load = useCallback(() => api.chromeStatus().then((now) => { setStatus(now); if (!now.waiting) setCode(""); }).catch((e) => setError(String(e))), []);
@@ -1631,8 +1643,6 @@ function ChromeSettings({ notify }: { notify: (m: string) => void }) {
     const id = window.setInterval(load, 1500);
     return () => window.clearInterval(id);
   }, [code, load]);
-  const program = status?.program ?? "";
-  const claudeCommand = `claude mcp add --scope user strongbox -- ${program.includes(" ") ? `"${program}"` : program} --claude`;
   async function connect() {
     setError("");
     try { setCode(await api.connectChrome()); } catch (e) { setError(String(e)); }
@@ -1648,16 +1658,6 @@ function ChromeSettings({ notify }: { notify: (m: string) => void }) {
             setError("");
             try { await api.disconnectChrome(); await load(); notify("Chrome disconnected"); } catch (e) { setError(String(e)); }
           }}>Disconnect Chrome</button></div>
-          <div className="card-part">
-            <Check label="Let Claude ask to sign in or use a card" checked={status.claude} onChange={(on) => { setError(""); api.setClaude(on).then(load).catch((e) => setError(String(e))); }} />
-            <p className="muted">Claude can only ask. This window opens, shows the site, and nothing is filled until you press Allow once. Claude never sees your passwords or cards.</p>
-            {status.claude && (
-              <>
-                <p className="muted">To connect Claude, run this once in a terminal:</p>
-                <div className="row fill"><span className="mono">{claudeCommand}</span><button className="ghost" onClick={() => navigator.clipboard.writeText(claudeCommand).then(() => notify("Command copied")).catch((e) => setError(String(e)))}>Copy</button></div>
-              </>
-            )}
-          </div>
         </>
       ) : (
         <>

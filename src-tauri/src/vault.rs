@@ -71,6 +71,10 @@ pub struct VaultService {
     restore_recovery_notice: Option<String>,
     /// Goes up with every lock, so that nothing allowed before a lock still counts after it.
     pub locks: u64,
+    /// Until when Strongbox stays open for Claude's requests while the person is away. 0 is off.
+    away_until: i64,
+    /// Locked for everything except requests from Claude. Only while the person is away.
+    hidden: bool,
 }
 
 impl VaultService {
@@ -94,6 +98,8 @@ impl VaultService {
             now_override: None,
             restore_recovery_notice,
             locks: 0,
+            away_until: 0,
+            hidden: false,
         }
     }
 
@@ -152,7 +158,7 @@ impl VaultService {
         };
         Ok(VaultStatus {
             initialized,
-            locked: self.dek.is_none(),
+            locked: self.require_unlocked().is_err(),
             vault_id,
             hello_available: false,
             hello_enabled: false,
@@ -263,6 +269,9 @@ impl VaultService {
         save_local_settings(&self.data_dir, &self.settings)?;
         self.dek = Some(LockedDek::new(dek));
         self.conn = Some(conn);
+        // The person is back.
+        self.away_until = 0;
+        self.hidden = false;
         if let Some(conn) = self.conn.as_ref() {
             let _ = db::purge_expired_trash(conn, self.now());
         }
@@ -287,31 +296,92 @@ impl VaultService {
     /// that can wait, such as a busy clipboard, may come before this.
     pub fn lock(&mut self) {
         self.locks += 1;
+        self.away_until = 0;
+        self.hidden = false;
         if let Some(conn) = self.conn.take() {
             let _ = db::checkpoint(&conn);
         }
         self.dek.take();
         self.summaries.clear();
+        self.forget_imports();
+        clipboard::clear_copied_secret_without_waiting();
+    }
+
+    fn forget_imports(&mut self) {
         for pending in self.pending_imports.values_mut() {
             for item in &mut pending.parsed.items {
                 zeroize_payload(&mut item.payload);
             }
         }
         self.pending_imports.clear();
-        clipboard::clear_copied_secret_without_waiting();
     }
 
     pub fn touch(&mut self) {
         self.last_activity = now_secs();
     }
 
+    /// The screen was locked, the window closed or nobody was here. Locks, unless the person said they are
+    /// away and want to answer Claude from elsewhere. Then only Claude's requests still work.
+    pub fn rest(&mut self) {
+        if self.dek.is_none() || now_secs() >= self.away_until {
+            self.lock();
+        } else if !self.hidden {
+            self.hidden = true;
+            self.forget_imports();
+            clipboard::clear_copied_secret_without_waiting();
+        }
+    }
+
+    /// Stays open for Claude for some hours. Only from the unlocked window, and never longer than a day.
+    pub fn set_away(&mut self, hours: u32) -> AppResult<()> {
+        self.require_unlocked()?;
+        self.away_until = if hours == 0 { 0 } else { now_secs() + i64::from(hours.min(24)) * 3600 };
+        Ok(())
+    }
+
+    pub fn away_until(&self) -> i64 {
+        if self.away_until > now_secs() { self.away_until } else { 0 }
+    }
+
+    /// Runs one step of a request from Claude, which also works while the person is away.
+    pub fn for_claude<T>(&mut self, step: impl FnOnce(&mut Self) -> T) -> T {
+        let was = self.hidden;
+        if was && now_secs() < self.away_until {
+            self.hidden = false;
+        }
+        let out = step(self);
+        self.hidden = was && self.dek.is_some();
+        out
+    }
+
+    pub fn add_activity(&self, entry: &Activity) -> AppResult<()> {
+        self.require_unlocked()?;
+        db::add_activity(self.conn.as_ref().ok_or(AppError::Locked)?, entry)
+    }
+
+    pub fn activity(&self) -> AppResult<Vec<Activity>> {
+        self.require_unlocked()?;
+        db::list_activity(self.conn.as_ref().ok_or(AppError::Locked)?)
+    }
+
+    #[doc(hidden)]
+    pub fn end_away_for_tests(&mut self) {
+        self.away_until = 1;
+    }
+
     pub fn maybe_autolock(&mut self) -> bool {
         if self.dek.is_none() {
             return false;
         }
+        if self.hidden {
+            if now_secs() >= self.away_until {
+                self.lock();
+            }
+            return false; // the window already shows the unlock page
+        }
         let minutes = self.settings.auto_lock_minutes.max(1) as i64;
         if now_secs() - self.last_activity >= minutes * 60 {
-            self.lock();
+            self.rest();
             true
         } else {
             false
@@ -1343,7 +1413,7 @@ impl VaultService {
     }
 
     fn require_unlocked(&self) -> AppResult<()> {
-        if self.dek.is_none() {
+        if self.dek.is_none() || self.hidden {
             Err(AppError::Locked)
         } else {
             Ok(())

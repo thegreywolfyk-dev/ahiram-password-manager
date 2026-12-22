@@ -7,7 +7,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypto::VaultKey;
 use crate::error::{AppError, AppResult};
-use crate::models::{AppSettings, Category, ItemPayload, ItemSummary, SecretText, VaultItem};
+use crate::models::{Activity, AppSettings, Category, ItemPayload, ItemSummary, SecretText, VaultItem};
 
 static FULL_ITEM_MATERIALIZATIONS: AtomicUsize = AtomicUsize::new(0);
 
@@ -81,6 +81,10 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS activity (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            entry TEXT NOT NULL
         );
         ",
     )?;
@@ -364,6 +368,19 @@ pub fn set_value(conn: &Connection, key: &str, value: Option<&str>) -> AppResult
         None => conn.execute("DELETE FROM settings WHERE key = ?1", params![key])?,
     };
     Ok(())
+}
+
+/// What Claude asked for. The newest 5,000 are kept.
+pub fn add_activity(conn: &Connection, entry: &Activity) -> AppResult<()> {
+    conn.execute("INSERT INTO activity(entry) VALUES (?1)", params![serde_json::to_string(entry)?])?;
+    conn.execute("DELETE FROM activity WHERE id <= (SELECT max(id) FROM activity) - 5000", [])?;
+    Ok(())
+}
+
+pub fn list_activity(conn: &Connection) -> AppResult<Vec<Activity>> {
+    let mut stmt = conn.prepare("SELECT entry FROM activity ORDER BY id DESC")?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+    Ok(rows.filter_map(|row| serde_json::from_str(&row.ok()?).ok()).collect())
 }
 
 pub fn checkpoint(conn: &Connection) -> AppResult<()> {

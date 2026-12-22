@@ -10,6 +10,7 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use zeroize::Zeroizing;
 
 use crate::browser::{Browser, ChromeStatus};
+use crate::claude::Kind;
 use crate::error::{AppError, AppResult};
 use crate::generator;
 use crate::models::*;
@@ -360,9 +361,56 @@ pub fn disconnect_chrome(browser: State<Arc<Browser>>) -> AppResult<()> {
     crate::browser::unregister()
 }
 
+/// The person's choices about Claude.
+#[derive(serde::Serialize)]
+pub struct ClaudeSettings {
+    login: bool,
+    signup: bool,
+    card: bool,
+    in_claude: bool,
+    away_until: i64,
+    connected: bool,
+    program: String,
+}
+
 #[tauri::command]
-pub fn set_claude(state: State<AppState>, on: bool) -> AppResult<()> {
-    state.vault.lock().set_value("claude", on.then_some("1"))
+pub fn claude_settings(state: State<AppState>) -> AppResult<ClaudeSettings> {
+    let vault = state.vault.lock();
+    Ok(ClaudeSettings {
+        login: Kind::Login.allowed(&vault)?,
+        signup: Kind::Signup.allowed(&vault)?,
+        card: Kind::Card.allowed(&vault)?,
+        in_claude: crate::claude::answers_in_claude(&vault)?,
+        away_until: vault.away_until(),
+        connected: vault.chrome_token()?.is_some(),
+        program: std::env::current_exe()?.display().to_string(),
+    })
+}
+
+/// Turns one kind of request on or off.
+#[tauri::command]
+pub fn set_claude(state: State<AppState>, kind: String, on: bool) -> AppResult<()> {
+    let kind = Kind::parse(&kind).ok_or_else(|| AppError::msg("Unknown switch"))?;
+    state.vault.lock().set_value(&format!("claude_{}", kind.name()), on.then_some("1"))
+}
+
+#[tauri::command]
+pub fn set_claude_where(state: State<AppState>, in_claude: bool) -> AppResult<()> {
+    let mut vault = state.vault.lock();
+    if !in_claude {
+        vault.set_away(0)?; // nobody can answer in a locked window
+    }
+    vault.set_value("claude_where", Some(if in_claude { "claude" } else { "strongbox" }))
+}
+
+#[tauri::command]
+pub fn set_away(state: State<AppState>, hours: u32) -> AppResult<()> {
+    state.vault.lock().set_away(hours)
+}
+
+#[tauri::command]
+pub fn claude_activity(state: State<AppState>) -> AppResult<Vec<Activity>> {
+    state.vault.lock().activity()
 }
 
 /// What Claude is asking right now, if anything.
@@ -371,10 +419,10 @@ pub fn claude_request(state: State<AppState>, browser: State<Arc<Browser>>) -> A
     browser.desk.request(&state.vault.lock())
 }
 
-/// The person's answer. No item means no.
+/// The person's answer. No item and no name means no.
 #[tauri::command]
-pub fn claude_answer(state: State<AppState>, browser: State<Arc<Browser>>, id: u64, item: Option<String>) -> AppResult<()> {
-    browser.desk.answer(&mut state.vault.lock(), id, item.as_deref())
+pub fn claude_answer(state: State<AppState>, browser: State<Arc<Browser>>, id: u64, item: Option<String>, username: Option<String>) -> AppResult<()> {
+    browser.desk.answer(&mut state.vault.lock(), id, item.as_deref(), username.as_deref())
 }
 
 #[tauri::command]
@@ -503,8 +551,13 @@ pub fn spawn_autolock(app: AppHandle, vault: Arc<SharedVault>) {
             prev_wall = wall;
             let locked_desktop = crate::session::workstation_locked();
             let mut guard = vault.lock();
-            let locked = if (slept || locked_desktop) && guard.status().map(|s| !s.locked).unwrap_or(false) {
+            let open = guard.status().map(|s| !s.locked).unwrap_or(false);
+            let locked = if slept {
+                // Sleep always locks fully, also when the person said they are away.
                 guard.lock();
+                open
+            } else if locked_desktop && open {
+                guard.rest();
                 true
             } else {
                 guard.maybe_autolock()

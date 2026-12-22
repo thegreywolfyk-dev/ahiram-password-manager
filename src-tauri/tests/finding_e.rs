@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 fn finding_e_suspend_registration_and_power_message_lock_the_vault() {
     let locks = Arc::new(AtomicUsize::new(0));
     let locks_cb = locks.clone();
-    strongbox_lib::session::start_lock_listener(move || {
+    strongbox_lib::session::start_lock_listener(move |_| {
         locks_cb.fetch_add(1, Ordering::SeqCst);
     });
 

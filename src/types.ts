@@ -78,14 +78,34 @@ export interface CreateVaultResult {
   created_at: string;
 }
 
+export interface ClaudeSettings {
+  login: boolean;
+  signup: boolean;
+  card: boolean;
+  in_claude: boolean;
+  away_until: number;
+  connected: boolean;
+  program: string;
+}
+
+export interface ClaudeActivity {
+  at: number;
+  kind: "login" | "signup" | "card";
+  site: string;
+  used: string;
+  note: string;
+  result: string;
+}
+
 /** What Claude asks, and the logins or cards that fit. */
 export interface ClaudeRequest {
   id: number;
-  card: boolean;
+  kind: "login" | "signup" | "card";
   page: string;
   path: string;
   host: string;
   note: string;
+  username: string;
   choices: { id: string; title: string; detail: string }[];
 }
 
@@ -277,6 +297,7 @@ export type SidebarView =
   | { kind: "category"; category: Category }
   | { kind: "tag"; tag: string }
   | { kind: "watchtower" }
+  | { kind: "claude" }
   | { kind: "settings" }
   | { kind: "trash" };
 

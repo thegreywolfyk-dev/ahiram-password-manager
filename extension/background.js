@@ -57,13 +57,15 @@ async function fresh(key) {
 }
 chrome.tabs.onRemoved.addListener((tab) => chrome.storage.session.remove([pendingKey(tab), stepKey(tab), `card-${tab}`]));
 
-async function fromPage(message, tab, url, frame) {
+async function fromPage(message, tab, url, frame, front) {
   // A page can hold frames of other companies, such as the card boxes of a payment service.
   // Those may only ask for a card. Logins are for the page itself.
   const cardKey = `card-${tab}`;
   if (message.cmd === "job") {
-    // Tells Strongbox which page is in front, in case Claude asked for it. The person decides in the Strongbox window.
-    const kind = message.kind === "card" ? "card" : "login";
+    // Tells Strongbox which page is in front, in case Claude asked for it. The person decides.
+    // Only the tab in front counts. It still is that while the screen is locked or another window covers it.
+    if (!front) return { idle: true };
+    const kind = ["card", "signup"].includes(message.kind) ? message.kind : "login";
     if (frame !== 0 && kind !== "card") return { error: "Unknown request" };
     return ask({ cmd: "job", kind, tab, url: frame === 0 ? url : String(message.top), host: new URL(url).hostname, path: String(message.path), password: Boolean(message.password) });
   }
@@ -160,7 +162,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   const popup = sender.url === chrome.runtime.getURL("popup.html");
   // The address comes from Chrome, never from the page, so a page can't pretend to be another site.
   if (!popup && !sender.tab) return false;
-  const work = popup ? fromPopup(message) : fromPage(message, sender.tab.id, new URL(sender.url).origin, sender.frameId);
+  const work = popup ? fromPopup(message) : fromPage(message, sender.tab.id, new URL(sender.url).origin, sender.frameId, sender.tab.active);
   work.then(reply, (e) => reply({ error: String(e?.message || e) }));
   return true;
 });

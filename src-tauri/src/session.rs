@@ -49,7 +49,7 @@ pub fn now_wall_ms() -> u64 {
 
 pub fn start_lock_listener<F>(on_lock: F)
 where
-    F: Fn() + Send + Sync + 'static,
+    F: Fn(bool) + Send + Sync + 'static,
 {
     #[cfg(windows)]
     {
@@ -125,15 +125,17 @@ mod windows_session {
         HWND_MESSAGE, MSG, WM_QUIT, WNDCLASSW, WINDOW_EX_STYLE, WS_OVERLAPPED,
     };
 
-    static LOCK_CB: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
+    static LOCK_CB: std::sync::OnceLock<Box<dyn Fn(bool) + Send + Sync>> = std::sync::OnceLock::new();
     static LISTENER_HWND: AtomicIsize = AtomicIsize::new(0);
     static POWER_NOTIFY: AtomicIsize = AtomicIsize::new(0);
     static REGISTERED: AtomicBool = AtomicBool::new(false);
 
     unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        if should_lock_for_power_event(msg, wparam.0) || should_lock_for_session_event(msg, wparam.0) {
+        // True when the PC goes to sleep, false when only the screen is locked.
+        let sleeping = should_lock_for_power_event(msg, wparam.0);
+        if sleeping || should_lock_for_session_event(msg, wparam.0) {
             if let Some(cb) = LOCK_CB.get() {
-                cb();
+                cb(sleeping);
             }
         }
         DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -141,7 +143,7 @@ mod windows_session {
 
     pub fn run_message_loop<F>(on_lock: F) -> Result<(), String>
     where
-        F: Fn() + Send + Sync + 'static,
+        F: Fn(bool) + Send + Sync + 'static,
     {
         unsafe {
             let _ = LOCK_CB.set(Box::new(on_lock));

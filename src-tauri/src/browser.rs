@@ -44,17 +44,23 @@ pub struct ChromeStatus {
     pub connected: bool,
     /// A code is showing that nobody has used yet.
     pub waiting: bool,
-    /// Claude may ask for a sign-in.
-    pub claude: bool,
     pub folder: String,
-    pub program: String,
+}
+
+/// What the rest of the app should do.
+pub enum Tell {
+    /// Show the window.
+    Window,
+    /// Show the window: a request from Claude waits in it.
+    Asks,
+    /// Say on the screen that Claude used Strongbox.
+    Notice(String),
 }
 
 pub struct Browser {
     vault: Arc<SharedVault>,
     pairing: Mutex<Option<Pairing>>,
-    /// Shows the window. True when a request from Claude is waiting in it.
-    show: Box<dyn Fn(bool) + Send + Sync>,
+    tell: Box<dyn Fn(Tell) + Send + Sync>,
     pub desk: Desk,
 }
 
@@ -86,19 +92,15 @@ fn names(items: &[VaultItem]) -> Value {
 }
 
 impl Browser {
-    pub fn new(vault: Arc<SharedVault>, show: impl Fn(bool) + Send + Sync + 'static) -> Self {
-        Self { vault, pairing: Mutex::new(None), show: Box::new(show), desk: Desk::default() }
+    pub fn new(vault: Arc<SharedVault>, tell: impl Fn(Tell) + Send + Sync + 'static) -> Self {
+        Self { vault, pairing: Mutex::new(None), tell: Box::new(tell), desk: Desk::default() }
     }
 
     pub fn status(&self) -> AppResult<ChromeStatus> {
-        let program = std::env::current_exe()?;
-        let folder = program.with_file_name("extension");
-        let (connected, claude) = {
-            let vault = self.vault.lock();
-            (vault.chrome_token()?.is_some(), vault.value("claude")?.is_some())
-        };
+        let folder = std::env::current_exe()?.with_file_name("extension");
+        let connected = self.vault.lock().chrome_token()?.is_some();
         let waiting = self.pairing.lock().as_ref().is_some_and(|p| p.until > Instant::now());
-        Ok(ChromeStatus { connected, waiting, claude, folder: folder.display().to_string(), program: program.display().to_string() })
+        Ok(ChromeStatus { connected, waiting, folder: folder.display().to_string() })
     }
 
     /// Starts waiting for the extension. The person copies the code from this window into Chrome, so a
@@ -141,22 +143,32 @@ impl Browser {
     fn answer(&self, message: &Value) -> AppResult<Value> {
         let command = text(message, "cmd");
         if command == "show" {
-            (self.show)(false);
+            (self.tell)(Tell::Window);
             return Ok(json!({}));
+        }
+        if matches!(command, "claude" | "job") {
+            // These also work while the person is away and the window is locked.
+            let (reply, tell) = self.vault.lock().for_claude(|vault| {
+                let known = vault.chrome_token()?;
+                if command == "claude" {
+                    // Another copy of this program may only ask. See claude.rs for who may answer.
+                    self.desk.from_claude(vault, message)
+                } else if known.as_deref() != Some(hash(text(message, "token")).as_str()) {
+                    Ok((json!({ "error": "not_paired" }), None))
+                } else {
+                    self.desk.page(vault, message)
+                }
+            })?;
+            if let Some(tell) = tell {
+                (self.tell)(tell);
+            }
+            return Ok(reply);
         }
         let mut vault = self.vault.lock();
         // Fails here while the vault is locked.
         let known = vault.chrome_token()?;
         if command == "pair" {
             return self.pair(&mut vault, text(message, "code"));
-        }
-        if command == "claude" {
-            // Only asks. The answer comes from the person, in the window.
-            return match text(message, "op") {
-                "start" => self.desk.start(&vault, message),
-                "wait" => self.desk.wait(&vault, message),
-                _ => Err(AppError::msg("Unknown request")),
-            };
         }
         if known.as_deref() != Some(hash(text(message, "token")).as_str()) {
             return Ok(json!({ "error": "not_paired" }));
@@ -188,14 +200,6 @@ impl Browser {
                 let details = card_details(&vault, text(message, "item"), url)?;
                 vault.touch();
                 Ok(details)
-            }
-            "job" => {
-                let (reply, call) = self.desk.page(&mut vault, message)?;
-                drop(vault);
-                if call {
-                    (self.show)(true);
-                }
-                Ok(reply)
             }
             "check" => check(&vault, url, text(message, "username").trim(), text(message, "password")),
             "save" => {
@@ -256,7 +260,7 @@ fn check(vault: &VaultService, url: &str, username: &str, password: &str) -> App
     })
 }
 
-fn save(vault: &mut VaultService, url: &str, username: &str, password: &str, id: &str) -> AppResult<()> {
+pub(crate) fn save(vault: &mut VaultService, url: &str, username: &str, password: &str, id: &str) -> AppResult<()> {
     if password.is_empty() || password.len() > 1024 || username.len() > 512 {
         return Err(AppError::msg("That login can't be saved."));
     }
@@ -327,6 +331,11 @@ pub(crate) fn ask_app(message: &Value) -> io::Result<Value> {
 }
 
 pub(crate) use windows_link::start_app;
+
+/// True while the small copy with this number is running. Tests have no number.
+pub(crate) fn still_runs(client: u64) -> bool {
+    client == 0 || u32::try_from(client).is_ok_and(windows_link::is_us)
+}
 
 /// Passes messages between Chrome and the running app until Chrome closes the link.
 pub fn run_host() {
@@ -412,7 +421,7 @@ mod windows_link {
     }
 
     /// Both ends must be this very program, so another program can't pose as either one.
-    fn is_us(pid: u32) -> bool {
+    pub fn is_us(pid: u32) -> bool {
         let us = program(std::process::id());
         us.is_some() && program(pid) == us
     }
