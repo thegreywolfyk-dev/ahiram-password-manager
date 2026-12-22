@@ -34,7 +34,7 @@ fn finding_g_refresh_writes_secondary_before_deleting_when_plugged_in() {
     let dir = tempfile::tempdir().unwrap();
     let secondary = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault.save_item(sample_item()).unwrap();
     let mut settings = vault.settings().unwrap();
     settings.backup_secondary_dir = secondary.path().display().to_string();
@@ -61,7 +61,7 @@ fn finding_g_refresh_does_not_delete_secondary_backups_when_drive_is_missing() {
     let dir = tempfile::tempdir().unwrap();
     let secondary = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault.save_item(sample_item()).unwrap();
     let mut settings = vault.settings().unwrap();
     settings.backup_secondary_dir = secondary.path().display().to_string();

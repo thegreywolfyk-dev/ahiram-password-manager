@@ -32,7 +32,7 @@ fn sample_item(title: &str, username: &str, password: &str, notes: &str) -> Vaul
 fn make_backup() -> (tempfile::TempDir, String, PathBuf) {
     let source = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(source.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault
         .save_item(sample_item(
             "New PC Login",
@@ -57,7 +57,7 @@ fn finding_1_new_pc_restore_saves_dpapi_secret_key_and_unlocks_cleanly() {
     assert!(!restored.status().unwrap().initialized);
 
     restored
-        .restore_from_backup(&backup_path, "MasterPassword-TEST", &secret_key)
+        .restore_from_backup(&backup_path, "Copper-Meadow-Lantern-91-TEST", &secret_key)
         .expect("restore with Secret Key and Master Password");
     assert!(
         secret_key_path(fresh.path()).exists(),
@@ -69,7 +69,7 @@ fn finding_1_new_pc_restore_saves_dpapi_secret_key_and_unlocks_cleanly() {
 
     restored.lock();
     restored
-        .unlock("MasterPassword-TEST", None)
+        .unlock("Copper-Meadow-Lantern-91-TEST", None)
         .expect("after restore, unlock must work from the saved DPAPI Secret Key");
     let item = restored.get_item(&items[0].id).unwrap();
     assert_eq!(item.payload.password, "Made-up-Restore-Password-11!");
@@ -80,7 +80,7 @@ fn finding_1_new_pc_restore_saves_dpapi_secret_key_and_unlocks_cleanly() {
     let mut older_vault = VaultService::for_tests(older.path().to_path_buf());
     older_vault.restore_backup(&backup_path).unwrap();
     older_vault
-        .unlock("MasterPassword-TEST", Some(&secret_key))
+        .unlock("Copper-Meadow-Lantern-91-TEST", Some(&secret_key))
         .unwrap();
     older_vault.lock();
     assert!(
@@ -88,7 +88,7 @@ fn finding_1_new_pc_restore_saves_dpapi_secret_key_and_unlocks_cleanly() {
         "unlocking with a typed Secret Key must save it with DPAPI"
     );
     older_vault
-        .unlock("MasterPassword-TEST", None)
+        .unlock("Copper-Meadow-Lantern-91-TEST", None)
         .expect("saved Secret Key must unlock without retyping the Emergency Kit");
 
     // A leftover dummy key on disk must not trap the user: unlock with a different Secret Key.
@@ -98,21 +98,21 @@ fn finding_1_new_pc_restore_saves_dpapi_secret_key_and_unlocks_cleanly() {
     // Instead, simulate the dummy-key trap: save a different vault's DPAPI key, then unlock with the real key.
     let dummy_dir = tempfile::tempdir().unwrap();
     let mut dummy = VaultService::for_tests(dummy_dir.path().to_path_buf());
-    dummy.create_vault("DummyMasterPassword-TEST").unwrap();
+    dummy.create_vault("DummyCopper-Meadow-Lantern-91-TEST").unwrap();
     dummy.lock();
     fs::copy(secret_key_path(dummy_dir.path()), secret_key_path(fresh.path())).unwrap();
 
     let mut trapped = VaultService::for_tests(fresh.path().to_path_buf());
     assert!(
-        trapped.unlock("MasterPassword-TEST", None).is_err(),
+        trapped.unlock("Copper-Meadow-Lantern-91-TEST", None).is_err(),
         "the dummy saved Secret Key must not open the restored vault"
     );
     trapped
-        .unlock("MasterPassword-TEST", Some(&secret_key))
+        .unlock("Copper-Meadow-Lantern-91-TEST", Some(&secret_key))
         .expect("Use a different Secret Key must unlock with the Emergency Kit key");
     trapped.lock();
     trapped
-        .unlock("MasterPassword-TEST", None)
+        .unlock("Copper-Meadow-Lantern-91-TEST", None)
         .expect("after using a different Secret Key, the correct key must be saved");
     assert!(vault_db_path(fresh.path()).exists());
 }
@@ -120,7 +120,7 @@ fn finding_1_new_pc_restore_saves_dpapi_secret_key_and_unlocks_cleanly() {
 fn live_vault_with_item() -> (tempfile::TempDir, String, String) {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault
         .save_item(sample_item(
             "Live Vault Item",
@@ -138,7 +138,7 @@ fn assert_live_vault_intact(dir: &Path, secret_key: &str) {
     assert!(dir.join("vault.header").exists(), "live vault.header must still exist");
     let mut vault = VaultService::for_tests(dir.to_path_buf());
     vault
-        .unlock("MasterPassword-TEST", Some(secret_key))
+        .unlock("Copper-Meadow-Lantern-91-TEST", Some(secret_key))
         .expect("live vault must still unlock after a failed restore");
     let items = vault.list_items(Some("live-user"), None, None, false).unwrap();
     assert_eq!(items.len(), 1);
@@ -157,7 +157,7 @@ fn finding_2_bad_restore_leaves_live_vault_intact_and_valid_restore_keeps_safety
     let orphan_db = missing_header_dir.path().join("orphan-backup.db");
     fs::copy(&backup_path, &orphan_db).unwrap();
     let mut vault = VaultService::for_tests(live.path().to_path_buf());
-    let err = vault.restore_from_backup(&orphan_db, "MasterPassword-TEST", &backup_key);
+    let err = vault.restore_from_backup(&orphan_db, "Copper-Meadow-Lantern-91-TEST", &backup_key);
     assert!(err.is_err(), "restore must fail when the .header is missing");
     assert_live_vault_intact(live.path(), &live_key);
 
@@ -173,7 +173,7 @@ fn finding_2_bad_restore_leaves_live_vault_intact_and_valid_restore_keeps_safety
     }
     fs::write(&corrupt_db, bytes).unwrap();
     let mut vault = VaultService::for_tests(live.path().to_path_buf());
-    let err = vault.restore_from_backup(&corrupt_db, "MasterPassword-TEST", &backup_key);
+    let err = vault.restore_from_backup(&corrupt_db, "Copper-Meadow-Lantern-91-TEST", &backup_key);
     assert!(err.is_err(), "restore must fail when the backup database is corrupt");
     assert_live_vault_intact(live.path(), &live_key);
 
@@ -186,7 +186,7 @@ fn finding_2_bad_restore_leaves_live_vault_intact_and_valid_restore_keeps_safety
     // Valid restore replaces the vault and keeps a dated safety copy of the previous one.
     let mut vault = VaultService::for_tests(live.path().to_path_buf());
     vault
-        .restore_from_backup(&backup_path, "MasterPassword-TEST", &backup_key)
+        .restore_from_backup(&backup_path, "Copper-Meadow-Lantern-91-TEST", &backup_key)
         .expect("valid restore");
     let items = vault.list_items(Some("new-pc-user"), None, None, false).unwrap();
     assert_eq!(items.len(), 1);
@@ -208,7 +208,7 @@ fn finding_2_bad_restore_leaves_live_vault_intact_and_valid_restore_keeps_safety
     assert!(safety[0].join("vault.header").exists());
 
     let mut old = VaultService::for_tests(safety[0].clone());
-    old.unlock("MasterPassword-TEST", Some(&live_key))
+    old.unlock("Copper-Meadow-Lantern-91-TEST", Some(&live_key))
         .expect("safety copy must still open with the replaced vault's credentials");
     let old_items = old.list_items(Some("live-user"), None, None, false).unwrap();
     assert_eq!(old_items.len(), 1);
@@ -228,7 +228,7 @@ fn finding_3_daily_backups_with_fake_clock_over_30_days() {
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
     let start = 1_767_225_600; // 2026-01-01 00:00:00 UTC
     vault.set_now_for_tests(start);
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault
         .save_item(sample_item("Clock Item", "clock-user", "Made-up-Clock-33!", "note"))
         .unwrap();
@@ -306,7 +306,7 @@ fn finding_3_daily_backups_with_fake_clock_over_30_days() {
 fn finding_4_power_cut_between_header_renames_repairs_and_refuses_new_vault() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault
         .save_item(sample_item("Header Item", "header-user", "Made-up-Header-44!", "note"))
         .unwrap();
@@ -329,11 +329,11 @@ fn finding_4_power_cut_between_header_renames_repairs_and_refuses_new_vault() {
     );
     assert!(dir.path().join("vault.header").exists());
 
-    let err = restarted.create_vault("AnotherMasterPassword-TEST");
+    let err = restarted.create_vault("AnotherCopper-Meadow-Lantern-91-TEST");
     assert!(err.is_err(), "must refuse to create a new vault while vault.db or an old header exists");
 
     restarted
-        .unlock("MasterPassword-TEST", Some(&created.secret_key))
+        .unlock("Copper-Meadow-Lantern-91-TEST", Some(&created.secret_key))
         .expect("the repaired vault must still unlock");
     let items = restarted.list_items(Some("header-user"), None, None, false).unwrap();
     assert_eq!(items.len(), 1);
@@ -342,7 +342,7 @@ fn finding_4_power_cut_between_header_renames_repairs_and_refuses_new_vault() {
     let db_only = tempfile::tempdir().unwrap();
     fs::write(db_only.path().join("vault.db"), b"not-empty-db-placeholder-bytes-for-refusal-check-0123456789").unwrap();
     let mut orphan = VaultService::for_tests(db_only.path().to_path_buf());
-    assert!(orphan.create_vault("MasterPassword-TEST").is_err());
+    assert!(orphan.create_vault("Copper-Meadow-Lantern-91-TEST").is_err());
 
     let replace_dir = tempfile::tempdir().unwrap();
     let from = replace_dir.path().join("vault.header.next");
@@ -359,7 +359,7 @@ fn finding_4_power_cut_between_header_renames_repairs_and_refuses_new_vault() {
 fn finding_5_sbx_encrypted_export_round_trip_restore() {
     let source = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(source.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault
         .save_item(sample_item(
             "SBX Login",
@@ -375,7 +375,7 @@ fn finding_5_sbx_encrypted_export_round_trip_restore() {
     let fresh = tempfile::tempdir().unwrap();
     let mut restored = VaultService::for_tests(fresh.path().to_path_buf());
     restored
-        .restore_from_backup(&archive, "MasterPassword-TEST", &created.secret_key)
+        .restore_from_backup(&archive, "Copper-Meadow-Lantern-91-TEST", &created.secret_key)
         .expect("sbx restore");
     assert!(secret_key_path(fresh.path()).exists());
     let items = restored.list_items(Some("sbx-user"), None, None, false).unwrap();
@@ -385,7 +385,7 @@ fn finding_5_sbx_encrypted_export_round_trip_restore() {
     assert_eq!(item.payload.notes, "sbx note");
     restored.lock();
     restored
-        .unlock("MasterPassword-TEST", None)
+        .unlock("Copper-Meadow-Lantern-91-TEST", None)
         .expect("sbx restore must save the DPAPI Secret Key");
 }
 
@@ -394,7 +394,7 @@ fn finding_5_sbx_encrypted_export_round_trip_restore() {
 fn finding_6_cleanup_leaves_unrelated_db_files_and_verifies_before_delete() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault
         .save_item(sample_item("Backup Keep", "keep-user", "Made-up-Keep-66!", "note"))
         .unwrap();
@@ -431,7 +431,7 @@ fn finding_6_cleanup_leaves_unrelated_db_files_and_verifies_before_delete() {
 fn finding_7_pending_verify_survives_unlock_and_warnings_are_not_settings_only() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault
         .save_item(sample_item("Pending Item", "pending-user", "Made-up-Pending-77!", "note"))
         .unwrap();
@@ -445,7 +445,7 @@ fn finding_7_pending_verify_survives_unlock_and_warnings_are_not_settings_only()
     assert!(!pending.trim().is_empty());
 
     vault
-        .unlock("MasterPassword-TEST", Some(&created.secret_key))
+        .unlock("Copper-Meadow-Lantern-91-TEST", Some(&created.secret_key))
         .unwrap();
     assert!(
         !pending_path.exists() || fs::read_to_string(&pending_path).unwrap().trim().is_empty(),
@@ -484,7 +484,7 @@ fn note_item(title: &str, notes: &str) -> VaultItem {
 fn finding_8_trash_duplicate_merge_and_unreadable_items() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let saved = vault
         .save_item(sample_item("Trash Me", "trash-user", "Made-up-Trash-88!", "note"))
         .unwrap();
@@ -497,7 +497,7 @@ fn finding_8_trash_duplicate_merge_and_unreadable_items() {
     vault.delete_item(&saved.id).unwrap();
     vault.set_now_for_tests(strongbox_lib::vault::now_secs() + 31 * 24 * 60 * 60);
     vault.lock();
-    vault.unlock("MasterPassword-TEST", None).unwrap();
+    vault.unlock("Copper-Meadow-Lantern-91-TEST", None).unwrap();
     assert!(vault.list_trash().unwrap().is_empty(), "trash older than 30 days must be purged");
 
     vault.save_item(note_item("Alpha note", "one")).unwrap();
@@ -527,7 +527,7 @@ fn finding_8_trash_duplicate_merge_and_unreadable_items() {
         .unwrap();
     vault.corrupt_item_payload_for_tests(&broken.id).unwrap();
     vault.lock();
-    vault.unlock("MasterPassword-TEST", None).unwrap();
+    vault.unlock("Copper-Meadow-Lantern-91-TEST", None).unwrap();
     let listed = vault.list_items(None, None, None, false).unwrap();
     let bad = listed.iter().find(|i| i.id == broken.id).expect("unreadable item stays listed");
     assert!(bad.unreadable);
@@ -540,7 +540,7 @@ fn finding_8_trash_duplicate_merge_and_unreadable_items() {
 fn finding_9_windows_hello_is_removed() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     assert!(!dir.path().join("hello_dek.dpapi").exists());
     let status = vault.status().unwrap();
     assert!(!status.hello_enabled);
@@ -574,7 +574,7 @@ fn finding_10_sleep_and_session_lock_messages_and_boxed_dek() {
 fn finding_11_edit_does_not_return_or_require_plaintext_secrets() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let saved = vault
         .save_item(sample_item(
             "Edit Login",

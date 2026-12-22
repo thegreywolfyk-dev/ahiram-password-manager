@@ -30,13 +30,13 @@ fn sample_item() -> VaultItem {
 fn finding_16_rekey_on_password_change_retires_the_old_dek() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault.save_item(sample_item()).unwrap();
     let old_dek = vault.dek_bytes_for_tests().unwrap();
 
     vault
         .change_master_password_and_rotate_key(
-            "MasterPassword-TEST",
+            "Copper-Meadow-Lantern-91-TEST",
             "MasterPassword-NEW-TEST",
             Some(&created.secret_key),
             true,

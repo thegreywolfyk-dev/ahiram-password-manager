@@ -117,6 +117,7 @@ mod tests {
             "short",
             "123456789012",
             "Password1234",
+            "MasterPassword-TEST",
             "aaaaaaaaaaaaaaaa",
             "aaa aaa aaa aaa aaa aaa",
         ] {
@@ -141,7 +142,7 @@ mod tests {
 
     #[test]
     fn accepts_long_mixed_or_six_word_passphrase() {
-        assert!(evaluate("MasterPassword-TEST").accepted);
+        assert!(evaluate("Copper-Meadow-Lantern-91-TEST").accepted);
         assert!(evaluate("k9#mQ2!vL8pR4wXz7nT").accepted);
         assert!(evaluate("abacus-abdomen-abdominal-abide-abiding-ability").accepted);
     }

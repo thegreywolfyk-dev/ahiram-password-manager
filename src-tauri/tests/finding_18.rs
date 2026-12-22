@@ -14,7 +14,7 @@ use strongbox_lib::vault::{prepare_for_exit, SharedVault, VaultService};
 fn finding_18_quit_handler_locks_the_vault() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     assert!(!vault.status().unwrap().locked);
 
     let shared: Arc<SharedVault> = Arc::new(SharedVault::new(vault));

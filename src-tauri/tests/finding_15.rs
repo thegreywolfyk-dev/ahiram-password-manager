@@ -33,7 +33,7 @@ fn sample_item() -> VaultItem {
 fn finding_15_new_vaults_use_at_least_64_mib_and_3_rounds() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::new(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let header = header::read_header(dir.path()).unwrap();
     assert!(
         header.kdf.memory_kib >= 65_536,
@@ -48,7 +48,7 @@ fn finding_15_new_vaults_use_at_least_64_mib_and_3_rounds() {
 
     vault.lock();
     let started = Instant::now();
-    vault.unlock("MasterPassword-TEST", None).unwrap();
+    vault.unlock("Copper-Meadow-Lantern-91-TEST", None).unwrap();
     let elapsed = started.elapsed();
     // Debug test builds are slower than the shipped app. Keep the floor at 64 MiB / 3
     // rounds rather than raising cost further when this measurement is already above 1s.
@@ -64,7 +64,7 @@ fn finding_15_legacy_kdf_unlocks_and_upgrades_on_password_change() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::new(dir.path().to_path_buf());
     vault.set_kdf_override_for_tests(KdfParams::legacy_minimum());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault.save_item(sample_item()).unwrap();
     let before = header::read_header(dir.path()).unwrap();
     assert_eq!(before.kdf.memory_kib, 19_456);
@@ -72,11 +72,11 @@ fn finding_15_legacy_kdf_unlocks_and_upgrades_on_password_change() {
 
     vault.lock();
     vault
-        .unlock("MasterPassword-TEST", Some(&created.secret_key))
+        .unlock("Copper-Meadow-Lantern-91-TEST", Some(&created.secret_key))
         .expect("legacy 19 MiB / 2-round vault must still unlock");
     vault.clear_kdf_override_for_tests();
     vault
-        .change_master_password("MasterPassword-TEST", "MasterPassword-NEW-TEST", Some(&created.secret_key))
+        .change_master_password("Copper-Meadow-Lantern-91-TEST", "MasterPassword-NEW-TEST", Some(&created.secret_key))
         .unwrap();
 
     let after = header::read_header(dir.path()).unwrap();
@@ -99,7 +99,7 @@ fn finding_15_legacy_kdf_unlocks_and_upgrades_on_password_change() {
 fn finding_15_out_of_bounds_header_kdf_params_are_rejected_safely() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault.lock();
 
     let path = header::header_path(dir.path());
@@ -109,7 +109,7 @@ fn finding_15_out_of_bounds_header_kdf_params_are_rejected_safely() {
 
     let started = Instant::now();
     let err = vault
-        .unlock("MasterPassword-TEST", None)
+        .unlock("Copper-Meadow-Lantern-91-TEST", None)
         .expect_err("a tampered huge KDF memory value must be rejected");
     let elapsed = started.elapsed();
     assert!(
@@ -125,5 +125,5 @@ fn finding_15_out_of_bounds_header_kdf_params_are_rejected_safely() {
     value["kdf"]["memory_kib"] = serde_json::json!(8_192);
     value["kdf"]["iterations"] = serde_json::json!(99);
     fs::write(&path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
-    assert!(vault.unlock("MasterPassword-TEST", None).is_err());
+    assert!(vault.unlock("Copper-Meadow-Lantern-91-TEST", None).is_err());
 }

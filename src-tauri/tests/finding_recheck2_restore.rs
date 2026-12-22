@@ -40,7 +40,7 @@ fn recheck2_power_cut_during_restore_rolls_back_on_startup() {
 
     let live = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(live.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault
         .save_item(item("Live Login", "live-user", "Made-up-Live-Password-R2!"))
         .unwrap();
@@ -66,7 +66,7 @@ fn recheck2_power_cut_during_restore_rolls_back_on_startup() {
     assert!(!live.path().join("restore-in-progress.json").exists());
 
     recovered
-        .unlock("MasterPassword-TEST", Some(&created.secret_key))
+        .unlock("Copper-Meadow-Lantern-91-TEST", Some(&created.secret_key))
         .expect("pre-restore vault must unlock after startup recovery");
     let items = recovered.list_items(Some("live-user"), None, None, false).unwrap();
     assert_eq!(items.len(), 1);

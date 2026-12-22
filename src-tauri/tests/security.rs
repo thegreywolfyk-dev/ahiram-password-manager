@@ -64,7 +64,7 @@ fn argon2id_aes_gcm_round_trip_and_auth_failures() {
 fn sqlite_file_contains_no_plaintext_secrets() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let mut login = sample_item(
         "UNIQUE_TITLE_ZX9",
         "UNIQUE_USER_7c21",
@@ -129,7 +129,7 @@ fn sqlite_file_contains_no_plaintext_secrets() {
         "UNIQUE_LICENSE_KEY_11",
         "UNIQUE_API_NOTE",
         "JBSWY3DPEHPK3PXP",
-        "MasterPassword-TEST",
+        "Copper-Meadow-Lantern-91-TEST",
         created.secret_key.as_str(),
         "https://unique-bank-zx9.example/login",
         "UNIQUE_TAG_FINANCE",
@@ -174,13 +174,13 @@ fn sqlite_file_contains_no_plaintext_secrets() {
 fn wrong_master_password_and_secret_key_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault.lock();
 
     assert!(vault.unlock("wrong-password", Some(&created.secret_key)).is_err());
     let other = generate_secret_key();
-    assert!(vault.unlock("MasterPassword-TEST", Some(&other)).is_err());
-    vault.unlock("MasterPassword-TEST", Some(&created.secret_key)).unwrap();
+    assert!(vault.unlock("Copper-Meadow-Lantern-91-TEST", Some(&other)).is_err());
+    vault.unlock("Copper-Meadow-Lantern-91-TEST", Some(&created.secret_key)).unwrap();
     assert!(!vault.status().unwrap().locked);
 }
 
@@ -188,7 +188,7 @@ fn wrong_master_password_and_secret_key_are_rejected() {
 fn tampered_sqlcipher_database_fails_to_unlock() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault
         .save_item(sample_item("Bank", "ada", "tamper-me-password", "note"))
         .unwrap();
@@ -204,7 +204,7 @@ fn tampered_sqlcipher_database_fails_to_unlock() {
     fs::write(&db_path, bytes).unwrap();
 
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let err = vault.unlock("MasterPassword-TEST", Some(&created.secret_key));
+    let err = vault.unlock("Copper-Meadow-Lantern-91-TEST", Some(&created.secret_key));
     assert!(err.is_err(), "tampered SQLCipher database must fail to open");
 }
 
@@ -228,7 +228,7 @@ fn rfc6238_vectors_match() {
 fn csv_parsers_import_chrome_apple_edge_and_1password() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
 
     let chrome = "name,url,username,password,note\nGitHub,https://github.com/login,octocat,chrome-pass,from chrome\n";
     let preview = vault.preview_import(chrome, None).unwrap();
@@ -267,7 +267,7 @@ fn csv_parsers_import_chrome_apple_edge_and_1password() {
 fn backup_restore_round_trip_from_fresh_directory() {
     let source = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(source.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault
         .save_item(sample_item(
             "Restored Login",
@@ -283,7 +283,7 @@ fn backup_restore_round_trip_from_fresh_directory() {
     let mut restored = VaultService::for_tests(fresh.path().to_path_buf());
     restored.restore_backup(Path::new(&backup.path)).unwrap();
     restored
-        .unlock("MasterPassword-TEST", Some(&created.secret_key))
+        .unlock("Copper-Meadow-Lantern-91-TEST", Some(&created.secret_key))
         .unwrap();
     let items = restored.list_items(Some("restore-user"), None, None, false).unwrap();
     assert_eq!(items.len(), 1);
@@ -296,7 +296,7 @@ fn backup_restore_round_trip_from_fresh_directory() {
 fn cross_pc_restore_requires_secret_key_without_dpapi() {
     let source = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(source.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault
         .save_item(sample_item("Cross PC", "cross-user", "cross-password", "note"))
         .unwrap();
@@ -311,11 +311,11 @@ fn cross_pc_restore_requires_secret_key_without_dpapi() {
         "restore must not copy the original PC DPAPI Secret Key blob"
     );
     assert!(
-        restored.unlock("MasterPassword-TEST", None).is_err(),
+        restored.unlock("Copper-Meadow-Lantern-91-TEST", None).is_err(),
         "a new folder without DPAPI Secret Key must ask for the Emergency Kit Secret Key"
     );
     restored
-        .unlock("MasterPassword-TEST", Some(&created.secret_key))
+        .unlock("Copper-Meadow-Lantern-91-TEST", Some(&created.secret_key))
         .unwrap();
     let items = restored.list_items(Some("cross-user"), None, None, false).unwrap();
     assert_eq!(items.len(), 1);
@@ -325,7 +325,7 @@ fn cross_pc_restore_requires_secret_key_without_dpapi() {
 fn lock_clears_in_memory_access() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let saved = vault.save_item(sample_item("X", "u", "p", "n")).unwrap();
     vault.lock();
     assert!(vault.get_item(&saved.id).is_err());
@@ -414,7 +414,7 @@ fn interrupted_rotation_after_header_replace_uses_new_password() {
 fn emergency_kit_is_not_written_until_requested_and_stays_outside_vault() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let kit_dir_guess = dir.path().parent().unwrap().join(format!(
         "{}-emergency-kit",
         dir.path().file_name().unwrap().to_string_lossy()
@@ -447,7 +447,7 @@ fn emergency_kit_is_not_written_until_requested_and_stays_outside_vault() {
 fn item_detail_view_does_not_include_secret_values() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let saved = vault
         .save_item(sample_item("Detail", "detail-user", "detail-secret-password", "secret-note"))
         .unwrap();
@@ -462,7 +462,7 @@ fn item_detail_view_does_not_include_secret_values() {
 fn windows_hello_unlock_is_removed() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let status = vault.status().unwrap();
     assert!(!status.hello_available);
     assert!(!status.hello_enabled);
@@ -484,9 +484,9 @@ fn weak_master_passwords_are_refused() {
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
     assert!(vault.create_vault("password").is_err());
     assert!(vault.create_vault("short").is_err());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     assert!(vault
-        .change_master_password("MasterPassword-TEST", "password123", None)
+        .change_master_password("Copper-Meadow-Lantern-91-TEST", "password123", None)
         .is_err());
 }
 
@@ -494,7 +494,7 @@ fn weak_master_passwords_are_refused() {
 fn totp_is_disabled_by_default() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let saved = vault
         .save_item(sample_item("Totp Item", "user", "Unique-Pass-99!", "note"))
         .unwrap();
@@ -510,7 +510,7 @@ fn totp_is_disabled_by_default() {
 fn encrypted_export_round_trip_matches_every_field() {
     let source = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(source.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let saved = vault
         .save_item(VaultItem {
             id: String::new(),
@@ -548,7 +548,7 @@ fn encrypted_export_round_trip_matches_every_field() {
     let fresh = tempfile::tempdir().unwrap();
     let mut imported = VaultService::for_tests(fresh.path().to_path_buf());
     imported
-        .import_encrypted_archive(&archive, "MasterPassword-TEST", &created.secret_key)
+        .import_encrypted_archive(&archive, "Copper-Meadow-Lantern-91-TEST", &created.secret_key)
         .unwrap();
     let restored = imported.get_item(&original.id).unwrap();
     assert_eq!(restored.category, original.category);
@@ -576,7 +576,7 @@ fn encrypted_export_round_trip_matches_every_field() {
 fn csv_export_round_trip_matches_every_field() {
     let source = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(source.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let saved = vault
         .save_item(VaultItem {
             id: String::new(),
@@ -606,7 +606,7 @@ fn csv_export_round_trip_matches_every_field() {
 
     let fresh = tempfile::tempdir().unwrap();
     let mut empty = VaultService::for_tests(fresh.path().to_path_buf());
-    empty.create_vault("MasterPassword-TEST").unwrap();
+    empty.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     assert!(empty.list_items(None, None, None, false).unwrap().is_empty());
     let text = fs::read_to_string(&csv_path).unwrap();
     let preview = empty.preview_import(&text, Some(csv_path.clone())).unwrap();
@@ -637,7 +637,7 @@ fn csv_export_round_trip_matches_every_field() {
 fn backup_is_verified_by_decrypting_after_write() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault
         .save_item(sample_item("Backup Item", "backup-user", "Made-up-Backup-77!", "note"))
         .unwrap();
@@ -656,7 +656,7 @@ fn sqlite_temp_files_stay_off_disk_during_open_query_and_import() {
     let before_temp = list_temp_artifacts(&temp);
 
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault
         .save_item(sample_item("Watch Item", "watch-user", "Made-up-Watch-11!", "note"))
         .unwrap();
@@ -665,7 +665,7 @@ fn sqlite_temp_files_stay_off_disk_during_open_query_and_import() {
     let preview = vault.preview_import(csv, None).unwrap();
     vault.commit_import(&preview.import_id, DuplicatePolicy::Skip).unwrap();
     vault.lock();
-    vault.unlock("MasterPassword-TEST", None).unwrap();
+    vault.unlock("Copper-Meadow-Lantern-91-TEST", None).unwrap();
     let _ = vault.list_items(None, None, None, false).unwrap();
 
     let after_vault = list_temp_artifacts(dir.path());

@@ -32,7 +32,7 @@ fn assert_live_intact(dir: &Path, secret_key: &str, key_bytes: &[u8]) {
     assert_eq!(fs::read(secret_key_path(dir)).unwrap(), key_bytes);
     let mut vault = VaultService::for_tests(dir.to_path_buf());
     vault
-        .unlock("MasterPassword-TEST", Some(secret_key))
+        .unlock("Copper-Meadow-Lantern-91-TEST", Some(secret_key))
         .expect("live vault must still unlock after a failed restore swap");
     let items = vault.list_items(Some("live-swap-user"), None, None, false).unwrap();
     assert_eq!(items.len(), 1);
@@ -44,7 +44,7 @@ fn assert_live_intact(dir: &Path, secret_key: &str, key_bytes: &[u8]) {
 fn finding_f_restore_swap_failure_rolls_back_at_each_step() {
     let source = tempfile::tempdir().unwrap();
     let mut source_vault = VaultService::for_tests(source.path().to_path_buf());
-    let backup_created = source_vault.create_vault("MasterPassword-TEST").unwrap();
+    let backup_created = source_vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     source_vault
         .save_item(item("Backup Login", "backup-swap-user", "Made-up-Backup-Swap-Password-22!"))
         .unwrap();
@@ -58,7 +58,7 @@ fn finding_f_restore_swap_failure_rolls_back_at_each_step() {
     ] {
         let live = tempfile::tempdir().unwrap();
         let mut vault = VaultService::for_tests(live.path().to_path_buf());
-        let created = vault.create_vault("MasterPassword-TEST").unwrap();
+        let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
         vault
             .save_item(item("Live Login", "live-swap-user", "Made-up-Live-Swap-Password-21!"))
             .unwrap();
@@ -68,7 +68,7 @@ fn finding_f_restore_swap_failure_rolls_back_at_each_step() {
         let err = vault
             .restore_from_backup_with_interrupt(
                 Path::new(&backup.path),
-                "MasterPassword-TEST",
+                "Copper-Meadow-Lantern-91-TEST",
                 &backup_created.secret_key,
                 interrupt,
             )

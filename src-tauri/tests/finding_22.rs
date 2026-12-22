@@ -30,7 +30,7 @@ fn sample_item(title: &str, username: &str, password: &str) -> VaultItem {
 fn finding_22_save_does_not_materialize_unrelated_item_secrets() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault.save_item(sample_item("First", "first-user", "Made-up-First-Password-22!")).unwrap();
     vault.save_item(sample_item("Second", "second-user", "Made-up-Second-Password-22!")).unwrap();
 
@@ -66,7 +66,7 @@ fn finding_22_zeroizing_wrappers_clear_their_buffers() {
         "SecretText must clear its buffer when zeroized"
     );
 
-    let mut password = zeroize::Zeroizing::new("MasterPassword-TEST".to_string());
+    let mut password = zeroize::Zeroizing::new("Copper-Meadow-Lantern-91-TEST".to_string());
     password.zeroize();
     assert!(
         password.is_empty() || password.as_bytes().iter().all(|byte| *byte == 0),

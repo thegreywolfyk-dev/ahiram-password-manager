@@ -12,14 +12,14 @@ use strongbox_lib::vault::VaultService;
 fn finding_17_emergency_kit_requires_reauth_saves_one_pdf_warns_and_deletes() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
 
     assert!(
         vault.view_emergency_kit("Wrong-Password-TEST").is_err(),
         "viewing the Emergency Kit must require the Master Password"
     );
     let viewed = vault
-        .view_emergency_kit("MasterPassword-TEST")
+        .view_emergency_kit("Copper-Meadow-Lantern-91-TEST")
         .expect("re-entering the Master Password must reveal the kit");
     assert_eq!(viewed.secret_key, created.secret_key);
     assert_eq!(viewed.vault_id, created.vault_id);
@@ -34,7 +34,7 @@ fn finding_17_emergency_kit_requires_reauth_saves_one_pdf_warns_and_deletes() {
     );
 
     let saved = vault
-        .save_emergency_kit(&chosen, None, Some("MasterPassword-TEST"))
+        .save_emergency_kit(&chosen, None, Some("Copper-Meadow-Lantern-91-TEST"))
         .unwrap();
     assert_eq!(Path::new(&saved.path), chosen.as_path());
     assert!(chosen.exists());

@@ -28,7 +28,7 @@ fn sample_item() -> VaultItem {
 fn finding_d_unreadable_saved_secret_key_still_unlocks_and_changes_password_when_typed() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    let created = vault.create_vault("MasterPassword-TEST").unwrap();
+    let created = vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault.save_item(sample_item()).unwrap();
     vault.lock();
 
@@ -39,7 +39,7 @@ fn finding_d_unreadable_saved_secret_key_still_unlocks_and_changes_password_when
     );
 
     vault
-        .unlock("MasterPassword-TEST", Some(&created.secret_key))
+        .unlock("Copper-Meadow-Lantern-91-TEST", Some(&created.secret_key))
         .expect("typed Secret Key must unlock even when the saved key cannot be read");
     let items = vault.list_items(Some("saved-key-user"), None, None, false).unwrap();
     assert_eq!(items.len(), 1);
@@ -47,7 +47,7 @@ fn finding_d_unreadable_saved_secret_key_still_unlocks_and_changes_password_when
     std::fs::write(secret_key_path(dir.path()), b"still-not-a-dpapi-blob").unwrap();
     vault
         .change_master_password(
-            "MasterPassword-TEST",
+            "Copper-Meadow-Lantern-91-TEST",
             "MasterPassword-NEW-TEST",
             Some(&created.secret_key),
         )

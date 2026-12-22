@@ -30,7 +30,7 @@ fn sample_item() -> VaultItem {
 fn finding_20_save_backup_as_writes_verified_files_into_the_chosen_folder() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault.save_item(sample_item()).unwrap();
 
     let chosen = tempfile::tempdir().unwrap();

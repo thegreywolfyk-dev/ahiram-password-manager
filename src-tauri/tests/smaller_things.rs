@@ -33,7 +33,7 @@ fn keep_last_backups_setting_governs_retention() {
         let dir = tempfile::tempdir().unwrap();
         let mut vault = VaultService::for_tests(dir.path().to_path_buf());
         vault.set_now_for_tests(start);
-        vault.create_vault("MasterPassword-TEST").unwrap();
+        vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
         let mut settings = vault.settings().unwrap();
         settings.backup_keep = requested;
         let saved = vault.update_settings(settings).unwrap();
@@ -70,7 +70,7 @@ fn future_dated_backup_does_not_retrigger_daily_backup() {
     let today = 1_700_000_000;
     let day = 86_400;
     vault.set_now_for_tests(today - 5 * day);
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault.set_now_for_tests(today + 10 * day);
     vault.create_backup(None).unwrap();
     vault.set_now_for_tests(today);
@@ -114,7 +114,7 @@ fn future_dated_backup_does_not_retrigger_daily_backup() {
 fn windows_backup_keep_path_is_case_insensitive() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let created = vault.create_backup(None).unwrap();
     let mixed = created.path.to_uppercase();
     let primary = dir.path().join("backups");
@@ -126,7 +126,7 @@ fn windows_backup_keep_path_is_case_insensitive() {
 fn item_detail_does_not_include_notes_until_reveal() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let saved = vault.save_item(item("Notes Login", "made-up hidden note")).unwrap();
     let detail = vault.get_item_detail(&saved.id).unwrap();
     let json = serde_json::to_string(&detail).unwrap();
@@ -140,11 +140,11 @@ fn item_detail_does_not_include_notes_until_reveal() {
 fn csv_export_errors_when_an_item_is_unreadable() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let saved = vault.save_item(item("Broken Export", "note")).unwrap();
     vault.corrupt_item_payload_for_tests(&saved.id).unwrap();
     vault.lock();
-    vault.unlock("MasterPassword-TEST", None).unwrap();
+    vault.unlock("Copper-Meadow-Lantern-91-TEST", None).unwrap();
     let dest = dir.path().join("export.csv");
     let blocked = vault.export_plaintext_csv(&dest).unwrap();
     assert!(blocked.needs_skip_confirmation, "unreadable items must not export as blanks");

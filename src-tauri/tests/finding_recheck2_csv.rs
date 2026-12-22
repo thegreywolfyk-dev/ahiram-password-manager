@@ -29,12 +29,12 @@ fn item(title: &str, username: &str, password: &str) -> VaultItem {
 fn recheck2_csv_export_reports_and_skips_damaged_items() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     vault.save_item(item("Healthy Login", "healthy-user", "Made-up-Healthy-Password-R2!")).unwrap();
     let damaged = vault.save_item(item("Damaged Login", "damaged-user", "Made-up-Damaged-Password-R2!")).unwrap();
     vault.corrupt_item_payload_for_tests(&damaged.id).unwrap();
     vault.lock();
-    vault.unlock("MasterPassword-TEST", None).unwrap();
+    vault.unlock("Copper-Meadow-Lantern-91-TEST", None).unwrap();
 
     let csv_path = dir.path().join("vault-export.csv");
     let blocked = vault.export_plaintext_csv(&csv_path).unwrap();

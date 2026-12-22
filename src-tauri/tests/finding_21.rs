@@ -26,7 +26,7 @@ Totp Login,totp-user,  totp-pass-21  ,  totp note  ,  otpauth://totp/Demo:totp-u
 
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
-    vault.create_vault("MasterPassword-TEST").unwrap();
+    vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let preview = vault.preview_import(csv, None).unwrap();
     vault
         .commit_import(&preview.import_id, strongbox_lib::models::DuplicatePolicy::Skip)
