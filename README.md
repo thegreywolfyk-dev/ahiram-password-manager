@@ -102,7 +102,7 @@ CSV import files remain plaintext on disk until you delete them. Deleting a file
 1. Install the Windows build (`.msi` or NSIS `.exe`), or build from source as described below.
 2. Create a Master Password. Strongbox shows a Secret Key once.
 3. Save or print the Emergency Kit as one PDF in a folder you choose. Store it offline, not in OneDrive, Dropbox, Google Drive, or synced Documents. The kit has a blank line for a handwritten Master Password hint — do not write the password itself. After printing, delete the saved file from Settings if you do not want a plaintext copy on disk.
-4. Add items with **New Item**, load the sample items in an empty vault, or use **Import** and review the preview before committing.
+4. Open a category and press its **Add new** button, load the sample items in an empty vault, or use **Import** and review the preview before committing.
 5. Use **Lock** when you step away. After unlock, copied passwords clear from the clipboard automatically.
 
 If you restore onto a new folder or PC, you need the Secret Key from the Emergency Kit **and** the Master Password. The original PC's DPAPI blob is not enough.

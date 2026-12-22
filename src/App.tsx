@@ -33,6 +33,12 @@ const CATEGORY_LABEL: Record<Category, string> = {
   api_key: "API Keys & Licenses",
   note: "Secure Notes",
 };
+const ONE_OF: Record<Category, string> = {
+  login: "login",
+  card: "card",
+  api_key: "key or license",
+  note: "secure note",
+};
 
 function loadTheme(): ThemeName {
   const stored = localStorage.getItem("strongbox-theme");
@@ -421,11 +427,8 @@ function VaultApp({
   async function go(next: SidebarView) {
     if (await leaveEditor()) setView(next);
   }
-  async function newItem() {
-    if (!(await leaveEditor())) return;
-    // Settings, Watchtower and Trash have no room for the form, so go back to the list first.
-    if (view.kind === "settings" || view.kind === "watchtower" || view.kind === "trash") setView({ kind: "all" });
-    setEditing(emptyEdit("login"));
+  async function newItem(category: Category) {
+    if (await leaveEditor()) setEditing(emptyEdit(category));
   }
 
   const refresh = useCallback(async () => {
@@ -545,11 +548,8 @@ function VaultApp({
           </button>
         </div>
         <div className="sidebar-actions">
-          <button onClick={newItem}><IconPlus /> New Item</button>
-          <div>
-            <button className="ghost" onClick={() => setShowImport(true)}><IconImport /> Import</button>
-            <button className="ghost" aria-label="Quick Search" onClick={() => setShowQuickSearch(true)}><IconSearch /> Search</button>
-          </div>
+          <button className="ghost" onClick={() => setShowImport(true)}><IconImport /> Import</button>
+          <button className="ghost" aria-label="Quick Search" onClick={() => setShowQuickSearch(true)}><IconSearch /> Search</button>
         </div>
         <nav>
           <NavBtn active={view.kind === "all"} onClick={() => go({ kind: "all" })} icon={<IconVault />}>All Items</NavBtn>
@@ -595,6 +595,7 @@ function VaultApp({
                 <h2>{viewTitle}</h2>
                 <span className="muted">{items.length}</span>
               </div>
+              {view.kind === "category" && <button onClick={() => newItem(view.category)}><IconPlus /> Add new {ONE_OF[view.category]}</button>}
               <div className="search-wrap">
                 <IconSearch />
                 <input
@@ -609,7 +610,7 @@ function VaultApp({
             <div className="item-list">
               {allItems.length === 0 && (
                 <div className="empty">
-                  <p>This vault is empty.</p>
+                  <p>This vault is empty. Import your passwords, or pick a category on the left to add one by hand.</p>
                   <button onClick={() => setShowImport(true)}>Import passwords</button>
                   <button className="ghost" onClick={() => api.seedDemoItems().then(() => refresh()).then(() => notify("Sample items added"))}>Load sample items</button>
                 </div>
@@ -670,7 +671,7 @@ function VaultApp({
               />
               )
             ) : (
-              <div className="empty detail-empty">Select an item, or create a new one.</div>
+              <div className="empty detail-empty">Select an item to see it here.</div>
             )}
           </section>
         </>
@@ -869,7 +870,7 @@ function SecretField({
   );
 }
 
-function emptyEdit(category: Category = "login"): ItemEditView {
+function emptyEdit(category: Category): ItemEditView {
   return {
     id: "",
     category,
@@ -1015,8 +1016,8 @@ function ItemEditor({ item, onDirty, onCancel, onSaved }: { item: ItemEditView; 
 
   return (
     <div className="detail editor">
-      <h2>{draft.id ? "Edit item" : "New item"}</h2>
-      <Select<Category> label="Category" value={draft.category} onChange={(category) => set({ category })} options={[["login", "Login"], ["card", "Payment Card"], ["api_key", "API Key / License"], ["note", "Secure Note"]]} />
+      <h2>{draft.id ? "Edit item" : `New ${ONE_OF[draft.category]}`}</h2>
+      {draft.id && <Select<Category> label="Category" value={draft.category} onChange={(category) => set({ category })} options={[["login", "Login"], ["card", "Payment Card"], ["api_key", "API Key / License"], ["note", "Secure Note"]]} />}
       <label>Title<input value={draft.title} onChange={(e) => set({ title: e.target.value })} /></label>
       {draft.category === "login" && (
         <>
@@ -1103,14 +1104,14 @@ function WatchtowerPane({ onOpen }: { onOpen: (id: string) => void }) {
         </div>
         <div>
           <h2>Password health</h2>
-          <p className="muted">{total} logins checked. The number is the share that isn't weak, short or reused. Strongbox stays offline, so it can't tell you about leaked passwords.</p>
+          <p className="muted">{total} logins checked for passwords that are easy to guess, shorter than 12 characters, or used more than once. The number is the share with none of those. Strongbox stays offline, so it can't tell you about leaked passwords.</p>
         </div>
       </div>
       <div className="metric-grid">
         <MetricCard label="Weak" value={report.weak.length} tone={report.weak.length ? "bad" : "ok"} />
         <MetricCard label="Short" value={report.short.length} tone={report.short.length ? "warn" : "ok"} />
         <MetricCard label="Reused groups" value={report.reused.length} tone={report.reused.length ? "bad" : "ok"} />
-        <MetricCard label="Missing 2FA" value={report.missing_totp.length} tone={report.missing_totp.length ? "warn" : "ok"} />
+        <MetricCard label="No 2FA code saved" value={report.missing_totp.length} tone={report.missing_totp.length ? "warn" : "ok"} />
       </div>
       <HealthGroup title="Weak passwords" items={report.weak} onOpen={onOpen} />
       <HealthGroup title="Short passwords" items={report.short} onOpen={onOpen} />
@@ -1124,7 +1125,7 @@ function WatchtowerPane({ onOpen }: { onOpen: (id: string) => void }) {
           ))}
         </div>
       ))}
-      <HealthGroup title="Logins without 2FA" items={report.missing_totp} onOpen={onOpen} />
+      <HealthGroup title="No 2FA code saved in Strongbox" items={report.missing_totp} onOpen={onOpen} />
     </section>
   );
 }

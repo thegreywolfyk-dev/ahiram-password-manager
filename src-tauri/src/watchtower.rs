@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::models::{Category, ItemSummary, ReusedGroup, VaultItem, WatchtowerReport};
+use crate::password_strength::score;
 
 pub fn analyze(items: &[VaultItem]) -> WatchtowerReport {
     let mut weak = Vec::new();
@@ -20,7 +21,8 @@ pub fn analyze(items: &[VaultItem]) -> WatchtowerReport {
         if password.chars().count() < 12 {
             short.push(summary.clone());
         }
-        if is_weak(password) {
+        // The score runs from 0 to 4. Below 3 is guessable.
+        if score(password) < 3 {
             weak.push(summary.clone());
         }
         if item.category == Category::Login && item.payload.totp.trim().is_empty() {
@@ -45,28 +47,6 @@ pub fn analyze(items: &[VaultItem]) -> WatchtowerReport {
         missing_totp,
     }
 }
-
-fn is_weak(password: &str) -> bool {
-    let len = password.chars().count();
-    if len < 8 {
-        return true;
-    }
-    let classes = [
-        password.chars().any(|c| c.is_ascii_lowercase()),
-        password.chars().any(|c| c.is_ascii_uppercase()),
-        password.chars().any(|c| c.is_ascii_digit()),
-        password.chars().any(|c| !c.is_ascii_alphanumeric()),
-    ]
-    .into_iter()
-    .filter(|v| *v)
-    .count();
-    classes < 3 || COMMON.contains(&password.to_lowercase().as_str())
-}
-
-const COMMON: &[&str] = &[
-    "password", "password1", "12345678", "123456789", "qwerty", "letmein", "welcome", "admin",
-    "iloveyou", "monkey", "dragon", "football", "abc123", "11111111",
-];
 
 #[cfg(test)]
 mod tests {
@@ -97,9 +77,13 @@ mod tests {
             login("b", "short"),
             login("c", "Correct-Horse-Battery-9"),
             login("d", "Correct-Horse-Battery-9"),
+            login("e", "Password123!"),
+            login("f", "abacus-abdomen-abdominal-abide-abiding-ability"),
         ];
         let report = analyze(&items);
         assert!(report.weak.iter().any(|i| i.id == "a"));
+        assert!(report.weak.iter().any(|i| i.id == "e"), "a common pattern is weak even with every kind of character");
+        assert!(!report.weak.iter().any(|i| i.id == "f"), "a passphrase from the generator is not weak");
         assert!(report.short.iter().any(|i| i.id == "b"));
         assert_eq!(report.reused.len(), 1);
         assert_eq!(report.reused[0].count, 2);

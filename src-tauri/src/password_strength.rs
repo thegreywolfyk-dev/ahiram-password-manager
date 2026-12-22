@@ -42,12 +42,14 @@ fn is_repeated_or_low_diversity(password: &str) -> bool {
     false
 }
 
+/// How hard any password is to guess, from 0 to 4.
+pub fn score(password: &str) -> u8 {
+    if is_repeated_or_low_diversity(password) { 0 } else { u8::from(zxcvbn(password, &[]).score()) }
+}
+
 pub fn evaluate(password: &str) -> PasswordStrength {
     let estimate = zxcvbn(password, &[]);
-    let mut score = u8::from(estimate.score());
-    if is_repeated_or_low_diversity(password) {
-        score = 0;
-    }
+    let mut score = score(password);
     let long_enough = password.chars().count() >= MIN_LENGTH;
     let accepted = long_enough && score >= MIN_ACCEPT_SCORE;
     if !accepted {
