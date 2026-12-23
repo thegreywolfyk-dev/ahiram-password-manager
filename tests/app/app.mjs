@@ -103,7 +103,9 @@ try {
   // The clipboard timer started a while ago
   await sleep(Math.max(0, t0 + 16000 - Date.now()));
   check("clipboard is cleared after the time set", clip() !== pw1);
-  await js(`await T.inv('copy_secret_to_clipboard',{itemId:'${mine.id}',field:'password'})`);
+  // The trial login is in the Trash by now, so copy another one
+  await js("const l=await T.inv('list_items',{query:null,category:'login',tag:null,favoritesOnly:false});await T.inv('copy_secret_to_clipboard',{itemId:l[0].id,field:'password'})");
+  const held = clip(); check("another password is on the clipboard", held.length > 0 && held !== pw1);
   // X locks. Opening again must not jump to Quick Search.
   await js("document.querySelector('[aria-label=\"Lock and close\"]').click();await new Promise(r=>setTimeout(r,1500))");
   check("X hides the window", !visible()); check("X locks the vault", await js("return (await T.inv('vault_status')).locked"));
@@ -116,7 +118,7 @@ try {
   check("still no Quick Search after unlocking", await js("return !document.querySelector('.qs-panel')"));
   // Lock
   await js("await T.click('Lock')"); check("Lock shows the unlock page", await js("return T.has('Unlock vault')")); await shot("4-locked");
-  check("clipboard is cleared by locking", clip() !== pw1);
+  check("clipboard is cleared by locking", clip() !== held);
   check("nothing readable while locked", /lock/i.test(await js("return T.err('list_items',{query:null,category:null,tag:null,favoritesOnly:false})")));
   await js("await T.set('Master Password','Wrong-Password-TRIAL');await T.click('Unlock')"); await sleep(2500);
   check("wrong Master Password refused", await js("return T.text().includes('Unlock vault')&&!!document.querySelector('.error')"), await js("return document.querySelector('.error')?.innerText"));

@@ -384,7 +384,7 @@ try {
   ws.close(); const gone = new Promise((r) => app.on("exit", r)); app.kill(); await gone; app = null; await sleep(500);
   await ev("location.reload()", popup).catch(() => {});
   check("a closed app is reported", await until(() => ev("document.getElementById('state').textContent==='Closed'", popup), 8000), await ev("document.getElementById('say').textContent", popup));
-  await ev("document.getElementById('open').click()", popup); await sleep(9000); await ev("location.reload()", popup).catch(() => {});
+  await ev("document.getElementById('open').click()", popup); await until(async () => { await sleep(1500); await ev("location.reload()", popup).catch(() => {}); await sleep(500); return ev("document.getElementById('state').textContent==='Locked'", popup); }, 20000);
   check("Open Strongbox starts the app", await until(() => ev("document.getElementById('state').textContent==='Locked'", popup), 15000), await ev("document.getElementById('state').textContent", popup));
   }
 } catch (e) { bad++; console.log("STOPPED  " + (e.stack || e)); try { await shot("stopped"); } catch {} }
