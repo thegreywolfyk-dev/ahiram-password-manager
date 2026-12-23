@@ -225,6 +225,14 @@ The app was called Strongbox until December 2026. It has nothing to do with the 
 
 ## Licence
 
-Free for **personal, non-commercial use only**. You may read it, run it and change your own copy. You may not sell it,
-use it for a business, or publish copies. The source is public, but this is not an open-source licence.
-See [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the [code of conduct](CODE_OF_CONDUCT.md).
+Copyright (c) 2026 thegreywolfyk-dev
+
+Ahiram is free and open source, under the [GNU General Public License, version 3](LICENSE). In short:
+
+- You may use it for anything, read it, change it and share it.
+- If you pass on Ahiram or a changed version of it, pass on its source code too, under the same licence.
+- It comes without any warranty.
+
+Version 0.2.0 had a stricter licence file in its source. The GNU licence now covers that version too.
+Parts made by others keep their own licences: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Please follow the [code of conduct](CODE_OF_CONDUCT.md).
