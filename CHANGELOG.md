@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Chrome: its own password list no longer opens on top of Strongbox, and the Strongbox menu opens at once.
 - AI assistants: works with any AI app that can run a local MCP server, not one brand.
   The argument is now `--mcp`. The switches start off again after this update.
 
