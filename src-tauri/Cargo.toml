@@ -1,6 +1,6 @@
 [package]
 name = "ahiram"
-version = "0.2.0"
+version = "0.3.0"
 description = "Ahiram — offline-first personal password manager"
 authors = ["Ahiram"]
 license = "GPL-3.0-only"

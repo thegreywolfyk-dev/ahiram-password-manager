@@ -1,7 +1,8 @@
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
-use rand::RngCore;
+use rand::rngs::OsRng;
+use rand::{Rng, RngCore};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -123,7 +124,7 @@ pub fn random_bytes(len: usize) -> Vec<u8> {
 pub fn generate_secret_key() -> String {
     let mut raw = String::from(SECRET_KEY_VERSION);
     for _ in 0..32 {
-        let idx = (rand::thread_rng().next_u32() as usize) % SECRET_KEY_ALPHABET.len();
+        let idx = OsRng.gen_range(0..SECRET_KEY_ALPHABET.len());
         raw.push(SECRET_KEY_ALPHABET[idx] as char);
     }
     format_secret_key(&raw)

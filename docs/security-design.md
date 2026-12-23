@@ -16,6 +16,12 @@ both. A Master Password needs at least 12 characters and the top score of the zx
 
 Ahiram has no cryptography of its own. It uses the `argon2` and `aes-gcm` crates and SQLCipher.
 
+## The program itself
+
+The installer puts Ahiram into `Program Files`. Windows lets only administrators change files there, so a program that runs as
+you can't swap Ahiram or its Chrome extension without a permission prompt. GitHub builds each release from this code and signs
+a public proof of that, which `gh attestation verify` checks. The installer has no paid certificate yet.
+
 ## While it runs
 
 - It locks after a time without use, when Windows locks or sleeps, and when you press Lock or quit.
@@ -37,6 +43,7 @@ Ahiram has no cryptography of its own. It uses the `argon2` and `aes-gcm` crates
 
 - `ahiram.exe --mcp` is a small local MCP server with three tools: `sign_in`, `sign_up` and `fill_card`.
 - Each has its own switch, off by default, and every request needs a yes from you.
+- That yes is given in the Ahiram window. You can choose to give it in the AI app instead.
 - The answer is only that it worked or didn't. Usernames, passwords and card numbers are not in it. A form shown inside the
   AI app does list account names, shortened, so that you can choose.
 - It never presses Pay and never sends a sign-up form.
@@ -46,8 +53,10 @@ Ahiram has no cryptography of its own. It uses the `argon2` and `aes-gcm` crates
 ## What it can't protect against
 
 - **A program running as you.** While the vault is open, malware can read memory, press keys or replace files you can change.
-- **Your AI app.** If you approve inside it, its settings could answer for you. Approving in the Ahiram window is safer.
+- **Your AI app.** If you choose to approve inside it, its settings, or a program that pretends to be it, could answer for you.
   After a sign-in, the assistant can do what that account can do.
+- **An AI that can see or control your browser.** Ahiram never tells it a password or card, but types them into the page, and
+  it could read them there. New passwords and cards stay in the form until you or the assistant send it.
 - **A keylogger**, or someone who has both the Master Password and the Secret Key.
 - **Files you export.** A plain CSV export, a CSV you import and the Emergency Kit are readable until you delete them, and
   deleting on an SSD may leave traces.

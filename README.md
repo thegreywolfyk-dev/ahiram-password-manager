@@ -34,7 +34,7 @@
 - **Fills** logins and cards in Chrome, only on the site they were saved for
 - **Makes** strong passwords and passphrases
 - **Points out** weak, short and reused passwords in **Watchtower**
-- **Lets an AI assistant sign in for you** without ever seeing the password. You approve each time
+- **Lets an AI assistant ask to sign in for you.** Ahiram never tells it the password, and you approve each time
 - **Backs up** every day, encrypted, to one or two folders
 - **Imports** from Chrome, Edge, Apple Passwords and 1Password
 
@@ -67,15 +67,25 @@ Both end with [the first start](#first-start).
 2. Check that you got the right file. Open PowerShell and run this, with the name of the file you downloaded:
 
    ```powershell
-   Get-FileHash "$HOME\Downloads\Ahiram_0.2.0_x64-setup.exe"
+   Get-FileHash "$HOME\Downloads\Ahiram_0.3.0_x64-setup.exe"
    ```
 
    The long code must be the same as the SHA-256 on the download page. If it isn't, delete the file.
-3. Open the file and follow the installer.
+3. Open the file, press **Yes** when Windows asks for permission, and follow the installer.
 
 Windows may say **"Windows protected your PC"**. That's because the installer isn't signed with a paid certificate yet.
 If the code in step 2 matched, press **More info**, then **Run anyway**. If you'd rather not, that's a good reason to wait
 for a signed version.
+
+**Your copy is locked by default.** From version 0.3.0, Ahiram installs into Windows' protected `Program Files` folder, so other programs can't
+swap or change it without a **Yes** from you. That's why Windows asks for permission, also for updates.
+
+If you use the [GitHub CLI](https://cli.github.com/), you can also prove that GitHub built your file from this code
+(also from version 0.3.0):
+
+```powershell
+gh attestation verify "$HOME\Downloads\Ahiram_0.3.0_x64-setup.exe" --repo thegreywolfyk-dev/ahiram-password-manager
+```
 
 ## Install with an AI assistant
 
@@ -134,7 +144,7 @@ your PC that can start a local (stdio) MCP server. AI websites that only accept 
    {
      "mcpServers": {
        "ahiram": {
-         "command": "C:\\Users\\you\\AppData\\Local\\Ahiram\\ahiram.exe",
+         "command": "C:\\Program Files\\Ahiram\\ahiram.exe",
          "args": ["--mcp"]
        }
      }
@@ -143,13 +153,18 @@ your PC that can start a local (stdio) MCP server. AI websites that only accept 
 
 4. Restart the AI app. Then ask it, for example: *"Open example.com and sign me in with Ahiram."*
 
-The assistant gets "done" or "no", never a password or card number. After a sign-in it can use that account until you sign
-out, so allow only what you asked for.
+You approve each request in the Ahiram window, unless you choose the AI app for that. Ahiram tells the assistant only "done"
+or "no", never a password or card number.
+
+**Know the limits.** Ahiram types into the web page. An AI that can see or control your browser could read what is filled in
+there, most of all a new password or a card, because those forms aren't sent for you. After a sign-in, it can use that
+account until you sign out. So allow only what you asked for.
 
 ## Update or remove
 
 - **Update:** make a backup under **Settings / Backup**, close Ahiram, then install the new version over the old one.
-  Your vault stays.
+  Your vault stays. **From 0.2.0:** uninstall it first, because Ahiram now lives in another folder. Then load the Chrome
+  extension from the new folder, and copy the new setup into your AI app.
 - **Remove:** uninstall Ahiram in Windows Settings, under Apps. Your vault stays in `%LocalAppData%\StrongboxData` until you
   delete that folder yourself. The folder has the app's first name, so that older vaults keep opening.
 
