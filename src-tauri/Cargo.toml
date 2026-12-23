@@ -4,11 +4,22 @@ version = "0.1.0"
 description = "Strongbox — offline-first personal password manager"
 authors = ["Strongbox"]
 edition = "2021"
+autotests = false
 rust-version = "1.89"
 
 [lib]
 name = "strongbox_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
+doctest = false
+
+[[bin]]
+name = "strongbox"
+path = "src/main.rs"
+test = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [build-dependencies]
 tauri-build = { version = "=2.8.1", features = [] }
@@ -64,6 +75,42 @@ windows = { version = "=0.58.0", features = [
 
 [dev-dependencies]
 tempfile = "=3.27.0"
+
+# Test builds hash and rate passwords many times. Without this, that takes most of the time.
+[profile.dev.package.aho-corasick]
+opt-level = 3
+[profile.dev.package.fancy-regex]
+opt-level = 3
+[profile.dev.package.memchr]
+opt-level = 3
+[profile.dev.package.regex]
+opt-level = 3
+[profile.dev.package.regex-automata]
+opt-level = 3
+[profile.dev.package.regex-syntax]
+opt-level = 3
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.zxcvbn]
+opt-level = 3
+[profile.dev.package.aes]
+opt-level = 3
+[profile.dev.package.aes-gcm]
+opt-level = 3
+[profile.dev.package.ghash]
+opt-level = 3
+[profile.dev.package.polyval]
+opt-level = 3
+[profile.dev.package.sha1]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+[profile.dev.package.openssl-sys]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

@@ -31,4 +31,7 @@ cargo audit
 ```
 
 The Rust tests use the Windows clipboard, so don't copy anything while they run.
+
+GitHub runs all of this for every pull request. It also runs `tests/app`: the real app
+and a real Chrome, with a throwaway vault and made-up data.
 Building is explained in the [README](README.md#build-it-yourself).

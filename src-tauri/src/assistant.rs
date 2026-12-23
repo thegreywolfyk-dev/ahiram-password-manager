@@ -31,6 +31,15 @@ const FRAMES: Duration = Duration::from_millis(3500);
 /// Number, date and code can sit in separate frames. All of them may take the card in this time.
 const PARTS: Duration = Duration::from_secs(4);
 
+/// The app tests run a debug build with shorter waits. A release build never looks at this.
+fn wait(full: Duration) -> Duration {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("STRONGBOX_SHORT_WAITS").is_some() {
+        return full / 6;
+    }
+    full
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
     Login,
@@ -120,7 +129,7 @@ impl Job {
 
     fn late(&self) -> bool {
         let limit = match self.state {
-            State::Looking => LOOKING,
+            State::Looking => wait(LOOKING),
             State::Asking if self.in_chat => ASKING_IN_CHAT,
             State::Asking => ASKING,
             State::Approved => FILLING,
@@ -311,7 +320,7 @@ impl Desk {
         if vault.chrome_token()?.is_none() {
             return Err(AppError::msg("Chrome isn't connected to Strongbox yet. The person can do that in Strongbox, under Settings, Chrome."));
         }
-        if self.quiet.lock().is_some_and(|since| since.elapsed() < QUIET) {
+        if self.quiet.lock().is_some_and(|since| since.elapsed() < wait(QUIET)) {
             return Err(AppError::msg("Strongbox just said no. Wait half a minute, and don't ask again unless the person tells you to."));
         }
         let site = site_url(text(message, "site"));
