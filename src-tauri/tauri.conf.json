@@ -31,6 +31,7 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Ahiram",
     "targets": [
       "nsis",
       "msi"
