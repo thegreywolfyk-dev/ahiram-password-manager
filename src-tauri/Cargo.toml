@@ -34,7 +34,7 @@ sha2 = "=0.10.9"
 url = "=2.5.9"
 parking_lot = "=0.12.5"
 hex = "=0.4.3"
-dirs = "=5.0.1"
+dirs = "=7.0.0"
 data-encoding = "=2.11.1"
 
 [target.'cfg(windows)'.dependencies]
