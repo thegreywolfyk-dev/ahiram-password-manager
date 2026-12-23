@@ -82,7 +82,7 @@ export function IconShield(props: IconProps) {
   );
 }
 
-export function IconClaude(props: IconProps) {
+export function IconAssistant(props: IconProps) {
   return <Svg {...props}><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5v8a1.5 1.5 0 0 1-1.5 1.5H12l-4 3.5V16H6.5A1.5 1.5 0 0 1 5 14.5z" /><path d="m9.3 10.5 1.8 1.8 3.6-3.6" /></Svg>;
 }
 

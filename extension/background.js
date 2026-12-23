@@ -62,7 +62,7 @@ async function fromPage(message, tab, url, frame, front) {
   // Those may only ask for a card. Logins are for the page itself.
   const cardKey = `card-${tab}`;
   if (message.cmd === "job") {
-    // Tells Strongbox which page is in front, in case Claude asked for it. The person decides.
+    // Tells Strongbox which page is in front, in case the assistant asked for it. The person decides.
     // Only the tab in front counts. It still is that while the screen is locked or another window covers it.
     if (!front) return { idle: true };
     const kind = ["card", "signup"].includes(message.kind) ? message.kind : "login";

@@ -7,11 +7,11 @@ import { Dialog, DialogHost } from "./DialogHost";
 import { Check, NumberField, PasswordField, Select, TitleBar } from "./ui";
 import { api, isDemoPreview, isTauri } from "./api";
 import { accountsFor, readCodes, writeCodes } from "./codes";
-import { ClaudePane } from "./ClaudePane";
+import { AssistantPane } from "./AssistantPane";
 import { automatic, BUILT_IN, groupOf, grouped, OTHER } from "./groups";
-import { CategoryIcon, IconImport, IconLock, IconMoon, IconPlus, IconSearch, IconSettings, IconShield, IconSpark, IconStar, IconSun, IconTag, IconTrash, IconVault, IconClaude, Logo } from "./icons";
+import { CategoryIcon, IconImport, IconLock, IconMoon, IconPlus, IconSearch, IconSettings, IconShield, IconSpark, IconStar, IconSun, IconTag, IconTrash, IconVault, IconAssistant, Logo } from "./icons";
 import {
-  type ClaudeRequest,
+  type AssistantRequest,
   type AppSettings,
   type BackupHealth,
   type BackupInfo,
@@ -610,7 +610,7 @@ function VaultApp({
         </nav>
         <div className="sidebar-tools">
           <NavBtn active={view.kind === "watchtower"} onClick={() => go({ kind: "watchtower" })} icon={<IconShield />}>Watchtower</NavBtn>
-          {isTauri() && <NavBtn active={view.kind === "claude"} onClick={() => go({ kind: "claude" })} icon={<IconClaude />}>Claude</NavBtn>}
+          {isTauri() && <NavBtn active={view.kind === "assistant"} onClick={() => go({ kind: "assistant" })} icon={<IconAssistant />}>AI assistants</NavBtn>}
           <NavBtn active={false} onClick={() => setShowGenerator(true)} icon={<IconSpark />}>Password Generator</NavBtn>
           <NavBtn active={view.kind === "trash"} onClick={() => go({ kind: "trash" })} icon={<IconTrash />}>Trash</NavBtn>
           <NavBtn active={view.kind === "settings"} onClick={() => go({ kind: "settings" })} icon={<IconSettings />}>Settings / Backup</NavBtn>
@@ -620,8 +620,8 @@ function VaultApp({
 
       {view.kind === "watchtower" ? (
         <WatchtowerPane onOpen={(id) => { setView({ kind: "all" }); setSelectedId(id); }} />
-      ) : view.kind === "claude" ? (
-        <ClaudePane notify={notify} />
+      ) : view.kind === "assistant" ? (
+        <AssistantPane notify={notify} />
       ) : view.kind === "settings" ? (
         <SettingsPane status={status} notify={notify} onRestore={() => setRestoring(true)} />
       ) : view.kind === "trash" ? (
@@ -782,23 +782,23 @@ function VaultApp({
           notify={notify}
         />
       )}
-      {isTauri() && <ClaudeAsks notify={notify} />}
+      {isTauri() && <AssistantAsks notify={notify} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
     </>
   );
 }
 
-/** Claude asks for a sign-in or a card. Nothing leaves the vault until the person presses Allow once. */
-function ClaudeAsks({ notify }: { notify: (m: string) => void }) {
-  const [asked, setAsked] = useState<ClaudeRequest | null>(null);
+/** The assistant asks for a sign-in or a card. Nothing leaves the vault until the person presses Allow once. */
+function AssistantAsks({ notify }: { notify: (m: string) => void }) {
+  const [asked, setAsked] = useState<AssistantRequest | null>(null);
   const [chosen, setChosen] = useState("");
   const [name, setName] = useState("");
   const [ready, setReady] = useState(false);
-  const load = useCallback(() => api.claudeRequest().then((now) => { setAsked(now ?? null); return now; }).catch(() => { setAsked(null); return null; }), []);
+  const load = useCallback(() => api.assistantRequest().then((now) => { setAsked(now ?? null); return now; }).catch(() => { setAsked(null); return null; }), []);
   useEffect(() => {
     void load();
-    const unlisten = listen("claude-asks", () => { void load(); });
+    const unlisten = listen("assistant-asks", () => { void load(); });
     return () => { unlisten.then((fn) => fn()); };
   }, [load]);
   const id = asked?.id;
@@ -820,8 +820,8 @@ function ClaudeAsks({ notify }: { notify: (m: string) => void }) {
   const item = signup ? name.trim() : chosen || only;
   async function answer(value: string | null) {
     try {
-      await api.claudeAnswer(asked!.id, signup ? null : value, signup ? value : null);
-      notify(value ? (card ? "Allowed. The card is being filled in Chrome." : signup ? "Allowed. The new login is saved." : "Allowed. Signing in in Chrome.") : "Claude was told no");
+      await api.assistantAnswer(asked!.id, signup ? null : value, signup ? value : null);
+      notify(value ? (card ? "Allowed. The card is being filled in Chrome." : signup ? "Allowed. The new login is saved." : "Allowed. Signing in in Chrome.") : "The assistant was told no");
     } catch (e) { notify(String(e)); }
     setAsked(null);
     // Step aside, so the page in Chrome is in front again.
@@ -829,7 +829,7 @@ function ClaudeAsks({ notify }: { notify: (m: string) => void }) {
   }
   return (
     <Dialog
-      title={card ? "Claude wants to use a card" : signup ? "Claude wants to make an account" : "Claude wants to sign in"}
+      title={card ? "An AI assistant wants to use a card" : signup ? "An AI assistant wants to make an account" : "An AI assistant wants to sign in"}
       size="small"
       onClose={() => answer(null)}
       actions={<>
@@ -841,7 +841,7 @@ function ClaudeAsks({ notify }: { notify: (m: string) => void }) {
         <strong>{asked.page}</strong>
         {asked.path.length > 1 && <span className="muted">{asked.path}</span>}
         {asked.host && <span>Card box by <strong>{asked.host}</strong></span>}
-        {asked.note && <span className="muted">Claude says: {asked.note}</span>}
+        {asked.note && <span className="muted">It says: {asked.note}</span>}
       </div>
       {signup ? (
         <label>Email or username<input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
@@ -858,7 +858,7 @@ function ClaudeAsks({ notify }: { notify: (m: string) => void }) {
           </div>
         </div>
       )}
-      <p className="muted">{card ? "This fills in the card. It doesn't press Pay. Check the shop and the total yourself." : signup ? "Strongbox makes a strong password and saves it. Claude won't see it." : "Claude won't see your password, but it can use this account until you sign out."} If you didn't ask for this, don't allow it.</p>
+      <p className="muted">{card ? "This fills in the card. It doesn't press Pay. Check the shop and the total yourself." : signup ? "Strongbox makes a strong password and saves it. Your AI assistant won't see it." : "Your AI assistant won't see your password, but it can use this account until you sign out."} If you didn't ask for this, don't allow it.</p>
     </Dialog>
   );
 }

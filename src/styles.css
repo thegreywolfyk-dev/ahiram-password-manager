@@ -70,6 +70,7 @@ svg { flex: none; display: block; }
 .muted { color: var(--muted); }
 .mono, .secret-key, .totp-code { font-family: "JetBrains Mono Variable", monospace; font-variant-ligatures: none; }
 .path, .mono, .secret-key { overflow-wrap: anywhere; }
+pre.mono { margin: 0; white-space: pre-wrap; }
 
 /* Scrollbars */
 ::-webkit-scrollbar { width: 12px; height: 12px; }

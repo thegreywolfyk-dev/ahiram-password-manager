@@ -5,8 +5,8 @@ fn main() {
     if strongbox_lib::browser::started_by_chrome() {
         return strongbox_lib::browser::run_host();
     }
-    if strongbox_lib::claude::started_by_claude() {
-        return strongbox_lib::claude::run();
+    if strongbox_lib::assistant::started_by_assistant() {
+        return strongbox_lib::assistant::run();
     }
     strongbox_lib::run();
 }

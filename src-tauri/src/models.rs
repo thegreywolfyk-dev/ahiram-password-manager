@@ -407,7 +407,7 @@ impl VaultItem {
     }
 }
 
-/// One thing Claude asked for, and how it ended.
+/// One thing the assistant asked for, and how it ended.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Activity {
     pub at: i64,

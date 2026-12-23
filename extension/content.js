@@ -78,7 +78,7 @@
     // Only after a real click or key press in this very frame, so an advert can't call up the cards by itself.
     if (!filling && cardPart(field) && visible(field) && navigator.userActivation.isActive) send({ cmd: "cards" });
   }, true);
-  // ---- Requests from Claude that the person allowed in the Strongbox window ----
+  // ---- Requests from the assistant that the person allowed in the Strongbox window ----
   const pageWords = () => `${location.hostname} ${location.pathname} ${document.title}`;
   const signInPage = () => /(^|[^a-z])(log.?in|sign.?in|sso|auth|identifier)([^a-z]|$)/i.test(pageWords());
   /** A lone password box can also be for signing up, or for confirming a deletion. */

@@ -78,17 +78,17 @@ export interface CreateVaultResult {
   created_at: string;
 }
 
-export interface ClaudeSettings {
+export interface AssistantSettings {
   login: boolean;
   signup: boolean;
   card: boolean;
-  in_claude: boolean;
+  in_chat: boolean;
   away_until: number;
   connected: boolean;
   program: string;
 }
 
-export interface ClaudeActivity {
+export interface AssistantActivity {
   at: number;
   kind: "login" | "signup" | "card";
   site: string;
@@ -97,8 +97,8 @@ export interface ClaudeActivity {
   result: string;
 }
 
-/** What Claude asks, and the logins or cards that fit. */
-export interface ClaudeRequest {
+/** What the assistant asks, and the logins or cards that fit. */
+export interface AssistantRequest {
   id: number;
   kind: "login" | "signup" | "card";
   page: string;
@@ -297,7 +297,7 @@ export type SidebarView =
   | { kind: "category"; category: Category }
   | { kind: "tag"; tag: string }
   | { kind: "watchtower" }
-  | { kind: "claude" }
+  | { kind: "assistant" }
   | { kind: "settings" }
   | { kind: "trash" };
 

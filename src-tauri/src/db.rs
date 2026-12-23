@@ -370,7 +370,7 @@ pub fn set_value(conn: &Connection, key: &str, value: Option<&str>) -> AppResult
     Ok(())
 }
 
-/// What Claude asked for. The newest 5,000 are kept.
+/// What the assistant asked for. The newest 5,000 are kept.
 pub fn add_activity(conn: &Connection, entry: &Activity) -> AppResult<()> {
     conn.execute("INSERT INTO activity(entry) VALUES (?1)", params![serde_json::to_string(entry)?])?;
     conn.execute("DELETE FROM activity WHERE id <= (SELECT max(id) FROM activity) - 5000", [])?;

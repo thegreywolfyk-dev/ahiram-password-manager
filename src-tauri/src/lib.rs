@@ -1,6 +1,6 @@
 pub mod backup;
 pub mod browser;
-pub mod claude;
+pub mod assistant;
 pub mod clipboard;
 pub mod codes;
 pub mod commands;
@@ -88,7 +88,7 @@ pub fn run() {
                 Tell::Window => show_main_window(&app_for_chrome),
                 Tell::Asks => {
                     show_main_window(&app_for_chrome);
-                    let _ = app_for_chrome.emit("claude-asks", ());
+                    let _ = app_for_chrome.emit("assistant-asks", ());
                 }
                 Tell::Notice(words) => show_notice(&app_for_chrome, &words),
             }));
@@ -189,13 +189,13 @@ pub fn run() {
             commands::chrome_status,
             commands::connect_chrome,
             commands::disconnect_chrome,
-            commands::claude_settings,
-            commands::set_claude,
-            commands::set_claude_where,
+            commands::assistant_settings,
+            commands::set_assistant,
+            commands::set_assistant_where,
             commands::set_away,
-            commands::claude_activity,
-            commands::claude_request,
-            commands::claude_answer,
+            commands::assistant_activity,
+            commands::assistant_request,
+            commands::assistant_answer,
             ];
             commands(invoke)
         })

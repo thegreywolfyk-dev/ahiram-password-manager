@@ -10,7 +10,7 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use zeroize::Zeroizing;
 
 use crate::browser::{Browser, ChromeStatus};
-use crate::claude::Kind;
+use crate::assistant::Kind;
 use crate::error::{AppError, AppResult};
 use crate::generator;
 use crate::models::*;
@@ -361,26 +361,26 @@ pub fn disconnect_chrome(browser: State<Arc<Browser>>) -> AppResult<()> {
     crate::browser::unregister()
 }
 
-/// The person's choices about Claude.
+/// The person's choices about the assistant.
 #[derive(serde::Serialize)]
-pub struct ClaudeSettings {
+pub struct AssistantSettings {
     login: bool,
     signup: bool,
     card: bool,
-    in_claude: bool,
+    in_chat: bool,
     away_until: i64,
     connected: bool,
     program: String,
 }
 
 #[tauri::command]
-pub fn claude_settings(state: State<AppState>) -> AppResult<ClaudeSettings> {
+pub fn assistant_settings(state: State<AppState>) -> AppResult<AssistantSettings> {
     let vault = state.vault.lock();
-    Ok(ClaudeSettings {
+    Ok(AssistantSettings {
         login: Kind::Login.allowed(&vault)?,
         signup: Kind::Signup.allowed(&vault)?,
         card: Kind::Card.allowed(&vault)?,
-        in_claude: crate::claude::answers_in_claude(&vault)?,
+        in_chat: crate::assistant::answers_in_chat(&vault)?,
         away_until: vault.away_until(),
         connected: vault.chrome_token()?.is_some(),
         program: std::env::current_exe()?.display().to_string(),
@@ -389,18 +389,18 @@ pub fn claude_settings(state: State<AppState>) -> AppResult<ClaudeSettings> {
 
 /// Turns one kind of request on or off.
 #[tauri::command]
-pub fn set_claude(state: State<AppState>, kind: String, on: bool) -> AppResult<()> {
+pub fn set_assistant(state: State<AppState>, kind: String, on: bool) -> AppResult<()> {
     let kind = Kind::parse(&kind).ok_or_else(|| AppError::msg("Unknown switch"))?;
-    state.vault.lock().set_value(&format!("claude_{}", kind.name()), on.then_some("1"))
+    state.vault.lock().set_value(&format!("assistant_{}", kind.name()), on.then_some("1"))
 }
 
 #[tauri::command]
-pub fn set_claude_where(state: State<AppState>, in_claude: bool) -> AppResult<()> {
+pub fn set_assistant_where(state: State<AppState>, in_chat: bool) -> AppResult<()> {
     let mut vault = state.vault.lock();
-    if !in_claude {
+    if !in_chat {
         vault.set_away(0)?; // nobody can answer in a locked window
     }
-    vault.set_value("claude_where", Some(if in_claude { "claude" } else { "strongbox" }))
+    vault.set_value("assistant_where", Some(if in_chat { "chat" } else { "strongbox" }))
 }
 
 #[tauri::command]
@@ -409,19 +409,19 @@ pub fn set_away(state: State<AppState>, hours: u32) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub fn claude_activity(state: State<AppState>) -> AppResult<Vec<Activity>> {
+pub fn assistant_activity(state: State<AppState>) -> AppResult<Vec<Activity>> {
     state.vault.lock().activity()
 }
 
-/// What Claude is asking right now, if anything.
+/// What the assistant is asking right now, if anything.
 #[tauri::command]
-pub fn claude_request(state: State<AppState>, browser: State<Arc<Browser>>) -> AppResult<Option<crate::claude::Request>> {
+pub fn assistant_request(state: State<AppState>, browser: State<Arc<Browser>>) -> AppResult<Option<crate::assistant::Request>> {
     browser.desk.request(&state.vault.lock())
 }
 
 /// The person's answer. No item and no name means no.
 #[tauri::command]
-pub fn claude_answer(state: State<AppState>, browser: State<Arc<Browser>>, id: u64, item: Option<String>, username: Option<String>) -> AppResult<()> {
+pub fn assistant_answer(state: State<AppState>, browser: State<Arc<Browser>>, id: u64, item: Option<String>, username: Option<String>) -> AppResult<()> {
     browser.desk.answer(&mut state.vault.lock(), id, item.as_deref(), username.as_deref())
 }
 

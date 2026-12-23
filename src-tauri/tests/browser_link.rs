@@ -173,16 +173,16 @@ fn logins_can_be_put_in_a_group_and_taken_out_again() {
 }
 
 #[test]
-fn claude_can_ask_but_only_the_person_can_allow() {
+fn assistant_can_ask_but_only_the_person_can_allow() {
     let (_dir, vault, browser) = setup();
-    let claude = |op: &str, more: Value| {
-        let mut message = json!({ "cmd": "claude", "op": op });
+    let assistant = |op: &str, more: Value| {
+        let mut message = json!({ "cmd": "assistant", "op": op });
         message.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         send(&browser, message)
     };
-    let start = |site: &str| claude("start", json!({ "kind": "login", "site": site, "note": "to check the billing page" }));
+    let start = |site: &str| assistant("start", json!({ "kind": "login", "site": site, "note": "to check the billing page" }));
     assert!(!start("example.com")["error"].is_null(), "off until the person turns it on");
-    vault.lock().set_value("claude_login", Some("1")).unwrap();
+    vault.lock().set_value("assistant_login", Some("1")).unwrap();
     assert!(!start("example.com")["error"].is_null(), "and Chrome must be connected");
     let token = connect(&browser);
     for bad in ["", "com", "file:///C:/x", "http://example.com", "not a site"] {
@@ -191,7 +191,7 @@ fn claude_can_ask_but_only_the_person_can_allow() {
     let page = |tab: i64, url: &str, password: bool| {
         send(&browser, json!({ "cmd": "job", "kind": "login", "tab": tab, "url": url, "host": "x", "password": password, "token": token }))
     };
-    let state = |job: &Value| claude("wait", json!({ "job": job }))["state"].as_str().unwrap().to_string();
+    let state = |job: &Value| assistant("wait", json!({ "job": job }))["state"].as_str().unwrap().to_string();
 
     let job = start("example.com")["job"].clone();
     assert_eq!(start("example.com")["job"], job, "asking twice is one request");
@@ -218,8 +218,8 @@ fn claude_can_ask_but_only_the_person_can_allow() {
     assert!(page(3, own, false)["login"].is_null(), "once");
     assert_eq!(page(3, "https://login.example.com", true)["login"]["password"], "Made-up-One-1!");
     assert!(page(3, own, true)["login"].is_null(), "a yes works once");
-    let told = claude("wait", json!({ "job": job }));
-    assert_eq!(told, json!({ "id": null, "state": "done", "page": "accounts.example.com" }), "Claude hears only that it is done");
+    let told = assistant("wait", json!({ "job": job }));
+    assert_eq!(told, json!({ "id": null, "state": "done", "page": "accounts.example.com" }), "The assistant hears only that it is done");
     assert_eq!(state(&job), "gone");
 
     let job = start("example.com")["job"].clone();
@@ -235,8 +235,8 @@ fn claude_can_ask_but_only_the_person_can_allow() {
 fn nothing_allowed_before_a_lock_counts_after_it() {
     let (_dir, vault, browser) = setup();
     let token = connect(&browser);
-    vault.lock().set_value("claude_login", Some("1")).unwrap();
-    let start = || send(&browser, json!({ "cmd": "claude", "op": "start", "kind": "login", "site": "example.com", "note": "x\u{202e}y" }));
+    vault.lock().set_value("assistant_login", Some("1")).unwrap();
+    let start = || send(&browser, json!({ "cmd": "assistant", "op": "start", "kind": "login", "site": "example.com", "note": "x\u{202e}y" }));
     let page = || send(&browser, json!({ "cmd": "job", "kind": "login", "tab": 1, "url": "https://example.com", "host": "example.com", "path": "/login", "password": true, "token": token }));
     let relock = || {
         vault.lock().lock();
@@ -256,14 +256,14 @@ fn nothing_allowed_before_a_lock_counts_after_it() {
     browser.desk.answer(&mut vault.lock(), asked["id"].as_u64().unwrap(), asked["choices"][0]["id"].as_str(), None).unwrap();
     relock();
     assert!(page()["login"].is_null(), "an old yes gives nothing");
-    assert_eq!(send(&browser, json!({ "cmd": "claude", "op": "wait", "job": job }))["state"], "gone");
+    assert_eq!(send(&browser, json!({ "cmd": "assistant", "op": "wait", "job": job }))["state"], "gone");
 }
 
 #[test]
-fn a_card_for_claude_goes_only_to_the_box_the_person_was_shown() {
+fn a_card_for_an_assistant_goes_only_to_the_box_the_person_was_shown() {
     let (_dir, vault, browser) = setup();
     let token = connect(&browser);
-    vault.lock().set_value("claude_card", Some("1")).unwrap();
+    vault.lock().set_value("assistant_card", Some("1")).unwrap();
     let item = VaultItem {
         id: String::new(),
         category: Category::Card,
@@ -274,7 +274,7 @@ fn a_card_for_claude_goes_only_to_the_box_the_person_was_shown() {
         payload: ItemPayload { title: "Spare".into(), card_number: "4242424242424242".into(), card_cvv: "123".into(), ..Default::default() },
     };
     let card = vault.lock().save_item(item).unwrap().id;
-    let started = send(&browser, json!({ "cmd": "claude", "op": "start", "kind": "card", "site": "shop.test", "note": "$20, a book" }));
+    let started = send(&browser, json!({ "cmd": "assistant", "op": "start", "kind": "card", "site": "shop.test", "note": "$20, a book" }));
     let page = |url: &str, host: &str| send(&browser, json!({ "cmd": "job", "kind": "card", "tab": 1, "url": url, "host": host, "token": token }));
     page("https://shop.test", "js.payco.test");
     assert!(browser.desk.request(&vault.lock()).unwrap().is_none(), "waits for the other frames first");
@@ -289,17 +289,17 @@ fn a_card_for_claude_goes_only_to_the_box_the_person_was_shown() {
     assert_eq!(page("https://shop.test", "js.payco.test")["card"]["code"], "123", "the code can be in a second frame of the same company");
     std::thread::sleep(std::time::Duration::from_millis(4200));
     assert!(page("https://shop.test", "js.payco.test")["card"].is_null(), "and then it is over");
-    let wait = |job: &Value| send(&browser, json!({ "cmd": "claude", "op": "wait", "job": job }));
+    let wait = |job: &Value| send(&browser, json!({ "cmd": "assistant", "op": "wait", "job": job }));
     assert_eq!(wait(&started["job"]), json!({ "id": null, "state": "done", "page": "shop.test" }));
 
-    let started = send(&browser, json!({ "cmd": "claude", "op": "start", "kind": "card", "site": "shop.test", "note": "$20, a book" }));
+    let started = send(&browser, json!({ "cmd": "assistant", "op": "start", "kind": "card", "site": "shop.test", "note": "$20, a book" }));
     page("https://shop.test", "ads.test");
     page("https://shop.test", "js.payco.test");
     assert_eq!(wait(&started["job"])["state"], "unsure", "never guesses between two companies");
 }
 
-fn claude(browser: &Browser, op: &str, more: Value) -> Value {
-    let mut message = json!({ "cmd": "claude", "op": op });
+fn assistant(browser: &Browser, op: &str, more: Value) -> Value {
+    let mut message = json!({ "cmd": "assistant", "op": op });
     message.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     send(browser, message)
 }
@@ -308,52 +308,52 @@ fn claude(browser: &Browser, op: &str, more: Value) -> Value {
 fn each_switch_works_on_its_own_and_everything_is_written_down() {
     let (_dir, vault, browser) = setup();
     let token = connect(&browser);
-    let start = |kind: &str| claude(&browser, "start", json!({ "kind": kind, "site": "example.com", "note": "x", "forms": true }));
+    let start = |kind: &str| assistant(&browser, "start", json!({ "kind": kind, "site": "example.com", "note": "x", "forms": true }));
     for kind in ["login", "signup", "card"] {
         assert!(start(kind)["error"].as_str().unwrap().contains("turned off"), "{kind}");
     }
-    vault.lock().set_value("claude_login", Some("1")).unwrap();
+    vault.lock().set_value("assistant_login", Some("1")).unwrap();
     assert!(start("signup")["error"].as_str().unwrap().contains("turned off"));
     assert!(start("card")["error"].as_str().unwrap().contains("turned off"));
     let page = |kind: &str| send(&browser, json!({ "cmd": "job", "kind": kind, "tab": 1, "url": "https://accounts.example.com", "host": "accounts.example.com", "path": "/login", "password": true, "token": token }));
     assert_eq!(page("card")["off"], true);
 
-    // Answered in Claude
+    // Answered in the AI app
     let job = start("login")["job"].clone();
     page("login");
     assert!(browser.desk.request(&vault.lock()).unwrap().is_none(), "not asked twice, in two places");
-    let ask = claude(&browser, "wait", json!({ "job": job }))["ask"].clone();
+    let ask = assistant(&browser, "wait", json!({ "job": job }))["ask"].clone();
     assert_eq!((&ask["page"], &ask["choices"][0]["detail"]), (&json!("accounts.example.com"), &json!("a•••")));
     assert!(page("login")["login"].is_null());
     let item = ask["choices"][0]["id"].clone();
-    assert!(!claude(&browser, "answer", json!({ "job": 99, "item": item }))["error"].is_null());
-    assert!(claude(&browser, "answer", json!({ "job": job, "item": item }))["error"].is_null());
+    assert!(!assistant(&browser, "answer", json!({ "job": 99, "item": item }))["error"].is_null());
+    assert!(assistant(&browser, "answer", json!({ "job": job, "item": item }))["error"].is_null());
     assert_eq!(page("login")["login"]["password"], "Made-up-One-1!");
-    assert_eq!(claude(&browser, "wait", json!({ "job": job }))["state"], "done");
+    assert_eq!(assistant(&browser, "wait", json!({ "job": job }))["state"], "done");
 
     // The person wants to answer in Strongbox only
-    vault.lock().set_value("claude_where", Some("strongbox")).unwrap();
+    vault.lock().set_value("assistant_where", Some("strongbox")).unwrap();
     let job = start("login")["job"].clone();
     page("login");
-    assert!(claude(&browser, "wait", json!({ "job": job }))["ask"].is_null());
-    assert!(!claude(&browser, "answer", json!({ "job": job, "item": item }))["error"].is_null(), "Claude's side can't answer then");
-    assert_eq!(claude(&browser, "wait", json!({ "job": job, "client": 77 }))["state"], "gone", "nor can another copy go on with it");
+    assert!(assistant(&browser, "wait", json!({ "job": job }))["ask"].is_null());
+    assert!(!assistant(&browser, "answer", json!({ "job": job, "item": item }))["error"].is_null(), "The assistant's side can't answer then");
+    assert_eq!(assistant(&browser, "wait", json!({ "job": job, "client": 77 }))["state"], "gone", "nor can another copy go on with it");
     browser.desk.answer(&mut vault.lock(), job.as_u64().unwrap(), item.as_str(), None).unwrap();
     assert_eq!(page("login")["login"]["username"], "ada");
-    claude(&browser, "wait", json!({ "job": job }));
+    assistant(&browser, "wait", json!({ "job": job }));
 
     // Given up before any question: not worth a line, and it doesn't push others out
     let job = start("login")["job"].clone();
-    claude(&browser, "drop", json!({ "job": job }));
+    assistant(&browser, "drop", json!({ "job": job }));
 
     // Switched off in the middle: an open request ends
-    vault.lock().set_value("claude_where", Some("claude")).unwrap();
+    vault.lock().set_value("assistant_where", Some("chat")).unwrap();
     let job = start("login")["job"].clone();
     page("login");
-    claude(&browser, "answer", json!({ "job": job, "item": item }));
-    vault.lock().set_value("claude_login", None).unwrap();
+    assistant(&browser, "answer", json!({ "job": job, "item": item }));
+    vault.lock().set_value("assistant_login", None).unwrap();
     assert_eq!(page("login")["off"], true, "turning a switch off works at once");
-    assert_eq!(claude(&browser, "wait", json!({ "job": job }))["state"], "denied");
+    assert_eq!(assistant(&browser, "wait", json!({ "job": job }))["state"], "denied");
 
     let list = vault.lock().activity().unwrap();
     let seen: Vec<_> = list.iter().map(|a| (a.kind.as_str(), a.site.as_str(), a.used.as_str(), a.result.as_str())).collect();
@@ -368,14 +368,14 @@ fn each_switch_works_on_its_own_and_everything_is_written_down() {
 fn a_new_account_is_saved_before_the_page_gets_its_password() {
     let (_dir, vault, browser) = setup();
     let token = connect(&browser);
-    vault.lock().set_value("claude_signup", Some("1")).unwrap();
+    vault.lock().set_value("assistant_signup", Some("1")).unwrap();
     let sign_up = |name: &str| {
-        let job = claude(&browser, "start", json!({ "kind": "signup", "site": "new.test", "note": "x", "username": "claude-said@example.com", "forms": true }))["job"].clone();
+        let job = assistant(&browser, "start", json!({ "kind": "signup", "site": "new.test", "note": "x", "username": "ai-said@example.com", "forms": true }))["job"].clone();
         let page = || send(&browser, json!({ "cmd": "job", "kind": "signup", "tab": 1, "url": "https://new.test", "host": "new.test", "password": true, "token": token }));
         page();
-        assert_eq!(claude(&browser, "wait", json!({ "job": job }))["ask"]["username"], "claude-said@example.com");
-        claude(&browser, "answer", json!({ "job": job, "username": name }));
-        (page()["signup"].clone(), claude(&browser, "wait", json!({ "job": job }))["state"].clone())
+        assert_eq!(assistant(&browser, "wait", json!({ "job": job }))["ask"]["username"], "ai-said@example.com");
+        assistant(&browser, "answer", json!({ "job": job, "username": name }));
+        (page()["signup"].clone(), assistant(&browser, "wait", json!({ "job": job }))["state"].clone())
     };
     let (given, state) = sign_up("me@example.com");
     assert_eq!((&given["username"], &state), (&json!("me@example.com"), &json!("done")), "the person's own words count");
@@ -388,11 +388,11 @@ fn a_new_account_is_saved_before_the_page_gets_its_password() {
 }
 
 #[test]
-fn away_time_opens_strongbox_for_claude_only() {
+fn away_time_opens_strongbox_for_the_assistant_only() {
     let (_dir, vault, browser) = setup();
     let token = connect(&browser);
-    vault.lock().set_value("claude_login", Some("1")).unwrap();
-    let start = || claude(&browser, "start", json!({ "kind": "login", "site": "example.com", "note": "x", "forms": true }));
+    vault.lock().set_value("assistant_login", Some("1")).unwrap();
+    let start = || assistant(&browser, "start", json!({ "kind": "login", "site": "example.com", "note": "x", "forms": true }));
     let page = || send(&browser, json!({ "cmd": "job", "kind": "login", "tab": 1, "url": "https://example.com", "host": "example.com", "password": true, "token": token }));
 
     vault.lock().rest();
@@ -411,8 +411,8 @@ fn away_time_opens_strongbox_for_claude_only() {
     }
     let job = start()["job"].clone();
     page();
-    let item = claude(&browser, "wait", json!({ "job": job }))["ask"]["choices"][0]["id"].clone();
-    claude(&browser, "answer", json!({ "job": job, "item": item }));
+    let item = assistant(&browser, "wait", json!({ "job": job }))["ask"]["choices"][0]["id"].clone();
+    assistant(&browser, "answer", json!({ "job": job, "item": item }));
     assert_eq!(page()["login"]["password"], "Made-up-One-1!", "a request the person allowed still works");
     assert!(vault.lock().list_items(None, None, None, false).is_err(), "and it is locked again right after");
 

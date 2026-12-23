@@ -1,312 +1,95 @@
 # Strongbox
 
-Strongbox is a personal, offline-first password manager for **Windows 10 (build 19045 and later) and Windows 11**. Version 1 keeps every secret on this PC. There is no cloud sync and no team vault. Stolen-laptop protection does **not** depend on BitLocker.
+A password manager for Windows that keeps everything on your own PC. No account, no cloud, no tracking.
 
-This repository is a Tauri desktop app: a Rust backend and a React/TypeScript interface. The vault database is a SQLCipher file. Item titles, URLs, usernames, tags, notes, and secrets stay inside that encrypted database.
+> [!WARNING]
+> **Test version. Don't store real passwords in it.** No outside security professional has checked it.
+> For real passwords today, use an established manager such as Bitwarden.
 
-**Test version: don't store real passwords.** The banner stays on until an independent Phase 5 security review.
+![The AI assistants page of Strongbox, with made-up data](docs/ai-assistants.png)
 
-## Reporting and release requirements
+## What it does
 
-These three requirements are recorded here and in `SECURITY_REVIEW_PACK.md`.
+- **Keeps** logins, payment cards, API keys, secure notes and backup codes in one encrypted file
+- **Sorts** logins into groups by itself, and lets you make your own
+- **Fills** logins and cards in Chrome, only on the site they were saved for
+- **Makes** strong passwords and passphrases, and **Watchtower** points out weak and reused ones
+- **Lets an AI assistant sign in for you** without ever seeing the password. You approve each time
+- **Backs up** every day, encrypted, to one or two folders
+- **Imports** from Chrome, Edge, Apple Passwords and 1Password
 
-1. Exact VM OS + honest Windows-only feature test matrix:
-   - Run a shell command to capture and report the EXACT Windows OS edition and build number this VM is running (e.g. via `Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber`).
-   - Include a clear status table for EVERY Windows-only feature:
-     * DPAPI Secret Key protection (`CryptProtectData` / `CryptUnprotectData`)
-     * Windows Hello unlock
-     * Screenshot blocking (`WDA_EXCLUDEFROMCAPTURE`)
-     * Clipboard clearing & Windows Clipboard History exclusion
-     * System sleep / workstation lock auto-lock
-   - For EACH feature, state honestly whether it was **Tested live on real Windows** (with exact proof/test output) or **NOT tested live on real Windows** (e.g., compile-checked only / mocked / headless VM lacks biometric hardware or sleep trigger). NEVER mark any feature as "Done" if it was not actually tested on real Windows — mark untested ones plainly as "Implemented / Pending live test on real PC".
+It opens with your Master Password and a Secret Key made on your PC. **If you lose both, nobody can open the vault.**
 
-2. Source code, reproducible build steps, and installer SHA-256 checksum:
-   - Ensure the full source code is committed cleanly in the repository, with exact step-by-step commands in `README.md` to build the Windows `.msi`/`.exe` installer from source.
-   - Compute and report the exact `SHA-256` checksum (via `Get-FileHash -Algorithm SHA256`) for every generated Windows installer/binary artifact.
+## Install
 
-3. Made-up data only:
-   - Confirm in your final report that strictly made-up test passwords/data were used everywhere in tests and screenshots (zero real credentials).
+There is no signed download yet, so [build it yourself](#build-it-yourself). It needs Windows 10 (build 19045 or later) or Windows 11.
 
-## Exact VM OS used for this build
+1. Run the installer you built and make a Master Password.
+2. Save the Emergency Kit, print it, and keep it away from the PC. It holds your Secret Key.
+3. Add items yourself, or press **Import**.
 
-Command:
+To update, make a backup first, then install the new version over the old one.
+
+### Chrome
+
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. Press **Load unpacked** and choose the `extension` folder inside the Strongbox program folder.
+3. In Strongbox, open **Settings**, press **Connect Chrome**, and type the code into the Strongbox button in Chrome.
+
+### AI assistants
+
+Strongbox speaks the [Model Context Protocol](https://modelcontextprotocol.io/), an open standard. It works with AI apps
+on your PC that can start a local (stdio) MCP server. AI websites that only accept servers on the internet can't reach it.
+
+Add this to the app's MCP settings, with the folder you installed to:
+
+```json
+{ "mcpServers": { "strongbox": { "command": "C:\\Strongbox\\strongbox.exe", "args": ["--mcp"] } } }
+```
+
+Then choose on Strongbox's **AI assistants** page what may be asked for. Everything there is off until you turn it on.
+The assistant gets "done" or "no", never a username, password or card number. After a sign-in it can use that account
+until you sign out, so allow only what you asked for.
+
+## Security
+
+- [How Strongbox protects your data, and what it can't protect against](docs/security-design.md)
+- [Report a security problem privately](SECURITY.md)
+
+## Build it yourself
+
+You need [Node.js 22+](https://nodejs.org/), [Rust](https://rustup.rs/) with the MSVC toolchain, Visual Studio Build Tools
+with C++, [Strawberry Perl](https://strawberryperl.com/) and [NASM](https://www.nasm.us/), with Perl and NASM on your `PATH`.
 
 ```powershell
-Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber
-```
-
-Output captured on this VM:
-
-```
-Caption        : Microsoft Windows Server 2022 Datacenter
-Version        : 10.0.20348
-BuildNumber    : 20348
-```
-
-This VM is **Windows Server 2022 Datacenter, build 20348**. It is real Windows. It is not Windows 10 Home and not Windows 11. Windows 10-only and Windows 11-only live behavior still needs a check on those PCs.
-
-## Windows-only feature test matrix
-
-| Feature | Status | Live proof or reason |
-| --- | --- | --- |
-| DPAPI Secret Key protection (`CryptProtectData` / `CryptUnprotectData`) | **Tested live on real Windows** | `cargo test --locked --test windows_live -- --nocapture --test-threads=1` printed `LIVE_DPAPI protect_bytes=246 unprotect_ok=true`. The blob did not contain the made-up Secret Key. Unit test `hello::tests::dpapi_blob_does_not_contain_plaintext_secret` also passed. |
-| Windows Hello unlock | **Removed** | Not part of this version. The Master Password is always needed. |
-| Screenshot blocking (`WDA_EXCLUDEFROMCAPTURE`) | **Tested live on real Windows** | With the release `strongbox.exe` running and `STRONGBOX_ALLOW_CAPTURE` unset: `HWND=1311018 GetWindowDisplayAffinity_ok=True affinity=0x11` and `WDA_EXCLUDEFROMCAPTURE_ACTIVE`. |
-| Clipboard clearing & Windows Clipboard History exclusion | **Tested live on real Windows** for copy, history-exclusion formats, and hash-compare clear | Live test printed `LIVE_CLIPBOARD copied_and_cleared=true` and asserted `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory`, and `CanUploadToCloudClipboard` were present. Clipboard wipe caused by an actual workstation lock was **not** triggered on this VM. |
-| System sleep / workstation lock auto-lock | **Implemented / Pending live test on real PC** | Live probe printed `LIVE_WORKSTATION_LOCKED_NOW=false`. Sleep and workstation lock were not triggered on this VM. |
-
-## What v1 does
-
-- Master Password plus a randomly generated Secret Key (`A3-XXXXXX-XXXXXX-…`)
-- Argon2id derives a Key Encryption Key (KEK) from Master Password + Secret Key + salt (64 MiB, 3 iterations for new vaults)
-- The KEK wraps a random 256-bit Data Encryption Key (DEK) with AES-256-GCM
-- SQLCipher uses the DEK to encrypt the whole vault file
-- `vault.header` stores the vault format version, Argon2id parameters, salt, wrapped DEK, and the time of the last unlock. It does not store item secrets
-- Changing the Master Password re-wraps the DEK with a new KEK, fresh salt, and current Argon2id parameters. **Change the vault key too** creates a new DEK and re-encrypts the vault so an old backup plus the old password cannot open the current vault
-- A Master Password needs at least 12 characters and the top score of the zxcvbn estimator. A live strength meter and a 6-word EFF diceware generator are shown
-- Local vault in `%LocalAppData%\StrongboxData` (override with `STRONGBOX_DATA_DIR`). The program folder `%LocalAppData%\Strongbox` is separate, so deleting the program files by hand cannot remove the vault. On first launch, an existing vault and backups in the old program folder are copied to a temporary folder, checked, and renamed into place in one step. Only then are the old files removed.
-- Secret Key stored with Windows DPAPI, never as plaintext beside `vault.db`
-- Emergency Kit is shown at setup. Strongbox writes one printable PDF only when you choose a save location, warns about cloud-synced folders, and lets you view or delete the kit later from Settings after re-entering the Master Password
-- Auto-lock after 5 minutes of inactivity, plus a Lock button. Sleep and workstation-lock detection are implemented and still need a live test on a real PC
-- Windows Hello is not part of this version. The Master Password is always needed to unlock
-- Secrets are copied from Rust, not from React, and **Edit** loads only fields that are not secret. A secret reaches the screen only when you click **Reveal**. The clipboard clears after 30 seconds only if it still holds that secret, and secrets are excluded from Windows Clipboard History and Cloud Clipboard
-- Daily encrypted backups, a second backup location, keep-last-14, decrypt-verify after write, and a warning when the newest backup is older than 3 days or a drive is missing
-- After a Master Password change, Strongbox warns that old backups still open with the **old** password and offers a fresh backup plus deletion of the old ones
-- Encrypted vault export, and a plain CSV export that warns first
-- Three-pane vault UI, Quick Search (`Ctrl+Shift+Space` globally, configurable; `Ctrl+K` in the app), password/passphrase generator, and Watchtower
-- TOTP codes are **off by default**
-- CSV import from Google/Chrome, Apple/iPhone Passwords, Microsoft Edge, 1Password, and Strongbox CSV, with preview, duplicate handling, and a warning plus delete action for the plaintext CSV
-- Windows 11 visuals stay off on Windows 10 and on this Server build. Screenshot blocking uses `WDA_EXCLUDEFROMCAPTURE` on build 19041 and later, with a `WDA_MONITOR` fallback on older builds
-
-Cloud sync and shared vaults are intentionally out of scope for v1.
-
-## Threat model, honestly
-
-A stolen laptop is the main case Strongbox is designed around:
-
-- Windows login
-- DPAPI protection of the Secret Key
-- Your Master Password and Secret Key
-- SQLCipher encryption of the vault file
-
-BitLocker is helpful if you already use it. Strongbox does **not** require BitLocker and does **not** claim that BitLocker is present.
-
-Strongbox does **not** claim to survive malware already running as you, a keylogger, or a copied vault plus a stolen Master Password and Secret Key. If both the Master Password and Secret Key are lost, the vault cannot be recovered.
-
-TOTP seeds stored in the same vault help if a website password is stolen. They do not help if someone has already unlocked Strongbox.
-
-CSV import files remain plaintext on disk until you delete them. Deleting a file on an SSD does not guarantee forensic erasure.
-
-## For the person using Strongbox
-
-1. Install the Windows build (`.msi` or NSIS `.exe`), or build from source as described below.
-2. Create a Master Password. Strongbox shows a Secret Key once.
-3. Save or print the Emergency Kit as one PDF in a folder you choose. Store it offline, not in OneDrive, Dropbox, Google Drive, or synced Documents. The kit has a blank line for a handwritten Master Password hint — do not write the password itself. After printing, delete the saved file from Settings if you do not want a plaintext copy on disk.
-4. Open a category and press its **Add new** button, load the sample items in an empty vault, or use **Import** and review the preview before committing.
-5. Use **Lock** when you step away. After unlock, copied passwords clear from the clipboard automatically.
-
-If you restore onto a new folder or PC, you need the Secret Key from the Emergency Kit **and** the Master Password. The original PC's DPAPI blob is not enough.
-
-Until the test banner is removed, do not store real passwords in Strongbox.
-
-## Update Strongbox
-
-1. Back up your vault. Use **Create primary backup** or **Save backup as…**, and keep the Secret Key from the Emergency Kit.
-2. Install the new version over the old one, or replace the portable program files. Do not delete the vault data folder.
-3. Open Strongbox, unlock with your Master Password, and check that your items are there.
-
-## Build the Windows installer from source
-
-These commands were used on this VM. Run them in **PowerShell** from a clean checkout of this repository.
-
-### 1. Install the toolchain
-
-- Windows 10 build 19045 or later, or Windows 11. This build was produced on Windows Server 2022 build 20348.
-- [Node.js 22+](https://nodejs.org/) — this build used Node `v22.24.0` and npm `10.9.9`
-- [Rust stable](https://rustup.rs/) with the MSVC toolchain — this build used `rustc 1.100.1` and `cargo 1.100.1`
-- Visual Studio Build Tools with the C++ workload
-- Microsoft Edge WebView2 Runtime
-- [Strawberry Perl](https://strawberryperl.com/) — this build used `C:\Strawberry\perl\bin\perl.exe`
-- NASM — this build used `C:\Users\Docker\AppData\Local\bin\NASM\nasm.exe`
-- NSIS and WiX are downloaded by the Tauri CLI during `npm run tauri build` if they are missing
-
-### 2. Open the repository
-
-```powershell
-cd C:\path\to\strongbox
-```
-
-### 3. Put Perl and NASM on PATH for this shell
-
-Adjust the paths if your install locations differ:
-
-```powershell
-$env:PATH = "C:\Strawberry\perl\bin;C:\Strawberry\c\bin;C:\Users\Docker\AppData\Local\bin\NASM;" + $env:PATH
-$env:PERL = "C:\Strawberry\perl\bin\perl.exe"
-```
-
-### 4. Install frontend dependencies
-
-```powershell
+git clone https://github.com/thegreywolfyk-dev/password-manager.git
+cd password-manager
 npm ci
-```
-
-### 5. Typecheck and build the UI
-
-```powershell
-npm run build
-```
-
-### 6. Run the Rust tests
-
-```powershell
-cd src-tauri
-cargo test --locked -- --test-threads=1
-cd ..
-```
-
-### 7. Build the portable binary and both installers
-
-```powershell
 npm run tauri build
 ```
 
-### 8. Confirm the artifacts
+The installers are then in `src-tauri\target\release\bundle`.
+
+To try it with a throwaway vault instead:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -Path @(
-  "src-tauri\target\release\strongbox.exe",
-  "src-tauri\target\release\bundle\nsis\Strongbox_0.1.0_x64-setup.exe",
-  "src-tauri\target\release\bundle\msi\Strongbox_0.1.0_x64_en-US.msi"
-)
-```
-
-Typical artifact paths:
-
-- `src-tauri\target\release\strongbox.exe`
-- `src-tauri\target\release\bundle\nsis\Strongbox_0.1.0_x64-setup.exe`
-- `src-tauri\target\release\bundle\msi\Strongbox_0.1.0_x64_en-US.msi`
-
-Tauri patches `strongbox.exe` with bundle type information while producing the installers. Use the hash of the `.exe` **after** `Finished 2 bundles`, not a hash taken before the installer step.
-
-The GitHub Actions workflow in `.github/workflows/build-windows.yml` installs Perl and NASM, runs `npm audit`, `cargo audit`, `cargo test --locked`, and `npm run tauri build` on `windows-latest`.
-
-## SHA-256 checksums from this build
-
-Computed with `Get-FileHash -Algorithm SHA256` after the final `npm run tauri build` on this VM. A rebuild on another machine will produce different hashes.
-
-| Artifact | Bytes | SHA-256 |
-| --- | ---: | --- |
-| `src-tauri\target\release\strongbox.exe` | 11503616 | `65D125A4B554C67E15662CD410EA958BC59AAD0B8CC3736A5F71F526564C5396` |
-| `src-tauri\target\release\bundle\nsis\Strongbox_0.1.0_x64-setup.exe` | 3721777 | `A317520C3DB61083F4D2DFCADFED95D61F2B50C8DFC04BA5E53107DB5754F6A4` |
-| `src-tauri\target\release\bundle\msi\Strongbox_0.1.0_x64_en-US.msi` | 5046272 | `6F3EEFC2D7F4AC80CE4CDACF15CBA1FC59F97833F4A20D36C84D3893CB0DF686` |
-
-The installers and `strongbox.exe` are build outputs. They are not committed. Rebuild from the committed source and compare hashes only against a build made with the same toolchain.
-
-## Develop
-
-```powershell
-npm ci
 $env:STRONGBOX_DATA_DIR = "$env:TEMP\strongbox-dev"
 npm run tauri dev
 ```
 
-`STRONGBOX_DATA_DIR` keeps test data out of `%LocalAppData%\StrongboxData`.
+## Where things are
 
-Screenshot blocking makes ordinary screen capture of the window black. For local screenshots only:
+| Folder | What |
+| --- | --- |
+| `src/` | The screens, in React and TypeScript |
+| `src-tauri/src/` | The vault, encryption, backups and Windows parts, in Rust |
+| `src-tauri/tests/` | Tests |
+| `extension/` | The Chrome extension |
 
-```powershell
-$env:STRONGBOX_ALLOW_CAPTURE = "1"
-```
+[Changes](CHANGELOG.md) · [Helping](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
-Do not leave that variable set for normal use.
+## Licence
 
-## Tests
-
-```powershell
-cd src-tauri
-cargo test --locked -- --test-threads=1 --nocapture
-```
-
-They check:
-
-- Argon2id + AES-256-GCM round-trip
-- Rejection of a wrong Master Password, wrong Secret Key, and a tampered SQLCipher database
-- The raw SQLCipher file, header, journal, and WAL/SHM sidecars contain none of the test titles, URLs, usernames, tags, passwords, card numbers, API keys, or notes
-- After a Master Password change, the old password is rejected, the new password unlocks, and items remain intact
-- Interrupted Master Password rotation recovers to a usable header
-- Restore onto a fresh folder requires the Secret Key because the DPAPI blob is not copied
-- Item detail sent to the UI does not include secret values
-- Windows Hello is removed
-- TOTP codes match RFC 6238 test vectors
-- Chrome, Apple, Edge, and 1Password CSV parsers, including Apple `OTPAuth` URIs
-- Backup and restore from a fresh directory using Secret Key + Master Password
-- Weak Master Passwords are refused
-- TOTP is disabled by default
-- Encrypted export and CSV export round-trip every field
-- Backups are verified by decrypting after write
-- SQLite temp files stay off disk during open, query, and import
-- Live Windows probes for OS build, DPAPI, clipboard clear, and workstation-lock state
-
-Frontend checks:
-
-```powershell
-npm run typecheck
-npm run build
-```
-
-Audits:
-
-```powershell
-npm audit
-cd src-tauri
-cargo audit
-```
-
-## Results from this VM
-
-- `cargo test --locked -- --test-threads=1 --nocapture`: 19 lib tests passed, 22 security tests passed, 5 live Windows tests passed. Exit code 0.
-- `npm audit`: `found 0 vulnerabilities`
-- `cargo audit`: scanned 473 crate dependencies, exit code 0, no advisories reported
-- `npm run build`: `tsc --noEmit` and Vite 6.4.6 succeeded
-- `npm run tauri build`: produced the NSIS `.exe` and `.msi` listed above
-
-## Made-up data only
-
-Strictly made-up test passwords and data were used everywhere in tests and screenshots. Zero real credentials were used.
-
-Examples of the made-up values:
-
-- Master Password used to unlock the screenshot vault: `MasterPassword-TEST`
-- Demo logins such as GitHub / `octocat` / `Tr0ub4dor&3-demo`
-- Sample import rows such as `figma-demo-pass-42`
-- Disk-scan test secrets such as `UNIQUE_TEST_PASSWORD_9f3a`
-- Clipboard live test string: `made-up-clipboard-secret-42`
-- DPAPI live test string: `A3-TESTSECRETKEYVALUE0000000001`
-
-Screenshots of the running app were taken with that made-up demo vault. Passwords stayed masked. Reveal was not used.
-
-## Security notes
-
-- Cryptography uses the `argon2` and `aes-gcm` crates plus SQLCipher. Strongbox does not implement its own cipher.
-- Hierarchy: Master Password + Secret Key → Argon2id KEK → AES-256-GCM wrapped DEK → SQLCipher vault file.
-- Journal mode is DELETE with `secure_delete`. `SQLITE_TEMP_STORE=3` and `PRAGMA temp_store = MEMORY` keep SQLite temp files in RAM.
-- The Secret Key is stored for same-PC unlock with Windows DPAPI, not as plaintext in SQLite or beside the vault.
-- Locking the vault drops the in-memory DEK. Item secrets use self-wiping `SecretText` buffers, Master Password and Secret Key command inputs use `Zeroizing<String>`, and Windows `VirtualLock` is applied to key material where the OS allows it. SQLCipher still decrypts database pages in its own memory while the vault is open.
-- Saving or listing items rebuilds summaries from titles, usernames, URLs, and tags only. Full item secrets are decrypted when you reveal, copy, edit, export, or run Watchtower.
-- The UI receives item summaries and a detail view without password, card, API, or license secret values. Copy happens in Rust. Reveal sends one field to the screen. **Edit** and the item page do not receive secrets or notes.
-- Search uses in-memory summaries only.
-- The main window asks Windows to exclude it from screen capture, except when `STRONGBOX_ALLOW_CAPTURE=1` is set for local screenshots.
-- Dependency versions are pinned. `npm audit` and `cargo audit` run in CI.
-- v1 is single-user and offline. Treat the Emergency Kit like a spare house key, and keep it offline and away from the vault folder.
-
-See `SECURITY_REVIEW_PACK.md` for the secret inventory, the honest Windows test matrix, and the Findings & Fixes log.
-
-## Project layout
-
-- `src/` — React + TypeScript UI
-- `src-tauri/` — Rust vault, SQLCipher, import, backups, Windows clipboard/DPAPI
-- `src-tauri/tests/security.rs` — integration tests
-- `src-tauri/tests/windows_live.rs` — live Windows API probes using made-up strings
-- `scripts/probe-windows-features.ps1` — OS and `WDA_EXCLUDEFROMCAPTURE` probe
-- `SECURITY_REVIEW_PACK.md` — architecture, secret inventory, test evidence, findings log
+Free for **personal, non-commercial use only**. You may read it, run it and change your own copy. You may not sell it,
+use it for a business, or publish copies. The source is public, but this is not an open-source licence.
+See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

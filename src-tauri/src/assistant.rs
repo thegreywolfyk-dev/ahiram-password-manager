@@ -1,6 +1,7 @@
-//! Lets Claude ask for a sign-in, a new account or a card. Claude only ever gets "done" or "no". The person
-//! answers a form in Claude, or in the Strongbox window, and the Chrome extension fills the page.
-//! Every request ends up in the activity list, whatever Claude says about it.
+//! Lets an AI assistant ask for a sign-in, a new account or a card, over the Model Context Protocol (MCP).
+//! It only ever gets "done" or "no". The person answers a form in the AI app, or in the Strongbox window,
+//! and the Chrome extension fills the page. Any app that can start a local MCP server can use this.
+//! Every request ends up in the activity list, whatever the assistant says about it.
 use std::collections::VecDeque;
 use std::io::{self, BufRead, Write};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -21,9 +22,9 @@ use crate::vault::VaultService;
 const LOOKING: Duration = Duration::from_secs(75);
 const ASKING: Duration = Duration::from_secs(5 * 60);
 /// The person may have to pick up a phone first.
-const ASKING_IN_CLAUDE: Duration = Duration::from_secs(15 * 60);
+const ASKING_IN_CHAT: Duration = Duration::from_secs(15 * 60);
 const FILLING: Duration = Duration::from_secs(2 * 60);
-/// After a "no", Claude can't ask again at once.
+/// After a "no", the assistant can't ask again at once.
 const QUIET: Duration = Duration::from_secs(30);
 /// Long enough for every frame on a checkout page to report its card boxes.
 const FRAMES: Duration = Duration::from_millis(3500);
@@ -54,13 +55,13 @@ impl Kind {
 
     /// The person's switch for this kind. Off until turned on.
     pub fn allowed(self, vault: &VaultService) -> AppResult<bool> {
-        Ok(vault.value(&format!("claude_{}", self.name()))?.is_some())
+        Ok(vault.value(&format!("assistant_{}", self.name()))?.is_some())
     }
 }
 
-/// Where the person answers. In Claude, unless they chose the Strongbox window.
-pub fn answers_in_claude(vault: &VaultService) -> AppResult<bool> {
-    Ok(vault.value("claude_where")?.as_deref() != Some("strongbox"))
+/// Where the person answers. In the AI app, unless they chose the Strongbox window.
+pub fn answers_in_chat(vault: &VaultService) -> AppResult<bool> {
+    Ok(vault.value("assistant_where")?.as_deref() != Some("strongbox"))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -83,8 +84,8 @@ struct Job {
     kind: Kind,
     site: String,
     note: String,
-    /// The answer comes from a form in Claude, not from the Strongbox window.
-    in_claude: bool,
+    /// The answer comes from a form in the AI app, not from the Strongbox window.
+    in_chat: bool,
     state: State,
     since: Instant,
     /// The one tab, page and box host the person was shown. Nothing else gets anything.
@@ -104,7 +105,7 @@ struct Job {
     seen: Option<Instant>,
     /// When the first frame took the card.
     given: Option<Instant>,
-    /// The vault's lock count when Claude asked.
+    /// The vault's lock count when the assistant asked.
     locks: u64,
     /// The small copy that asked. Only that one may go on with this request.
     client: u64,
@@ -120,7 +121,7 @@ impl Job {
     fn late(&self) -> bool {
         let limit = match self.state {
             State::Looking => LOOKING,
-            State::Asking if self.in_claude => ASKING_IN_CLAUDE,
+            State::Asking if self.in_chat => ASKING_IN_CHAT,
             State::Asking => ASKING,
             State::Approved => FILLING,
             _ => Duration::from_secs(60),
@@ -162,7 +163,7 @@ pub struct Request {
     /// Who the card box belongs to, when that isn't the page itself.
     host: String,
     note: String,
-    /// The name Claude suggests for a new account.
+    /// The name the assistant suggests for a new account.
     username: String,
     choices: Vec<Choice>,
 }
@@ -254,8 +255,8 @@ fn request_for(job: &Job, vault: &VaultService) -> AppResult<Request> {
 }
 
 impl Desk {
-    /// Everything the small copy that Claude started may do.
-    pub fn from_claude(&self, vault: &mut VaultService, message: &Value) -> AppResult<(Value, Option<Tell>)> {
+    /// Everything the small copy that the assistant started may do.
+    pub fn from_assistant(&self, vault: &mut VaultService, message: &Value) -> AppResult<(Value, Option<Tell>)> {
         let client = message["client"].as_u64().unwrap_or_default();
         if text(message, "op") != "start" && self.job.lock().as_ref().is_some_and(|j| j.client != client) {
             return Ok((json!({ "state": "gone" }), None));
@@ -264,9 +265,9 @@ impl Desk {
             "start" => Ok((self.start(vault, message)?, None)),
             "wait" => Ok((self.wait(vault, message)?, None)),
             "answer" => {
-                // Only when the person chose to answer in Claude, and only for a request made that way.
+                // Only when the person chose to answer in the AI app, and only for a request made that way.
                 let id = message["job"].as_u64().unwrap_or_default();
-                if !answers_in_claude(vault)? || !self.job.lock().as_ref().is_some_and(|j| j.id == id && j.in_claude) {
+                if !answers_in_chat(vault)? || !self.job.lock().as_ref().is_some_and(|j| j.id == id && j.in_chat) {
                     return Err(AppError::msg("Answer this in the Strongbox window."));
                 }
                 self.answer(vault, id, message["item"].as_str(), message["username"].as_str())?;
@@ -275,7 +276,7 @@ impl Desk {
             "window" => {
                 let mut slot = self.job.lock();
                 if let Some(job) = slot.as_mut().filter(|j| Some(j.id) == message["job"].as_u64() && j.state == State::Asking) {
-                    job.in_claude = false;
+                    job.in_chat = false;
                     job.to(State::Asking);
                     return Ok((json!({}), Some(Tell::Asks)));
                 }
@@ -286,7 +287,7 @@ impl Desk {
                 if let Some(job) = slot.as_mut().filter(|j| Some(j.id) == message["job"].as_u64() && j.state != State::Done) {
                     // One that never got as far as a question isn't worth a line, and mustn't push others out.
                     if job.state != State::Looking {
-                        job.log(vault, "Stopped in Claude");
+                        job.log(vault, "Stopped in the AI app");
                         *self.quiet.lock() = Some(Instant::now());
                     }
                     *slot = None;
@@ -297,14 +298,14 @@ impl Desk {
         }
     }
 
-    /// Claude asks. Returns a number to wait with.
+    /// The assistant asks. Returns a number to wait with.
     fn start(&self, vault: &VaultService, message: &Value) -> AppResult<Value> {
         let kind = Kind::parse(text(message, "kind")).ok_or_else(|| AppError::msg("Unknown request"))?;
         if !kind.allowed(vault)? {
             return Err(AppError::msg(match kind {
-                Kind::Login => "Signing in is turned off for you. The person can turn it on in Strongbox, on the Claude page.",
-                Kind::Signup => "Making accounts is turned off for you. The person can turn it on in Strongbox, on the Claude page.",
-                Kind::Card => "Payment cards are turned off for you. The person can turn them on in Strongbox, on the Claude page.",
+                Kind::Login => "Signing in is turned off for you. The person can turn it on in Strongbox, on the AI assistants page.",
+                Kind::Signup => "Making accounts is turned off for you. The person can turn it on in Strongbox, on the AI assistants page.",
+                Kind::Card => "Payment cards are turned off for you. The person can turn them on in Strongbox, on the AI assistants page.",
             }));
         }
         if vault.chrome_token()?.is_none() {
@@ -317,17 +318,17 @@ impl Desk {
         if !sites::name(&site).is_some_and(|name| name.contains('.')) {
             return Err(AppError::msg("Give the address of the site, such as github.com."));
         }
-        // Shown to the person as Claude's own words, so keep it short and on one line.
+        // Shown to the person as the assistant's own words, so keep it short and on one line.
         let note = plain(text(message, "note"), 160);
         let mut slot = self.job.lock();
         drop_old(&mut slot, vault);
-        // A finished one that Claude hasn't heard about yet is also still the same request.
+        // A finished one that the assistant hasn't heard about yet is also still the same request.
         let client = message["client"].as_u64().unwrap_or_default();
         let username: String = plain(text(message, "username"), 200).trim().into();
         let same = |j: &Job| j.client == client && j.kind == kind && j.site == site && j.note == note && (kind != Kind::Signup || j.asked_name == username);
         if let Some(job) = slot.as_mut() {
             let open = matches!(job.state, State::Looking | State::Asking | State::Approved) || (job.state == State::Done && same(job));
-            // A request whose Claude has gone doesn't hold up the next one.
+            // A request whose assistant has gone doesn't hold up the next one.
             if open && !job.late() && (job.client == client || still_runs(job.client)) {
                 return if same(job) {
                     Ok(json!({ "job": job.id }))
@@ -348,7 +349,7 @@ impl Desk {
             kind,
             site,
             note,
-            in_claude: message["forms"].as_bool() == Some(true) && answers_in_claude(vault)?,
+            in_chat: message["forms"].as_bool() == Some(true) && answers_in_chat(vault)?,
             state: State::Looking,
             since: Instant::now(),
             tab: -1,
@@ -369,7 +370,7 @@ impl Desk {
         Ok(json!({ "job": *last }))
     }
 
-    /// How a request is going. A finished one is forgotten once Claude has heard.
+    /// How a request is going. A finished one is forgotten once the assistant has heard.
     fn wait(&self, vault: &VaultService, message: &Value) -> AppResult<Value> {
         let mut slot = self.job.lock();
         drop_old(&mut slot, vault);
@@ -392,9 +393,9 @@ impl Desk {
             (State::Approved, _) => ("filling", false),
         };
         let mut reply = json!({ "state": state, "page": host_of(&job.page) });
-        if state == "asking" && job.in_claude {
+        if state == "asking" && job.in_chat {
             let mut ask = request_for(job, vault)?;
-            // The form is shown by Claude's app, so it says no more than the person needs to choose.
+            // The form is shown by the AI app, so it says no more than the person needs to choose.
             if job.kind == Kind::Login {
                 let names: Vec<String> = ask.choices.iter().map(|c| c.detail.clone()).collect();
                 for (choice, short) in ask.choices.iter_mut().zip(masked_all(&names)) {
@@ -464,7 +465,7 @@ impl Desk {
                 (job.tab, job.page, job.host) = (tab, url.into(), host.into());
                 job.path = plain(text(message, "path"), 60);
                 job.to(State::Asking);
-                Ok((asked, (!job.in_claude).then_some(Tell::Asks)))
+                Ok((asked, (!job.in_chat).then_some(Tell::Asks)))
             }
             State::Approved if job.tab == tab && (kind == Kind::Login || (job.page == url && job.host == host && (kind == Kind::Card || job.path == plain(text(message, "path"), 60)))) => {
                 let place = host_of(&job.page);
@@ -477,7 +478,7 @@ impl Desk {
                         let details = card_details(vault, &job.item, url)?;
                         vault.touch();
                         job.log(vault, "Card filled in");
-                        let tell = first.then(|| Tell::Notice(format!("Claude used Strongbox to fill in a card on {place}")));
+                        let tell = first.then(|| Tell::Notice(format!("An AI assistant used Strongbox to fill in a card on {place}")));
                         Ok((json!({ "card": details }), tell))
                     }
                     Kind::Signup => {
@@ -487,7 +488,7 @@ impl Desk {
                         job.to(State::Done);
                         job.log(vault, "Account details filled in");
                         let signup = json!({ "username": job.username, "password": password });
-                        Ok((json!({ "signup": signup }), Some(Tell::Notice(format!("Claude used Strongbox to sign up on {place}")))))
+                        Ok((json!({ "signup": signup }), Some(Tell::Notice(format!("An AI assistant used Strongbox to sign up on {place}")))))
                     }
                     Kind::Login => {
                         // Checked again: a two-page sign-in may have moved to another address of the same company.
@@ -497,7 +498,7 @@ impl Desk {
                             job.to(State::Done);
                             job.log(vault, "Signed in");
                             let login = json!({ "username": item.payload.username, "password": item.payload.password.as_str() });
-                            return Ok((json!({ "login": login }), Some(Tell::Notice(format!("Claude used Strongbox to sign in to {place}")))));
+                            return Ok((json!({ "login": login }), Some(Tell::Notice(format!("An AI assistant used Strongbox to sign in to {place}")))));
                         }
                         if std::mem::replace(&mut job.named, true) {
                             return Ok((asked, None));
@@ -512,14 +513,14 @@ impl Desk {
         }
     }
 
-    /// For the Strongbox window. A request that is answered in Claude doesn't show there.
+    /// For the Strongbox window. A request that is answered in the AI app doesn't show there.
     pub fn request(&self, vault: &VaultService) -> AppResult<Option<Request>> {
         let mut slot = self.job.lock();
         drop_old(&mut slot, vault);
         if let Some(job) = slot.as_mut() {
             end_if_off(job, vault)?;
         }
-        match slot.as_ref().filter(|j| j.state == State::Asking && !j.in_claude && !j.late()) {
+        match slot.as_ref().filter(|j| j.state == State::Asking && !j.in_chat && !j.late()) {
             Some(job) => Ok(Some(request_for(job, vault)?)),
             None => Ok(None),
         }
@@ -575,11 +576,12 @@ impl Desk {
     }
 }
 
-// ---- The small copy that Claude starts ----
+// ---- The small copy that the assistant starts ----
 
-/// True when Claude started this copy to pass requests.
-pub fn started_by_claude() -> bool {
-    std::env::args().any(|arg| arg == "--claude")
+/// True when the assistant started this copy to pass requests.
+pub fn started_by_assistant() -> bool {
+    // "--claude" is what the first version was set up with.
+    std::env::args().any(|arg| arg == "--mcp" || arg == "--claude")
 }
 
 fn tools() -> Value {
@@ -607,26 +609,26 @@ fn tools() -> Value {
     ])
 }
 
-/// The question as a form for Claude to show.
+/// The question as a form for the assistant to show.
 fn form(ask: &Value, version: &str) -> Value {
     let page = format!("{}{}", text(ask, "page"), Some(text(ask, "path")).filter(|p| p.len() > 1).unwrap_or_default());
     let note = text(ask, "note");
     let kind = Kind::parse(text(ask, "kind")).unwrap_or(Kind::Login);
     let mut words = match kind {
-        Kind::Login => format!("Let Claude sign in to {page}?"),
-        Kind::Signup => format!("Let Claude sign up on {page}?"),
-        Kind::Card => format!("Let Claude fill in your card on {page}?"),
+        Kind::Login => format!("Let your AI assistant sign in to {page}?"),
+        Kind::Signup => format!("Let your AI assistant sign up on {page}?"),
+        Kind::Card => format!("Let your AI assistant fill in your card on {page}?"),
     };
     if !text(ask, "host").is_empty() {
         words += &format!("\nThe card box belongs to {}.", text(ask, "host"));
     }
     if !note.is_empty() {
-        words += &format!("\nClaude says: {note}");
+        words += &format!("\nIt says: {note}");
     }
     words += match kind {
-        Kind::Login => "\nClaude won't see your password, but it can use this account until you sign out.",
-        Kind::Signup => "\nStrongbox makes a strong password and saves it. Claude won't see it.",
-        Kind::Card => "\nThis doesn't press Pay. Claude won't see the card.",
+        Kind::Login => "\nYour AI assistant won't see your password, but it can use this account until you sign out.",
+        Kind::Signup => "\nStrongbox makes a strong password and saves it. Your AI assistant won't see it.",
+        Kind::Card => "\nThis doesn't press Pay. Your AI assistant won't see the card.",
     };
     words += "\nIf you didn't ask for this, decline.";
     let (key, field) = if kind == Kind::Signup {
@@ -698,7 +700,7 @@ impl<W: Write> Link<W> {
         Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
     }
 
-    /// Ok is what to tell Claude, Err the same when it went wrong.
+    /// Ok is what to tell the assistant, Err the same when it went wrong.
     fn call(&mut self, call_id: &Value, params: &Value) -> Result<String, String> {
         let args = &params["arguments"];
         let (kind, note) = match text(params, "name") {
@@ -708,13 +710,13 @@ impl<W: Write> Link<W> {
             _ => return Err("Unknown tool.".into()),
         };
         let start = json!({
-            "cmd": "claude", "op": "start", "kind": kind.name(), "site": text(args, "site"), "note": note,
+            "cmd": "assistant", "op": "start", "kind": kind.name(), "site": text(args, "site"), "note": note,
             "username": text(args, "username"), "forms": self.forms, "client": std::process::id()
         });
         let started = match ask_app(&start) {
             Ok(started) => started,
             Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
-                return Err("This connection points at another copy of Strongbox than the one that is open. The person can copy the right command from Strongbox, on the Claude page.".into());
+                return Err("This connection points at another copy of Strongbox than the one that is open. The person can copy the right setup from Strongbox, on the AI assistants page.".into());
             }
             Err(_) => {
                 let _ = start_app();
@@ -731,7 +733,7 @@ impl<W: Write> Link<W> {
         }
         let job = started["job"].clone();
         let tell = |op: &str, more: Value| {
-            let mut message = json!({ "cmd": "claude", "op": op, "job": job, "client": std::process::id() });
+            let mut message = json!({ "cmd": "assistant", "op": op, "job": job, "client": std::process::id() });
             if let (Some(all), Some(more)) = (message.as_object_mut(), more.as_object()) {
                 all.extend(more.clone());
             }
@@ -797,7 +799,7 @@ impl<W: Write> Link<W> {
                         tell("drop", json!({}));
                         return Err("The person closed the question without answering. Don't ask again unless they tell you to.".into());
                     }
-                    // This Claude couldn't show it: ask in the Strongbox window instead.
+                    // This AI app couldn't show it: ask in the Strongbox window instead.
                     _ => {
                         tell("window", json!({}));
                         open_form = None;
@@ -823,7 +825,7 @@ impl<W: Write> Link<W> {
                     Err(_) => break,
                 },
             };
-            // A call that Claude took back while it waited in line isn't started any more.
+            // A call that the assistant took back while it waited in line isn't started any more.
             while let Ok(next) = self.from.try_recv() {
                 self.later.push_back(next);
             }
@@ -840,7 +842,7 @@ impl<W: Write> Link<W> {
     }
 }
 
-/// What Claude hears at the end.
+/// What the assistant hears at the end.
 fn ended(kind: Kind, state: &str, page: &str) -> Result<String, String> {
     let words = match (state, kind) {
         ("done", Kind::Login) => {
@@ -866,12 +868,12 @@ fn ended(kind: Kind, state: &str, page: &str) -> Result<String, String> {
     Err(words.into())
 }
 
-/// The small server Claude talks to.
+/// The small server the assistant talks to.
 pub fn run() {
     let (sender, from) = channel();
     std::thread::spawn(move || {
         for line in io::stdin().lock().lines() {
-            // A line that isn't text is skipped. Any other error means Claude has closed the link.
+            // A line that isn't text is skipped. Any other error means the assistant has closed the link.
             let line = match line {
                 Ok(line) => line,
                 Err(err) if err.kind() == io::ErrorKind::InvalidData => continue,
@@ -900,7 +902,7 @@ mod tests {
         assert_eq!(short(&["same@x.test", "same@x.test"]), ["s•••e@x.test", "s•••e@x.test"], "never the whole name");
         let ask = json!({ "kind": "login", "page": "github.com", "path": "/login", "host": "", "note": "to read issues", "choices": [{ "id": "x1", "title": "GitHub", "detail": "a•••e@example.com" }] });
         let shown = form(&ask, "2025-11-25");
-        assert!(text(&shown, "message").starts_with("Let Claude sign in to github.com/login?\nClaude says: to read issues"));
+        assert!(text(&shown, "message").starts_with("Let your AI assistant sign in to github.com/login?\nIt says: to read issues"));
         assert_eq!(shown["requestedSchema"]["properties"]["item"]["oneOf"][0], json!({ "const": "x1", "title": "GitHub · a•••e@example.com" }));
         let older = form(&ask, "2025-06-18")["requestedSchema"]["properties"]["item"].clone();
         assert_eq!((&older["enum"], &older["enumNames"]), (&json!(["x1"]), &json!(["GitHub · a•••e@example.com"])));
@@ -908,7 +910,7 @@ mod tests {
     }
 
     #[test]
-    fn forms_are_used_only_when_claude_can_show_them() {
+    fn forms_are_used_only_when_assistant_can_show_them() {
         let hello = |version: &str, can: Value| {
             let (_sender, from) = channel();
             let mut link = Link { from, to: Vec::new(), later: VecDeque::new(), forms: false, version: String::new(), asked: 0 };

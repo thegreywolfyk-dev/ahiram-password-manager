@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
 
-use crate::claude::Desk;
+use crate::assistant::Desk;
 use crate::error::{AppError, AppResult};
 use crate::generator;
 use crate::models::{Category, GeneratorOptions, ItemPayload, VaultItem};
@@ -51,9 +51,9 @@ pub struct ChromeStatus {
 pub enum Tell {
     /// Show the window.
     Window,
-    /// Show the window: a request from Claude waits in it.
+    /// Show the window: a request from the assistant waits in it.
     Asks,
-    /// Say on the screen that Claude used Strongbox.
+    /// Say on the screen that an AI assistant used Strongbox.
     Notice(String),
 }
 
@@ -146,13 +146,13 @@ impl Browser {
             (self.tell)(Tell::Window);
             return Ok(json!({}));
         }
-        if matches!(command, "claude" | "job") {
+        if matches!(command, "assistant" | "job") {
             // These also work while the person is away and the window is locked.
-            let (reply, tell) = self.vault.lock().for_claude(|vault| {
+            let (reply, tell) = self.vault.lock().for_assistant(|vault| {
                 let known = vault.chrome_token()?;
-                if command == "claude" {
-                    // Another copy of this program may only ask. See claude.rs for who may answer.
-                    self.desk.from_claude(vault, message)
+                if command == "assistant" {
+                    // Another copy of this program may only ask. See assistant.rs for who may answer.
+                    self.desk.from_assistant(vault, message)
                 } else if known.as_deref() != Some(hash(text(message, "token")).as_str()) {
                     Ok((json!({ "error": "not_paired" }), None))
                 } else {

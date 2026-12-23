@@ -71,9 +71,9 @@ pub struct VaultService {
     restore_recovery_notice: Option<String>,
     /// Goes up with every lock, so that nothing allowed before a lock still counts after it.
     pub locks: u64,
-    /// Until when Strongbox stays open for Claude's requests while the person is away. 0 is off.
+    /// Until when Strongbox stays open for the assistant's requests while the person is away. 0 is off.
     away_until: i64,
-    /// Locked for everything except requests from Claude. Only while the person is away.
+    /// Locked for everything except requests from the assistant. Only while the person is away.
     hidden: bool,
 }
 
@@ -321,7 +321,7 @@ impl VaultService {
     }
 
     /// The screen was locked, the window closed or nobody was here. Locks, unless the person said they are
-    /// away and want to answer Claude from elsewhere. Then only Claude's requests still work.
+    /// away and want to answer the assistant from elsewhere. Then only the assistant's requests still work.
     pub fn rest(&mut self) {
         if self.dek.is_none() || now_secs() >= self.away_until {
             self.lock();
@@ -332,7 +332,7 @@ impl VaultService {
         }
     }
 
-    /// Stays open for Claude for some hours. Only from the unlocked window, and never longer than a day.
+    /// Stays open for the assistant for some hours. Only from the unlocked window, and never longer than a day.
     pub fn set_away(&mut self, hours: u32) -> AppResult<()> {
         self.require_unlocked()?;
         self.away_until = if hours == 0 { 0 } else { now_secs() + i64::from(hours.min(24)) * 3600 };
@@ -343,8 +343,8 @@ impl VaultService {
         if self.away_until > now_secs() { self.away_until } else { 0 }
     }
 
-    /// Runs one step of a request from Claude, which also works while the person is away.
-    pub fn for_claude<T>(&mut self, step: impl FnOnce(&mut Self) -> T) -> T {
+    /// Runs one step of a request from the assistant, which also works while the person is away.
+    pub fn for_assistant<T>(&mut self, step: impl FnOnce(&mut Self) -> T) -> T {
         let was = self.hidden;
         if was && now_secs() < self.away_until {
             self.hidden = false;
