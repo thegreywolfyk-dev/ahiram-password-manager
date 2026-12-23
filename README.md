@@ -11,8 +11,10 @@
   <a href="https://github.com/thegreywolfyk-dev/ahiram-password-manager/actions/workflows/build-windows.yml"><img src="https://github.com/thegreywolfyk-dev/ahiram-password-manager/actions/workflows/build-windows.yml/badge.svg?branch=main" alt="Build status"></a>
 </p>
 
+<h3 align="center"><a href="https://github.com/thegreywolfyk-dev/ahiram-password-manager/releases/latest">Download for Windows</a></h3>
+
 <p align="center">
-  <a href="#install">Install</a> ·
+  <a href="#install">How to install</a> ·
   <a href="#install-with-an-ai-assistant">Install with an AI assistant</a> ·
   <a href="#ideas-and-questions">Suggest an idea</a> ·
   <a href="docs/security-design.md">Security</a> ·
@@ -20,7 +22,7 @@
 </p>
 
 > [!WARNING]
-> **Test version. Don't store real passwords in it.** No outside security professional has checked it.
+> No outside security professional has checked Ahiram yet. **Don't store real passwords in it.**
 > For real passwords today, use an established manager such as Bitwarden.
 
 ![The list of saved items in Ahiram, with made-up data](docs/items.png)
@@ -60,15 +62,15 @@ Both end with [the first start](#first-start).
 
 ## Install
 
-1. Open [Releases](https://github.com/thegreywolfyk-dev/ahiram-password-manager/releases) and download the file that
-   ends in `-setup.exe`. Download it only from there. If nothing is listed yet, [build it yourself](#build-it-yourself).
+1. Open [the download page](https://github.com/thegreywolfyk-dev/ahiram-password-manager/releases/latest) and, under
+   **Assets**, press the file that ends in `-setup.exe`. Download it only from there.
 2. Check that you got the right file. Open PowerShell and run this, with the name of the file you downloaded:
 
    ```powershell
    Get-FileHash "$HOME\Downloads\Ahiram_0.2.0_x64-setup.exe"
    ```
 
-   The long code must be the same as the SHA-256 on the release page. If it isn't, delete the file.
+   The long code must be the same as the SHA-256 on the download page. If it isn't, delete the file.
 3. Open the file and follow the installer.
 
 Windows may say **"Windows protected your PC"**. That's because the installer isn't signed with a paid certificate yet.
@@ -83,7 +85,8 @@ This works with an AI assistant that can run commands on your PC. Paste this int
 Help me install Ahiram Password Manager on this Windows PC, from
 https://github.com/thegreywolfyk-dev/ahiram-password-manager
 
-1. Read the README there first. Tell me in short that it is a test version, and ask if I want to go on.
+1. Read the README there first. Tell me that no security professional has checked it yet, and ask if I want
+   to go on.
 2. Find the newest release on that repository's Releases page. Tell me the file name and size, and wait
    for my yes before you download the file that ends in -setup.exe. Use no other website.
 3. Compare the file's SHA-256 with the one on the release page. If they differ, delete the file and stop.
