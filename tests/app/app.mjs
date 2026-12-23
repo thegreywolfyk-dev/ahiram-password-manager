@@ -74,9 +74,7 @@ try {
   // Clipboard, with the shortest allowed clear time
   await js("const s=await T.inv('get_settings');s.clipboard_clear_seconds=15;await T.inv('update_settings',{settings:s})");
   await js(`await T.inv('copy_secret_to_clipboard',{itemId:'${mine.id}',field:'password'})`);
-  const t0 = Date.now(); const onClip = clip(); check("copy puts the password on the clipboard", onClip === pw1, `read ${Date.now() - t0} ms later`); await sleep(16000);
-  check("clipboard is cleared after the time set", clip() !== pw1);
-  await js(`await T.inv('copy_secret_to_clipboard',{itemId:'${mine.id}',field:'password'})`);
+  const t0 = Date.now(); const onClip = clip(); check("copy puts the password on the clipboard", onClip === pw1, `read ${Date.now() - t0} ms later`);
   // Backup, delete with the real message box, restore
   const backup = await js("return T.inv('create_backup',{destination:null})");
   check("backup made and checked", !!backup.path, path.basename(backup.path));
@@ -102,6 +100,10 @@ try {
   check("second backup is written", fs.readdirSync(second2).some((f) => f.endsWith(".db")), fs.readdirSync(second2).join(", "));
   check("the list shows folders only for a folder chooser", (await js(`return (await T.inv('list_folder',{path:${JSON.stringify(second2)},extensions:[]})).entries.map(e=>e.name).join()`)) === "inner");
   await js("await T.click('Password Generator');await new Promise(r=>setTimeout(r,400))"); await shot("10-generator"); await js("await T.click('Close');await T.click('Import')"); await shot("11-import"); await js("await T.click('Cancel');await T.click('All Items')");
+  // The clipboard timer started a while ago
+  await sleep(Math.max(0, t0 + 16000 - Date.now()));
+  check("clipboard is cleared after the time set", clip() !== pw1);
+  await js(`await T.inv('copy_secret_to_clipboard',{itemId:'${mine.id}',field:'password'})`);
   // X locks. Opening again must not jump to Quick Search.
   await js("document.querySelector('[aria-label=\"Lock and close\"]').click();await new Promise(r=>setTimeout(r,1500))");
   check("X hides the window", !visible()); check("X locks the vault", await js("return (await T.inv('vault_status')).locked"));
