@@ -21,8 +21,12 @@ use crate::models::{Category, GeneratorOptions, ItemPayload, VaultItem};
 use crate::sites;
 use crate::vault::{SharedVault, VaultService};
 
-/// Fixed by the "key" in extension/manifest.json.
-const EXTENSION: &str = "chrome-extension://jaegpnmpjlpcpncpabbpbfiehpjphddh/";
+/// The Ahiram extensions that may start this program. Nothing else may.
+const EXTENSIONS: &[&str] = &[
+    // Loaded from the program folder. Fixed by the "key" in extension/manifest.json.
+    "chrome-extension://jaegpnmpjlpcpncpabbpbfiehpjphddh/",
+    // The Chrome Web Store gives its copy an address of its own. It goes here once the store has made it.
+];
 /// A trial build must never take over the real app's place in Chrome.
 #[cfg(debug_assertions)]
 const HOST_NAME: &str = "com.strongbox.trial";
@@ -321,7 +325,7 @@ fn pipe_name() -> String {
 
 /// True when Chrome started this copy to pass messages.
 pub fn started_by_chrome() -> bool {
-    std::env::args().any(|arg| arg == EXTENSION)
+    std::env::args().any(|arg| EXTENSIONS.contains(&arg.as_str()))
 }
 
 /// One question to the running app, from another copy of this program.
@@ -375,22 +379,24 @@ pub fn register(data_dir: &std::path::Path) -> AppResult<()> {
     windows_link::set_registered(HOST_NAME, Some(&file.display().to_string()))
 }
 
-/// After an update moved or renamed the program, an existing Chrome link still points at the old file. Put it right.
+/// After an update moved or renamed the program, or knows another extension, an existing Chrome link is out of date. Put it right.
 pub fn refresh_link(data_dir: &std::path::Path) -> AppResult<()> {
     let Ok(old) = std::fs::read(data_dir.join("chrome-link.json")) else { return Ok(()) };
     let old: serde_json::Value = serde_json::from_slice(&old).unwrap_or_default();
-    if old["path"] != json!(std::env::current_exe()?) {
+    if old != link_manifest()? {
         write_link_file(data_dir)?;
     }
     Ok(())
 }
 
+fn link_manifest() -> AppResult<Value> {
+    Ok(json!({ "name": HOST_NAME, "description": "Ahiram", "path": std::env::current_exe()?, "type": "stdio", "allowed_origins": EXTENSIONS }))
+}
+
 fn write_link_file(data_dir: &std::path::Path) -> AppResult<std::path::PathBuf> {
-    let exe = std::env::current_exe()?;
     // Not beside the program, so the program's own folder never needs to be writable.
     let file = data_dir.join("chrome-link.json");
-    let manifest = json!({ "name": HOST_NAME, "description": "Ahiram", "path": exe, "type": "stdio", "allowed_origins": [EXTENSION] });
-    std::fs::write(&file, serde_json::to_vec_pretty(&manifest)?)?;
+    std::fs::write(&file, serde_json::to_vec_pretty(&link_manifest()?)?)?;
     Ok(file)
 }
 

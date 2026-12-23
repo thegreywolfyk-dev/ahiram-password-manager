@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Chrome: the toolbar button tells people who don't have the Ahiram app yet where to get it.
+- Chrome: everything is ready for a second copy of the extension, from the Chrome Web Store.
+- A [privacy policy](docs/privacy.md).
+
 ## 0.3.0, December 2026
 
 - **AI assistants:** you now approve requests in the Ahiram window. Approving in the AI app is a choice you make yourself. If you
