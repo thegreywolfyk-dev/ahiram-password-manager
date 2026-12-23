@@ -84,7 +84,7 @@ If you use the [GitHub CLI](https://cli.github.com/), you can also prove that Gi
 (also from version 0.3.0):
 
 ```powershell
-gh attestation verify "$HOME\Downloads\Ahiram_0.3.0_x64-setup.exe" --repo thegreywolfyk-dev/ahiram-password-manager
+gh attestation verify "$HOME\Downloads\Ahiram_0.3.0_x64-setup.exe" --repo thegreywolfyk-dev/ahiram-password-manager --source-ref refs/heads/main
 ```
 
 ## Install with an AI assistant
@@ -163,8 +163,9 @@ account until you sign out. So allow only what you asked for.
 ## Update or remove
 
 - **Update:** make a backup under **Settings / Backup**, close Ahiram, then install the new version over the old one.
-  Your vault stays. **From 0.2.0:** uninstall it first, because Ahiram now lives in another folder. Then load the Chrome
-  extension from the new folder, and copy the new setup into your AI app.
+  Your vault stays. **From 0.2.0:** uninstall it first, because Ahiram now lives in another folder. Otherwise you
+  have two copies, and only the new one is locked. Then [connect Chrome](#connect-chrome) again from the new folder, and copy
+  the new setup into your AI app.
 - **Remove:** uninstall Ahiram in Windows Settings, under Apps. Your vault stays in `%LocalAppData%\StrongboxData` until you
   delete that folder yourself. The folder has the app's first name, so that older vaults keep opening.
 
