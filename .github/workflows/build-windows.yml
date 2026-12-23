@@ -65,31 +65,42 @@ jobs:
         with:
           persist-credentials: false
 
+      # Nothing in the app changed since it was last built? Then there is nothing to compile.
+      - name: Look for this exact build
+        id: built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test-build
+          key: test-build-${{ hashFiles('src-tauri/**', 'src/**', 'index.html', 'package-lock.json', 'vite.config.ts', '.github/workflows/build-windows.yml') }}
+
       - name: Rust cache
         id: cache
+        if: steps.built.outputs.cache-hit != 'true'
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri
           shared-key: test
 
       - name: Install SQLCipher build tools
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.built.outputs.cache-hit != 'true' && steps.cache.outputs.cache-hit != 'true'
         run: |
           choco install strawberryperl nasm -y --no-progress
           echo "C:\Strawberry\perl\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           echo "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Build the screens
+        if: steps.built.outputs.cache-hit != 'true'
         run: |
           npm ci --prefer-offline --no-audit --no-fund
           npx vite build
 
       - name: Build the app and its tests
+        if: steps.built.outputs.cache-hit != 'true'
         working-directory: src-tauri
         shell: bash
         run: |
           cargo test --no-run --locked --features tauri/custom-protocol --message-format=json-render-diagnostics > built.json
-          mkdir ../test-build
+          mkdir -p ../test-build
           node -e '
             const fs = require("fs");
             for (const line of fs.readFileSync("built.json", "utf8").split("\n")) {
@@ -129,12 +140,16 @@ jobs:
           New-Item $key -Force | Out-Null
           New-ItemProperty $key -Name strongbox.exe -Value '--remote-debugging-port=9333 --remote-allow-origins=*' | Out-Null
 
+      # These tests mostly wait for the disk, so use the fast one and run many at a time.
       - name: Vault tests
         working-directory: src-tauri
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           ../test-build/unit.exe
           if ($LASTEXITCODE) { exit 1 }
-          ../test-build/all.exe --skip clipboard --skip override
+          ../test-build/all.exe --skip clipboard --skip override --test-threads=16
           if ($LASTEXITCODE) { exit 1 }
           ../test-build/all.exe --test-threads=1 clipboard override
 
@@ -159,7 +174,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [sites, library, window, form]
+        part: [sites, saving, library, window, window-cards, form, away]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

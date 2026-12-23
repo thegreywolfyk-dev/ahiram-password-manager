@@ -4,7 +4,8 @@ import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs"; import path from "node:path"; import https from "node:https";
 const HERE = import.meta.dirname, REPO = path.join(HERE, "..", "..");
 const EXE = path.resolve(process.argv[2]), WORK = path.join(REPO, "test-work", "chrome"), REAL = process.argv[3] === "real", ONLY = REAL ? "" : process.argv[3] || "";
-const part = (name) => !ONLY || ONLY === name; // sites, library, window or form. All of them without a name.
+const PARTS = ["sites", "saving", "library", "window", "window-cards", "form", "away"], part = (...names) => !ONLY || names.includes(ONLY); // All of them without a name.
+if (ONLY && !PARTS.includes(ONLY)) throw new Error("parts: " + PARTS.join(", "));
 const began = Date.now(), at0 = () => ((Date.now() - began) / 1000).toFixed(0).padStart(3) + "s"; // "real" opens real sign-in pages, fills a made-up login and sends nothing
 fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }); fs.mkdirSync(WORK, { recursive: true });
 const VAULT = path.join(WORK, "vault"), EXT = path.join(WORK, "extension"); fs.mkdirSync(VAULT);
@@ -194,6 +195,8 @@ try {
   await press("Save");
   const grace = (await list("grace"))[0]; check("it is saved with the right password", grace && (await saved(grace.id, "password")) === "Typed-by-hand-3!", grace?.title);
 
+  }
+  if (part("saving")) {
   // Sign up with a made-up password
   await go("https://newsite.test/signup"); await typeIn("[name=email]", "new@example.com"); await clickOn("[name=password]");
   check("a strong password is offered", await until(async () => (await boxText()).includes("Use a strong password"), 5000)); await shot("signup"); await press("Use a strong password");
@@ -230,7 +233,7 @@ try {
   await go("https://shop.test/ownpay"); await clickOn("[name=card_number]"); await press("Spare card"); await sleep(400);
   check("a shop's own card form is filled, menus too", JSON.stringify(await ev("[...document.querySelectorAll('input,select')].map(e=>e.value)")) === JSON.stringify(["Ada L", "4242424242424242", "9", "2029", "123"]), JSON.stringify(await ev("[...document.querySelectorAll('input,select')].map(e=>e.value)")));
 
-  } else if (part("window") || part("form")) {
+  } else if (part("window", "window-cards", "form", "away")) {
     await add("Example", "grace@example.com", "https://accounts.example.com", "Typed-by-hand-3!");
     await put("card", CARD, CARD_SECRETS); await put("note", { title: "Private note" }, { notes: "SECRET" }); await put("api_key", { title: "Cloud key", url: "https://shop.test" }, { api_key: "SECRET" }); await reload();
   }
@@ -252,8 +255,8 @@ try {
   check("a group can be renamed and a login taken out", (await labels()) === "Favourite shops 1", await labels());
   await choose(".list-toolbar", "All groups"); await js("[...document.querySelectorAll('.item-row')].find(e=>e.innerText.startsWith('Netflix')).click();await new Promise(r=>setTimeout(r,500))"); await appShot("group-one"); await choose(".detail", "Favourite shops");
   check("one login can be moved from its own page", (await labels()).includes("Favourite shops 2"), await labels());
-  await choose(".list-toolbar", "Favourite shops"); await js("await click('Edit');await click('Delete group')"); await sleep(500);
-  check("deleting a group keeps its logins", !(await labels()).includes("Favourite") && (await labels()).includes("Entertainment 1") && (await list("")).length >= 9, await labels());
+  await choose(".list-toolbar", "Favourite shops"); const before = (await list("")).length; await js("await click('Edit');await click('Delete group')"); await sleep(500);
+  check("deleting a group keeps its logins", !(await labels()).includes("Favourite") && (await labels()).includes("Entertainment 1") && (await list("")).length === before, await labels());
 
   // Backup codes from a downloaded file, for the right one of two Cloudflare accounts
   await add("Cloudflare", "work@example.com", "https://dash.cloudflare.com", "Made-up-Group-9!");
@@ -271,7 +274,7 @@ try {
 
   }
 
-  if (part("window") || part("form")) {
+  if (part("window", "window-cards", "form", "away")) {
   // The assistant asks through its own small server, and the person answers in the Strongbox window
   const mcp = spawn(EXE, ["--mcp"], { env, stdio: ["pipe", "pipe", "ignore"] }); let out = "", rid = 0; const rwait = new Map(); let heard = ""; const forms = []; let noticeSaid = "";
   const reply = (action, content) => mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: forms.at(-1).id, result: { action, ...(content ? { content } : {}) } }) + "\n");
@@ -286,9 +289,9 @@ try {
   check("The assistant gets nothing until it is turned on", (await tool("sign_in", { site: "example.com", why: "x" })).includes("turned off"));
   await flip("Sign in to websites"); check("each switch is separate", (await tool("fill_card", { site: "shop.test", what: "x", amount: "$1" })).includes("Payment cards are turned off") && (await tool("sign_up", { site: "new.test", username: "x", why: "x" })).includes("Making accounts is turned off"));
   await flip("Fill in payment cards"); await flip("Make new accounts");
-  let asking;
-  if (part("window")) {
-  await place("In the Strongbox window"); await appShot("assistant-page-window");
+  let asking, n;
+  if (part("window", "window-cards")) await place("In the Strongbox window");
+  if (part("window")) { await appShot("assistant-page-window");
   accept = changed; await go("https://accounts.example.com/login");
   asking = tool("sign_in", { site: "example.com", why: "to check your billing page" });
   check("the Strongbox window asks", await until(() => js("return document.body.innerText.includes('An AI assistant wants to sign in')&&document.body.innerText.includes('accounts.example.com')"), 15000)); await appShot("assistant-asks");
@@ -305,7 +308,9 @@ try {
   check("Allow can't be hit in the first moment", await js("[...document.querySelectorAll('.asks button')][0].click();await new Promise(r=>setTimeout(r,50));return btn('Allow once').disabled"));
   await js("[...document.querySelectorAll('.asks button')].find(b=>b.textContent.includes('ada@')).click();await new Promise(r=>setTimeout(r,1200));await click('Allow once')"); await asking;
   check("the right button is pressed among many", await until(async () => (await ev("location.pathname")) === "/home", 8000), await ev("document.title+' '+location.pathname"));
-  await go("https://shop.test/splitpay"); await sleep(1000); asking = tool("fill_card", { site: "shop.test", what: "a book", amount: "$20" });
+  }
+  if (part("window-cards")) {
+  accept = changed; await go("https://shop.test/splitpay"); await sleep(1000); asking = tool("fill_card", { site: "shop.test", what: "a book", amount: "$20" });
   check("a card request shows the shop, the card box and the amount", await until(() => js("const t=document.body.innerText;return t.includes('An AI assistant wants to use a card')&&t.includes('shop.test')&&t.includes('js.payco.test')&&t.includes('$20, a book')"), 20000)); await appShot("assistant-card");
   await ev("window.got=[];addEventListener('message',e=>got.push(e.data))"); await sleep(1200); await js("await click('Allow once')");
   check("every part of a split card box is filled and nothing is paid", (await asking).includes("Nothing was paid") && await until(async () => (await ev("got")).filter((g) => g === "js.payco.test 4242424242424242|09/29|123").length >= 2, 6000));
@@ -322,9 +327,9 @@ try {
   }
 
   // The same, answered in a form in the AI app
+  if (part("form", "away")) { await place("In the AI app"); accept = changed; if (!ONLY) await sleep(5500); }
   if (part("form")) {
-  await place("In the AI app"); accept = changed; await sleep(5500);
-  await go("https://accounts.example.com/login"); let n = forms.length; asking = tool("sign_in", { site: "example.com", why: "to check your billing page" });
+  await go("https://accounts.example.com/login"); n = forms.length; asking = tool("sign_in", { site: "example.com", why: "to check your billing page" });
   check("The assistant is asked to show a form", await formAfter(n)); const shown = forms.at(-1)?.params;
   check("the form names the site and hides most of each name", shown?.message.startsWith("Let your AI assistant sign in to accounts.example.com/login?") && shown.message.includes("It says: to check your billing page") && shown.requestedSchema.properties.item.oneOf.map((o) => o.title).join(" / ").includes("a•••@example.com"), JSON.stringify(shown?.requestedSchema.properties.item.oneOf.map((o) => o.title)));
   await sleep(2500); check("nothing is filled before the answer in the AI app", (await val("[name=password]")) === "" && !(await js("return document.body.innerText.includes('An AI assistant wants to')")));
@@ -346,6 +351,9 @@ try {
   check("nothing was saved for them", (await list("new3.test")).length === 0);
   check("the notice window can't use the app", noticeSaid.includes("Not from this window"), noticeSaid);
 
+  }
+
+  if (part("away")) {
   // Away: the window locks, but a yes in the AI app still works
   await js("await click('AI assistants');await click('4 hours')"); await appShot("assistant-page"); await js("document.querySelector('[aria-label=\"Lock and close\"]').click();await new Promise(r=>setTimeout(r,1500))");
   check("while away the window is locked", await js("return (await inv('vault_status')).locked && !!(await inv('list_items',{query:null,category:null,tag:null,favoritesOnly:false}).then(()=>'',e=>String(e)))"));
@@ -355,7 +363,7 @@ try {
   await js(`await inv('unlock_vault',{masterPassword:'${PW}',secretKey:null})`); await reload(); await js("await click('AI assistants');await new Promise(r=>setTimeout(r,600));document.querySelector('.activity').scrollIntoView({block:'start'})"); await appShot("assistant-activity");
   check("coming back ends away time", (await js("return (await inv('assistant_settings')).away_until")) === 0);
   const log = await js("return (await inv('assistant_activity')).map(a=>a.kind+' '+a.site+' '+a.result)");
-  check("everything is in the activity list", ["login accounts.example.com Signed in", "signup new2.test Account details filled in", ...(ONLY ? [] : ["card shop.test Card filled in", "login accounts.example.com You said no", "login example.com.evil.net No saved login"])].every((x) => log.includes(x)), log.length + " entries");
+  check("everything is in the activity list", ["login accounts.example.com Signed in", ...(ONLY ? [] : ["signup new2.test Account details filled in", "card shop.test Card filled in", "login accounts.example.com You said no", "login example.com.evil.net No saved login"])].every((x) => log.includes(x)), log.length + " entries");
   await go("https://accounts.example.com/login"); n = forms.length; asking = tool("sign_in", { site: "example.com", why: "again" }); await formAfter(n); reply("decline"); check("a no in the AI app means no", (await asking).includes("said no") && (await val("[name=password]")) === "");
   }
   mcp.kill(); await reload();
