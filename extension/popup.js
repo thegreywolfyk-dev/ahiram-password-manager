@@ -7,7 +7,8 @@ const SAY = {
   not_running: ["Closed", "Ahiram isn't open", "Open it and unlock it to use your logins and cards."],
   not_paired: ["Not connected", "Connect to Ahiram", "In Ahiram, open Settings and press Connect Chrome. Then type the code here."],
 };
-SAY.not_installed = SAY.not_paired;
+// Chrome can't tell "no app" from "never connected", so this fits both.
+SAY.not_installed = ["Not connected", "Connect to Ahiram", "This works together with the free Ahiram app on this PC. In the app, open Settings and press Connect Chrome. Then type the code here."];
 
 async function refresh() {
   const { error } = await send({ cmd: "status" });
@@ -20,7 +21,8 @@ async function refresh() {
   $("pair").hidden = !["not_paired", "not_installed"].includes(state);
   $("open").hidden = !["locked", "not_running"].includes(state);
   $("forget").hidden = state !== "ready";
-  $("actions").hidden = $("open").hidden && $("forget").hidden;
+  $("get").hidden = state !== "not_installed";
+  $("actions").hidden = $("open").hidden && $("forget").hidden && $("get").hidden;
   if (!$("pair").hidden) $("code").focus();
 }
 
@@ -38,5 +40,6 @@ $("pair").addEventListener("submit", async (event) => {
   if (!reply.error) refresh();
 });
 $("open").addEventListener("click", async () => { fail((await send({ cmd: "show" })).error); });
+$("get").addEventListener("click", () => chrome.tabs.create({ url: "https://github.com/thegreywolfyk-dev/ahiram-password-manager/releases/latest" }));
 $("forget").addEventListener("click", async () => { await send({ cmd: "forget" }); refresh(); });
 refresh();

@@ -176,6 +176,7 @@ account until you sign out. So allow only what you asked for.
 - Secure notes, API keys and backup codes can't be asked for by Chrome or by an AI assistant at all.
 
 [How it works, and what it can't protect against](docs/security-design.md) ·
+[Privacy policy](docs/privacy.md) ·
 [Report a security problem privately](SECURITY.md)
 
 ## Ideas and questions

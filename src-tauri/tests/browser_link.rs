@@ -455,5 +455,14 @@ fn an_old_chrome_link_follows_the_renamed_program() {
     ahiram_lib::browser::refresh_link(dir.path()).unwrap();
     let link: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert_eq!(link["path"], serde_json::json!(std::env::current_exe().unwrap()));
-    assert_eq!(link["allowed_origins"].as_array().unwrap().len(), 1);
+    let extensions = link["allowed_origins"].as_array().unwrap().clone();
+    assert!(!extensions.is_empty());
+
+    // The program is in the right place, but the link was made before it knew every extension
+    let mut old = link;
+    old["allowed_origins"] = serde_json::json!(["chrome-extension://an-older-one/"]);
+    std::fs::write(&file, serde_json::to_vec(&old).unwrap()).unwrap();
+    ahiram_lib::browser::refresh_link(dir.path()).unwrap();
+    let link: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(link["allowed_origins"].as_array().unwrap(), &extensions);
 }
