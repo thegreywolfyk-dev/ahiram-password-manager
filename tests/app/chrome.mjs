@@ -3,13 +3,15 @@
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs"; import path from "node:path"; import https from "node:https";
 const HERE = import.meta.dirname, REPO = path.join(HERE, "..", "..");
-const EXE = path.resolve(process.argv[2]), WORK = path.join(REPO, "test-work", "chrome"), REAL = process.argv[3]; // "real" opens real sign-in pages, fills a made-up login and sends nothing
+const EXE = path.resolve(process.argv[2]), WORK = path.join(REPO, "test-work", "chrome"), REAL = process.argv[3] === "real", ONLY = REAL ? "" : process.argv[3] || "";
+const part = (name) => !ONLY || ONLY === name; // sites, library, window or form. All of them without a name.
+const began = Date.now(), at0 = () => ((Date.now() - began) / 1000).toFixed(0).padStart(3) + "s"; // "real" opens real sign-in pages, fills a made-up login and sends nothing
 fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }); fs.mkdirSync(WORK, { recursive: true });
 const VAULT = path.join(WORK, "vault"), EXT = path.join(WORK, "extension"); fs.mkdirSync(VAULT);
-const env = { ...process.env, STRONGBOX_DATA_DIR: VAULT };
+const env = { ...process.env, STRONGBOX_DATA_DIR: VAULT, STRONGBOX_SHORT_WAITS: "1" };
 const PW = "Violet-Harbor-Cactus-58-TRIAL";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let bad = 0; const check = (name, ok, extra = "") => { if (!ok) bad++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra !== "" ? "  | " + extra : ""}`); };
+let bad = 0; const check = (name, ok, extra = "") => { if (!ok) bad++; console.log(`${at0()} ${ok ? "PASS" : "FAIL"}  ${name}${extra !== "" ? "  | " + extra : ""}`); };
 const until = async (fn, ms = 10000) => { const end = Date.now() + ms; let v; while (Date.now() < end) { try { v = await fn(); if (v) return v; } catch {} await sleep(150); } return v; };
 
 // The extension, pointed at the trial app instead of the real one
@@ -55,6 +57,7 @@ async function js(expression) {
   if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.exception?.value);
   return r.result?.result?.value;
 }
+const reload = async () => { await js("window.old=1;setTimeout(()=>location.reload(),0)"); await until(() => js("return !window.old&&!!document.querySelector('.app-frame')&&!document.body.innerText.includes('Opening Strongbox')"), 20000); await sleep(400); };
 async function appShot(name) { const r = await send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(path.join(WORK, name + ".png"), Buffer.from(r.result.data, "base64")); }
 async function startApp() {
   app = spawn(EXE, [], { env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333 --remote-allow-origins=*", WEBVIEW2_USER_DATA_FOLDER: path.join(WORK, "webview") }, stdio: "ignore" });
@@ -102,8 +105,8 @@ async function shot(name) { const r = await c("Page.captureScreenshot", { format
 try {
   await startApp();
   await js(`await inv('create_vault',{masterPassword:'${PW}'})`);
-  await js("location.reload()"); await sleep(2500);
-  await js(`await inv('unlock_vault',{masterPassword:'${PW}',secretKey:null})`); await js("location.reload()"); await sleep(3000);
+  await reload();
+  await js(`await inv('unlock_vault',{masterPassword:'${PW}',secretKey:null})`); await reload();
   const add = (title, username, url, password) => js(`return (await inv('save_item_edit',{item:{id:'',category:'login',favorite:false,created_at:0,updated_at:0,title:${JSON.stringify(title)},username:${JSON.stringify(username)},url:${JSON.stringify(url)},tags:[],cardholder:'',card_expiry:'',has_password:false,has_notes:false,has_totp:false,has_card_number:false,has_card_cvv:false,has_card_pin:false,has_api_key:false,has_api_secret:false,has_license_key:false},secrets:{password:${JSON.stringify(password)}}})).id`);
   const ada = await add("Example", "ada@example.com", "https://accounts.example.com/signin", "Made-up-One-1!");
   await add("Shop", "ada", "https://shop.test", "Made-up-Two-2!");
@@ -152,6 +155,10 @@ try {
     throw new Error("end of the real-page check");
   }
 
+  const put = (category, fields, secrets) => js(`return (await inv('save_item_edit',{item:{id:'',category:'${category}',favorite:false,created_at:0,updated_at:0,title:'',username:'',url:'',tags:[],cardholder:'',card_expiry:'',has_password:false,has_notes:false,has_totp:false,has_card_number:false,has_card_cvv:false,has_card_pin:false,has_api_key:false,has_api_secret:false,has_license_key:false,...${JSON.stringify(fields)}},secrets:${JSON.stringify(secrets)}})).id`);
+  const CARD = { title: "Spare card", cardholder: "Ada L", card_expiry: "09/29" }, CARD_SECRETS = { card_number: "4242 4242 4242 4242", card_cvv: "123" };
+  let changed = "Made-up-One-1!";
+  if (part("sites")) {
   // Sign in on another address of the same company
   await go("https://console.example.com/login"); await clickOn("[name=password]");
   check("the login shows on console.example.com", await until(async () => (await boxText()).includes("ada@example.com"), 5000), await boxText()); await shot("menu");
@@ -197,7 +204,7 @@ try {
   // Change a password: the old one is kept, and Strongbox asks whose it is
   await go("https://accounts.example.com/change"); await clickOn("[name=current]"); await press("ada@example.com");
   check("the current password goes in the current box only", (await val("[name=current]")) === "Made-up-One-1!" && (await val("[name=new]")) === "");
-  await clickOn("[name=new]"); await press("Use a strong password"); const changed = await val("[name=new]"); await shot("whose");
+  await clickOn("[name=new]"); await press("Use a strong password"); changed = await val("[name=new]"); await shot("whose");
   check("the new password goes in the new boxes only", changed.length === 20 && changed === (await val("[name=again]")) && (await val("[name=current]")) === "Made-up-One-1!");
   check("it asks whose password it is", (await boxText()).includes("Whose password changed"), await boxText()); await press("ada@example.com");
   check("the new password is saved", (await saved(ada, "password")) === changed); check("the old password is kept", (await saved(ada, "previous_password")) === "Made-up-One-1!");
@@ -211,8 +218,7 @@ try {
   check("Not now saves nothing", (await list("two.test")).length === 0);
 
   // Cards: only the payment company whose box was clicked gets one
-  const put = (category, fields, secrets) => js(`return (await inv('save_item_edit',{item:{id:'',category:'${category}',favorite:false,created_at:0,updated_at:0,title:'',username:'',url:'',tags:[],cardholder:'',card_expiry:'',has_password:false,has_notes:false,has_totp:false,has_card_number:false,has_card_cvv:false,has_card_pin:false,has_api_key:false,has_api_secret:false,has_license_key:false,...${JSON.stringify(fields)}},secrets:${JSON.stringify(secrets)}})).id`);
-  await put("card", { title: "Spare card", cardholder: "Ada L", card_expiry: "09/29" }, { card_number: "4242 4242 4242 4242", card_cvv: "123" });
+  await put("card", CARD, CARD_SECRETS);
   await put("note", { title: "Private note" }, { notes: "SECRET" }); await put("api_key", { title: "Cloud key", url: "https://shop.test" }, { api_key: "SECRET" });
   await go("https://shop.test/pay"); await sleep(6000); await c("Page.navigate", { url: "https://shop.test/pay?self" }); await sleep(2500);
   check("a frame can't call up the cards by itself", !(await boxText()).includes("Spare card"), await boxText());
@@ -224,8 +230,14 @@ try {
   await go("https://shop.test/ownpay"); await clickOn("[name=card_number]"); await press("Spare card"); await sleep(400);
   check("a shop's own card form is filled, menus too", JSON.stringify(await ev("[...document.querySelectorAll('input,select')].map(e=>e.value)")) === JSON.stringify(["Ada L", "4242424242424242", "9", "2029", "123"]), JSON.stringify(await ev("[...document.querySelectorAll('input,select')].map(e=>e.value)")));
 
+  } else if (part("window") || part("form")) {
+    await add("Example", "grace@example.com", "https://accounts.example.com", "Typed-by-hand-3!");
+    await put("card", CARD, CARD_SECRETS); await put("note", { title: "Private note" }, { notes: "SECRET" }); await put("api_key", { title: "Cloud key", url: "https://shop.test" }, { api_key: "SECRET" }); await reload();
+  }
+
+  if (part("library")) {
   for (const [t, u, w] of [["Amazon", "ada@example.com", "https://www.amazon.com"], ["Noon", "ada@example.com", "https://noon.com"], ["GitHub", "ada", "https://github.com"], ["Cloudflare", "ada@example.com", "https://dash.cloudflare.com"], ["Netflix", "ada@example.com", "https://netflix.com"]]) await add(t, u, w, "Made-up-Group-8!");
-  await js("location.reload()"); await sleep(3000); await js("await click('Logins')"); await appShot("groups");
+  await reload(); await js("await click('Logins')"); await appShot("groups");
   check("logins are sorted into groups", await js("const t=[...document.querySelectorAll('.group-label')].map(e=>e.innerText.replace(/\\s+/g,' ')).join();return t.includes('Shopping 2')||t.includes('Shopping 3')"), await js("return [...document.querySelectorAll('.group-label')].map(e=>e.innerText.replace(/\\s+/g,' ')).join()"));
   await js("document.querySelector('.list-toolbar [role=combobox]').click();await new Promise(r=>setTimeout(r,200))"); await appShot("groups-open"); await js("[...document.querySelectorAll('[role=option]')].find(o=>o.textContent.startsWith('Tech')).click();await new Promise(r=>setTimeout(r,200))");
   check("choosing a group shows only that group", await js("return document.querySelectorAll('.group-label').length===1&&document.querySelectorAll('.item-row').length===2"));
@@ -246,8 +258,8 @@ try {
   // Backup codes from a downloaded file, for the right one of two Cloudflare accounts
   await add("Cloudflare", "work@example.com", "https://dash.cloudflare.com", "Made-up-Group-9!");
   const download = path.join(WORK, "cloudflare codes work@example.com.txt"); fs.writeFileSync(download, "Cloudflare backup codes\r\n\r\n1. a1b2-c3d4\r\n2. e5f6-a7b8\r\n3. c9d0-e1f2\r\n");
-  await js("location.reload()"); await sleep(3000); await js("await click('Backup Codes')"); await appShot("codes-empty"); await js("await click('Import from a file')");
-  for (const part of ["C:", ...path.resolve(WORK).split(path.sep).slice(1), path.basename(download)]) await js(`for(let i=0;i<40;i++){const b=[...document.querySelectorAll('.files button')].find(b=>b.textContent.trim().replace(/[\\\\/]+$/,'').endsWith(${JSON.stringify(part)}));if(b){b.scrollIntoView();b.click();await new Promise(r=>setTimeout(r,500));return}await new Promise(r=>setTimeout(r,100))}throw Error('no '+${JSON.stringify(part)}+' in '+document.querySelector('.files').innerText)`);
+  await reload(); await js("await click('Backup Codes')"); await appShot("codes-empty"); await js("await click('Import from a file')");
+  for (const part of [path.parse(WORK).root.slice(0, 2), ...path.resolve(WORK).split(path.sep).slice(1), path.basename(download)]) await js(`for(let i=0;i<40;i++){const b=[...document.querySelectorAll('.files button')].find(b=>b.textContent.trim().replace(/[\\\\/]+$/,'').endsWith(${JSON.stringify(part)}));if(b){b.scrollIntoView();b.click();await new Promise(r=>setTimeout(r,500));return}await new Promise(r=>setTimeout(r,100))}throw Error('no '+${JSON.stringify(part)}+' in '+document.querySelector('.files').innerText)`);
   await appShot("codes-choose"); await js("[...document.querySelectorAll('.modal-actions button')].pop().click();await new Promise(r=>setTimeout(r,900))"); await appShot("codes-form");
   check("the codes are read and the right account is found", await js("const t=document.querySelector('.editor');return t.innerText.includes('work@example.com')&&t.querySelector('textarea').value==='a1b2-c3d4\\ne5f6-a7b8\\nc9d0-e1f2'"), await js("return document.querySelector('.editor')?.innerText.replace(/\\s+/g,' ').slice(0,160)"));
   await js("await click('Save');await new Promise(r=>setTimeout(r,600))"); await appShot("codes-ask"); await js("await click('Delete the file');await new Promise(r=>setTimeout(r,500))");
@@ -257,6 +269,9 @@ try {
   await js("await click('Open')"); await appShot("codes-login");
   check("the login shows its backup codes", await js("return document.querySelector('.detail').innerText.includes('Backup codes')&&document.querySelector('.detail').innerText.includes('2 left')"));
 
+  }
+
+  if (part("window") || part("form")) {
   // The assistant asks through its own small server, and the person answers in the Strongbox window
   const mcp = spawn(EXE, ["--mcp"], { env, stdio: ["pipe", "pipe", "ignore"] }); let out = "", rid = 0; const rwait = new Map(); let heard = ""; const forms = []; let noticeSaid = "";
   const reply = (action, content) => mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: forms.at(-1).id, result: { action, ...(content ? { content } : {}) } }) + "\n");
@@ -270,9 +285,12 @@ try {
   check("The assistant's server answers", hello.serverInfo.name === "strongbox" && (await rpc("tools/list")).tools.map((t) => t.name).join() === "sign_in,sign_up,fill_card");
   check("The assistant gets nothing until it is turned on", (await tool("sign_in", { site: "example.com", why: "x" })).includes("turned off"));
   await flip("Sign in to websites"); check("each switch is separate", (await tool("fill_card", { site: "shop.test", what: "x", amount: "$1" })).includes("Payment cards are turned off") && (await tool("sign_up", { site: "new.test", username: "x", why: "x" })).includes("Making accounts is turned off"));
-  await flip("Fill in payment cards"); await flip("Make new accounts"); await place("In the Strongbox window"); await appShot("assistant-page-window");
+  await flip("Fill in payment cards"); await flip("Make new accounts");
+  let asking;
+  if (part("window")) {
+  await place("In the Strongbox window"); await appShot("assistant-page-window");
   accept = changed; await go("https://accounts.example.com/login");
-  let asking = tool("sign_in", { site: "example.com", why: "to check your billing page" });
+  asking = tool("sign_in", { site: "example.com", why: "to check your billing page" });
   check("the Strongbox window asks", await until(() => js("return document.body.innerText.includes('An AI assistant wants to sign in')&&document.body.innerText.includes('accounts.example.com')"), 15000)); await appShot("assistant-asks");
   check("Allow needs an account when there are two", await js("return btn('Allow once').disabled")); await sleep(2500);
   check("nothing is filled before the answer", (await val("[name=password]")) === "");
@@ -294,15 +312,18 @@ try {
   await go("https://shop.test/pay"); check("two companies' card boxes are refused", (await tool("fill_card", { site: "shop.test", what: "a book", amount: "$20" })).includes("won't guess"));
   await go("https://example.com.evil.net/login"); asking = tool("sign_in", { site: "example.com.evil.net", why: "x" });
   check("a fake site has no login to give", (await asking).includes("no login for that site"), await asking);
-  check("The assistant can't quickly try many sites", (await tool("sign_in", { site: "example.com", why: "x" })).includes("just said no")); await sleep(31000);
+  check("The assistant can't quickly try many sites", (await tool("sign_in", { site: "example.com", why: "x" })).includes("just said no")); await sleep(5500);
   await go("https://accounts.example.com/login"); asking = tool("sign_in", { site: "example.com", why: "again" }); await until(() => js("return document.body.innerText.includes('An AI assistant wants to sign in')"), 15000); await js("await click(\"Don't allow\")");
   check("no means no", (await asking).includes("said no") && (await val("[name=password]")) === "" && (await tool("sign_in", { site: "example.com", why: "please" })).includes("just said no"));
   await js("await inv('lock_vault')"); check("a locked vault stays locked", (await tool("sign_in", { site: "example.com", why: "x" })).includes("locked")); await js(`await inv('unlock_vault',{masterPassword:'${PW}',secretKey:null})`);
   check("The assistant never saw a username, password or card", !/ada@|grace@|4242|Made-up/.test(heard) && !heard.includes(changed));
-  await js("location.reload()"); await sleep(2500);
+  await reload();
+
+  }
 
   // The same, answered in a form in the AI app
-  await place("In the AI app"); accept = changed; await sleep(31000);
+  if (part("form")) {
+  await place("In the AI app"); accept = changed; await sleep(5500);
   await go("https://accounts.example.com/login"); let n = forms.length; asking = tool("sign_in", { site: "example.com", why: "to check your billing page" });
   check("The assistant is asked to show a form", await formAfter(n)); const shown = forms.at(-1)?.params;
   check("the form names the site and hides most of each name", shown?.message.startsWith("Let your AI assistant sign in to accounts.example.com/login?") && shown.message.includes("It says: to check your billing page") && shown.requestedSchema.properties.item.oneOf.map((o) => o.title).join(" / ").includes("a•••@example.com"), JSON.stringify(shown?.requestedSchema.properties.item.oneOf.map((o) => o.title)));
@@ -331,14 +352,17 @@ try {
   await go("https://accounts.example.com/login"); await clickOn("[name=password]"); check("and the extension menu is locked too", await until(async () => (await boxText()).includes("Strongbox is locked"), 5000)); await c("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape" });
   n = forms.length; asking = tool("sign_in", { site: "example.com", why: "while you are out" }); await formAfter(n); reply("accept", { item: forms.at(-1)?.params.requestedSchema.properties.item.oneOf.find((o) => o.title.includes("a•••@"))?.const });
   check("a request allowed in the AI app works while away", (await asking).includes("was filled in") && await until(async () => (await ev("location.pathname")) === "/home", 8000));
-  await js(`await inv('unlock_vault',{masterPassword:'${PW}',secretKey:null})`); await js("location.reload()"); await sleep(2500); await js("await click('AI assistants');await new Promise(r=>setTimeout(r,600));document.querySelector('.activity').scrollIntoView({block:'start'})"); await appShot("assistant-activity");
+  await js(`await inv('unlock_vault',{masterPassword:'${PW}',secretKey:null})`); await reload(); await js("await click('AI assistants');await new Promise(r=>setTimeout(r,600));document.querySelector('.activity').scrollIntoView({block:'start'})"); await appShot("assistant-activity");
   check("coming back ends away time", (await js("return (await inv('assistant_settings')).away_until")) === 0);
   const log = await js("return (await inv('assistant_activity')).map(a=>a.kind+' '+a.site+' '+a.result)");
-  check("everything is in the activity list", ["login accounts.example.com Signed in", "signup new2.test Account details filled in", "card shop.test Card filled in", "login accounts.example.com You said no", "login example.com.evil.net No saved login"].every((x) => log.includes(x)), log.length + " entries");
+  check("everything is in the activity list", ["login accounts.example.com Signed in", "signup new2.test Account details filled in", ...(ONLY ? [] : ["card shop.test Card filled in", "login accounts.example.com You said no", "login example.com.evil.net No saved login"])].every((x) => log.includes(x)), log.length + " entries");
   await go("https://accounts.example.com/login"); n = forms.length; asking = tool("sign_in", { site: "example.com", why: "again" }); await formAfter(n); reply("decline"); check("a no in the AI app means no", (await asking).includes("said no") && (await val("[name=password]")) === "");
-  mcp.kill(); await js("location.reload()"); await sleep(2500);
+  }
+  mcp.kill(); await reload();
+  }
 
   // Locked, closed, disconnected
+  if (part("library")) {
   await js("await inv('lock_vault')"); await go("https://accounts.example.com/login"); await clickOn("[name=password]");
   check("a locked vault only offers to open Strongbox", await until(async () => (await boxText()).includes("Strongbox is locked"), 5000) && !(await boxText()).includes("ada@"), await boxText()); await shot("locked");
   await js(`await inv('unlock_vault',{masterPassword:'${PW}',secretKey:null})`); await ev("document.activeElement.blur()"); await clickOn("[name=password]");
@@ -350,6 +374,7 @@ try {
   check("a closed app is reported", await until(() => ev("document.getElementById('state').textContent==='Closed'", popup), 8000), await ev("document.getElementById('say').textContent", popup));
   await ev("document.getElementById('open').click()", popup); await sleep(9000); await ev("location.reload()", popup).catch(() => {});
   check("Open Strongbox starts the app", await until(() => ev("document.getElementById('state').textContent==='Locked'", popup), 15000), await ev("document.getElementById('state').textContent", popup));
+  }
 } catch (e) { bad++; console.log("STOPPED  " + (e.stack || e)); try { await shot("stopped"); } catch {} }
 finally {
   try { await c("Browser.close", {}, null); } catch {}

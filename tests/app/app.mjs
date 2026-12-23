@@ -7,8 +7,9 @@ fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 
 fs.mkdirSync(DIR, { recursive: true }); fs.mkdirSync(SHOTS, { recursive: true });
 const PW = "Violet-Harbor-Cactus-58-TRIAL", PW2 = "Marble-Tundra-Whistle-73-TRIAL";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const began = Date.now(), at0 = () => ((Date.now() - began) / 1000).toFixed(0).padStart(3) + "s";
 let app, ws, seq = 0, bad = 0; const wait = new Map(), consoleErrors = [];
-const check = (name, ok, extra = "") => { if (!ok) bad++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? "  | " + extra : ""}`); };
+const check = (name, ok, extra = "") => { if (!ok) bad++; console.log(`${at0()} ${ok ? "PASS" : "FAIL"}  ${name}${extra ? "  | " + extra : ""}`); };
 function send(method, params = {}) { const id = ++seq; ws.send(JSON.stringify({ id, method, params })); return new Promise((r) => wait.set(id, r)); }
 async function js(expression) {
   const r = await send("Runtime.evaluate", { expression: `(async()=>{${expression}})()`, awaitPromise: true, returnByValue: true });
