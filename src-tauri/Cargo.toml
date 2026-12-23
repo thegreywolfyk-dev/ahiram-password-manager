@@ -29,7 +29,7 @@ thiserror = "=2.0.21"
 uuid = { version = "=1.29.3", features = ["v4", "serde"] }
 csv = "=1.4.0"
 hmac = "=0.12.1"
-sha1 = "=0.10.7"
+sha1 = "=0.11.0"
 sha2 = "=0.10.9"
 url = "=2.5.9"
 parking_lot = "=0.12.5"
