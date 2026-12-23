@@ -11,6 +11,8 @@ fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 
 const VAULT = path.join(WORK, "vault"), EXT = path.join(WORK, "extension"); fs.mkdirSync(VAULT);
 const env = { ...process.env, STRONGBOX_DATA_DIR: VAULT, STRONGBOX_SHORT_WAITS: "1" };
 const PW = "Violet-Harbor-Cactus-58-TRIAL";
+// A value written into a script: quotes and the few characters that JSON leaves alone are escaped.
+const safe = (v) => JSON.stringify(v).replace(/[<>\u2028\u2029]/g, (ch) => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let bad = 0; const check = (name, ok, extra = "") => { if (!ok) bad++; console.log(`${at0()} ${ok ? "PASS" : "FAIL"}  ${name}${extra !== "" ? "  | " + extra : ""}`); };
 const until = async (fn, ms = 10000) => { const end = Date.now() + ms; let v; while (Date.now() < end) { try { v = await fn(); if (v) return v; } catch {} await sleep(150); } return v; };
@@ -65,7 +67,7 @@ async function startApp() {
   const mine = app; app.on("exit", (code, sig) => { if (app === mine) { console.log(`APP ENDED  code ${code} signal ${sig} at ${new Date().toLocaleTimeString()}`); setTimeout(() => { if (app === mine) { console.log("STOPPED  the app is gone, so the test cannot go on"); try { chrome?.kill(); server.close(); } catch {} process.exit(1); } }, 3000); } });
   const target = await until(async () => (await (await fetch("http://127.0.0.1:9333/json")).json()).find((p) => p.type === "page"), 40000);
   ws = new WebSocket(target.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
-  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); } };
+  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { const done = wait.get(d.id); if (typeof done === "function") done(d); wait.delete(d.id); } };
   await send("Runtime.enable"); await send("Page.enable");
   await until(() => js("return !!document.querySelector('.app-frame')&&!document.body.innerText.includes('Opening Strongbox')"), 40000);
 }
@@ -75,15 +77,15 @@ let chrome, cseq = 0; const cwait = new Map(); let session;
 const c = (method, params = {}, sessionId = session) => { const id = ++cseq; chrome.stdio[3].write(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + "\0"); return new Promise((r, j) => cwait.set(id, (d) => d.error ? j(new Error(method + ": " + d.error.message)) : r(d.result))); };
 async function startChrome() {
   chrome = spawn("C:/Program Files/Google/Chrome/Application/chrome.exe", [`--user-data-dir=${path.join(WORK, "chrome")}`, "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "--no-first-run", "--no-default-browser-check", "--headless=new", "--window-size=1000,760", "--ignore-certificate-errors", ...(REAL ? [] : ["--host-resolver-rules=MAP * 127.0.0.1:8443"]), "--disable-background-networking", "--disable-sync", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "about:blank"], { env, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
-  let buffer = ""; chrome.stdio[4].on("data", (d) => { buffer += d; const parts = buffer.split("\0"); buffer = parts.pop(); for (const p of parts) { const m = JSON.parse(p); if (m.id) { cwait.get(m.id)?.(m); cwait.delete(m.id); } } });
+  let buffer = ""; chrome.stdio[4].on("data", (d) => { buffer += d; const parts = buffer.split("\0"); buffer = parts.pop(); for (const p of parts) { const m = JSON.parse(p); if (m.id) { const done = cwait.get(m.id); if (typeof done === "function") done(m); cwait.delete(m.id); } } });
 }
 const attach = async (targetId) => (await c("Target.attachToTarget", { targetId, flatten: true }, null)).sessionId;
 const ev = async (expression, s = session) => { const r = await c("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, s); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value; };
 async function go(url) { await c("Page.navigate", { url }); await until(() => ev("document.readyState==='complete'")); await sleep(500); }
 async function mouse(x, y) { for (const type of ["mousePressed", "mouseReleased"]) await c("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); await sleep(250); }
-async function clickOn(selector) { const [x, y] = await ev(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); await mouse(x, y); }
-async function typeIn(selector, value) { await clickOn(selector); await ev(`document.querySelector(${JSON.stringify(selector)}).select()`); await c("Input.insertText", { text: value }); }
-const val = (selector) => ev(`document.querySelector(${JSON.stringify(selector)})?.value`);
+async function clickOn(selector) { const [x, y] = await ev(`(()=>{const r=document.querySelector(${safe(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); await mouse(x, y); }
+async function typeIn(selector, value) { await clickOn(selector); await ev(`document.querySelector(${safe(selector)}).select()`); await c("Input.insertText", { text: value }); }
+const val = (selector) => ev(`document.querySelector(${safe(selector)})?.value`);
 /** Texts and places inside the extension's sealed box, which the page itself can't read. */
 async function box() {
   const { root } = await c("DOM.getDocument", { depth: -1, pierce: true }); const out = [];
@@ -109,7 +111,7 @@ try {
   await js(`await inv('create_vault',{masterPassword:'${PW}'})`);
   await reload();
   await js(`await inv('unlock_vault',{masterPassword:'${PW}',secretKey:null})`); await reload();
-  const add = (title, username, url, password) => js(`return (await inv('save_item_edit',{item:{id:'',category:'login',favorite:false,created_at:0,updated_at:0,title:${JSON.stringify(title)},username:${JSON.stringify(username)},url:${JSON.stringify(url)},tags:[],cardholder:'',card_expiry:'',has_password:false,has_notes:false,has_totp:false,has_card_number:false,has_card_cvv:false,has_card_pin:false,has_api_key:false,has_api_secret:false,has_license_key:false},secrets:{password:${JSON.stringify(password)}}})).id`);
+  const add = (title, username, url, password) => js(`return (await inv('save_item_edit',{item:{id:'',category:'login',favorite:false,created_at:0,updated_at:0,title:${safe(title)},username:${safe(username)},url:${safe(url)},tags:[],cardholder:'',card_expiry:'',has_password:false,has_notes:false,has_totp:false,has_card_number:false,has_card_cvv:false,has_card_pin:false,has_api_key:false,has_api_secret:false,has_license_key:false},secrets:{password:${safe(password)}}})).id`);
   const ada = await add("Example", "ada@example.com", "https://accounts.example.com/signin", "Made-up-One-1!");
   await add("Shop", "ada", "https://shop.test", "Made-up-Two-2!");
   const saved = (id, field) => js(`return await inv('reveal_secret',{id:'${id}',field:'${field}'})`);
@@ -132,7 +134,7 @@ try {
   { const p = await c("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: 336, height: 360, scale: 1 } }, popup); fs.writeFileSync(path.join(WORK, "popup-connect.png"), Buffer.from(p.data, "base64")); }
   await ev("document.getElementById('code').value='WRONG222';document.querySelector('#pair button').click()", popup);
   check("a wrong code is refused", await until(() => ev("document.getElementById('error').textContent.includes(\"isn't right\")", popup)));
-  await ev(`document.getElementById('code').value=${JSON.stringify(code)};document.querySelector('#pair button').click()`, popup);
+  await ev(`document.getElementById('code').value=${safe(code)};document.querySelector('#pair button').click()`, popup);
   check("the right code connects", await until(() => ev("document.getElementById('state').textContent==='Connected'", popup)), await ev("document.getElementById('say').textContent+document.getElementById('error').textContent", popup));
   check("Settings says Chrome is connected", await until(() => js("return document.body.innerText.includes('Chrome is connected')"), 6000)); await appShot("settings-connected");
 
@@ -156,7 +158,7 @@ try {
     throw new Error("end of the real-page check");
   }
 
-  const put = (category, fields, secrets) => js(`return (await inv('save_item_edit',{item:{id:'',category:'${category}',favorite:false,created_at:0,updated_at:0,title:'',username:'',url:'',tags:[],cardholder:'',card_expiry:'',has_password:false,has_notes:false,has_totp:false,has_card_number:false,has_card_cvv:false,has_card_pin:false,has_api_key:false,has_api_secret:false,has_license_key:false,...${JSON.stringify(fields)}},secrets:${JSON.stringify(secrets)}})).id`);
+  const put = (category, fields, secrets) => js(`return (await inv('save_item_edit',{item:{id:'',category:'${category}',favorite:false,created_at:0,updated_at:0,title:'',username:'',url:'',tags:[],cardholder:'',card_expiry:'',has_password:false,has_notes:false,has_totp:false,has_card_number:false,has_card_cvv:false,has_card_pin:false,has_api_key:false,has_api_secret:false,has_license_key:false,...${safe(fields)}},secrets:${safe(secrets)}})).id`);
   const CARD = { title: "Spare card", cardholder: "Ada L", card_expiry: "09/29" }, CARD_SECRETS = { card_number: "4242 4242 4242 4242", card_cvv: "123" };
   let changed = "Made-up-One-1!";
   if (part("sites")) {
@@ -262,7 +264,7 @@ try {
   await add("Cloudflare", "work@example.com", "https://dash.cloudflare.com", "Made-up-Group-9!");
   const download = path.join(WORK, "cloudflare codes work@example.com.txt"); fs.writeFileSync(download, "Cloudflare backup codes\r\n\r\n1. a1b2-c3d4\r\n2. e5f6-a7b8\r\n3. c9d0-e1f2\r\n");
   await reload(); await js("await click('Backup Codes')"); await appShot("codes-empty"); await js("await click('Import from a file')");
-  for (const part of [path.parse(WORK).root.slice(0, 2), ...path.resolve(WORK).split(path.sep).slice(1), path.basename(download)]) await js(`for(let i=0;i<40;i++){const b=[...document.querySelectorAll('.files button')].find(b=>b.textContent.trim().replace(/[\\\\/]+$/,'').endsWith(${JSON.stringify(part)}));if(b){b.scrollIntoView();b.click();await new Promise(r=>setTimeout(r,500));return}await new Promise(r=>setTimeout(r,100))}throw Error('no '+${JSON.stringify(part)}+' in '+document.querySelector('.files').innerText)`);
+  for (const part of [path.parse(WORK).root.slice(0, 2), ...path.resolve(WORK).split(path.sep).slice(1), path.basename(download)]) await js(`for(let i=0;i<40;i++){const b=[...document.querySelectorAll('.files button')].find(b=>b.textContent.trim().replace(/[\\\\/]+$/,'').endsWith(${safe(part)}));if(b){b.scrollIntoView();b.click();await new Promise(r=>setTimeout(r,500));return}await new Promise(r=>setTimeout(r,100))}throw Error('no '+${safe(part)}+' in '+document.querySelector('.files').innerText)`);
   await appShot("codes-choose"); await js("[...document.querySelectorAll('.modal-actions button')].pop().click();await new Promise(r=>setTimeout(r,900))"); await appShot("codes-form");
   check("the codes are read and the right account is found", await js("const t=document.querySelector('.editor');return t.innerText.includes('work@example.com')&&t.querySelector('textarea').value==='a1b2-c3d4\\ne5f6-a7b8\\nc9d0-e1f2'"), await js("return document.querySelector('.editor')?.innerText.replace(/\\s+/g,' ').slice(0,160)"));
   await js("await click('Save');await new Promise(r=>setTimeout(r,600))"); await appShot("codes-ask"); await js("await click('Delete the file');await new Promise(r=>setTimeout(r,500))");
@@ -279,9 +281,9 @@ try {
   const mcp = spawn(EXE, ["--mcp"], { env, stdio: ["pipe", "pipe", "ignore"] }); let out = "", rid = 0; const rwait = new Map(); let heard = ""; const forms = []; let noticeSaid = "";
   const reply = (action, content) => mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: forms.at(-1).id, result: { action, ...(content ? { content } : {}) } }) + "\n");
   const formAfter = (n) => until(() => forms.length > n, 20000);
-  const flip = (label) => js(`await click('AI assistants');[...document.querySelectorAll('.switches .check')].find(l=>l.textContent.startsWith(${JSON.stringify(label)})).querySelector('input').click();await new Promise(r=>setTimeout(r,700))`);
-  const place = (where) => js(`await click('AI assistants');document.querySelector('.full-pane [role=combobox]').click();await new Promise(r=>setTimeout(r,200));[...document.querySelectorAll('[role=option]')].find(o=>o.textContent.startsWith(${JSON.stringify(where)})).click();await new Promise(r=>setTimeout(r,700))`);
-  mcp.stdout.on("data", (d) => { out += d; heard += d; const lines = out.split("\n"); out = lines.pop(); for (const l of lines) { const m = JSON.parse(l); if (m.method === "elicitation/create") { forms.push(m); continue; } rwait.get(m.id)?.(m.result); rwait.delete(m.id); } });
+  const flip = (label) => js(`await click('AI assistants');[...document.querySelectorAll('.switches .check')].find(l=>l.textContent.startsWith(${safe(label)})).querySelector('input').click();await new Promise(r=>setTimeout(r,700))`);
+  const place = (where) => js(`await click('AI assistants');document.querySelector('.full-pane [role=combobox]').click();await new Promise(r=>setTimeout(r,200));[...document.querySelectorAll('[role=option]')].find(o=>o.textContent.startsWith(${safe(where)})).click();await new Promise(r=>setTimeout(r,700))`);
+  mcp.stdout.on("data", (d) => { out += d; heard += d; const lines = out.split("\n"); out = lines.pop(); for (const l of lines) { const m = JSON.parse(l); if (m.method === "elicitation/create") { forms.push(m); continue; } { const done = rwait.get(m.id); if (typeof done === "function") done(m.result); } rwait.delete(m.id); } });
   const rpc = (method, params = {}) => { const id = ++rid; mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); return new Promise((r) => rwait.set(id, r)); };
   const tool = async (name, args) => { const x = await rpc("tools/call", { name, arguments: args }); return x.content[0].text; };
   const hello = await rpc("initialize", { protocolVersion: "2025-11-25", capabilities: { elicitation: { form: {}, url: {} } }, clientInfo: { name: "trial", version: "1" } }); mcp.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');

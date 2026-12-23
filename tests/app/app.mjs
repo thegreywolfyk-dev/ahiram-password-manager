@@ -6,6 +6,8 @@ const EXE = path.resolve(process.argv[2]), WORK = path.join(REPO, "test-work", "
 fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
 fs.mkdirSync(DIR, { recursive: true }); fs.mkdirSync(SHOTS, { recursive: true });
 const PW = "Violet-Harbor-Cactus-58-TRIAL", PW2 = "Marble-Tundra-Whistle-73-TRIAL";
+// A value written into a script: quotes and the few characters that JSON leaves alone are escaped.
+const safe = (v) => JSON.stringify(v).replace(/[<>\u2028\u2029]/g, (ch) => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const began = Date.now(), at0 = () => ((Date.now() - began) / 1000).toFixed(0).padStart(3) + "s";
 let app, ws, seq = 0, bad = 0; const wait = new Map(), consoleErrors = [];
@@ -30,7 +32,7 @@ async function start() {
   for (let i = 0; i < 100 && !page; i++) { await sleep(300); try { page = (await (await fetch("http://127.0.0.1:9333/json")).json()).find((p) => p.type === "page"); } catch {} }
   if (!page) throw new Error("the window never opened");
   ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
-  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); } else if (d.method === "Runtime.exceptionThrown") consoleErrors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text); else if (d.method === "Log.entryAdded" && d.params.entry.level === "error") consoleErrors.push(d.params.entry.text); };
+  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { const done = wait.get(d.id); if (typeof done === "function") done(d); wait.delete(d.id); } else if (d.method === "Runtime.exceptionThrown") consoleErrors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text); else if (d.method === "Log.entryAdded" && d.params.entry.level === "error") consoleErrors.push(d.params.entry.text); };
   await send("Runtime.enable"); await send("Log.enable"); await send("Page.enable"); await send("Page.addScriptToEvaluateOnNewDocument", { source: HELP });
   // The window starts on a blank page and then loads the app, so wait for the app itself.
   for (let i = 0; ; i++) { await sleep(300); try { if (await js("return !!document.querySelector('.app-frame')&&!document.body.innerText.includes('Opening Strongbox')&&!!window.__TAURI_INTERNALS__")) break; } catch {} if (i > 100) throw new Error("the app page never loaded"); }
@@ -96,9 +98,9 @@ try {
   await js("await T.click('Settings / Backup');await T.click('Update secondary backup');await new Promise(r=>setTimeout(r,900))"); await shot("9-folder");
   check("second backup opens Strongbox's own folder chooser", await js("return T.has('Choose a folder for the second backup')&&!!T.btn('Downloads')"));
   await js("await T.click('Cancel')");
-  await js(`const s=await T.inv('get_settings');s.backup_secondary_dir=${JSON.stringify(second2)};await T.inv('update_settings',{settings:s});await T.click('Trash');await T.click('Settings / Backup');await T.click('Update secondary backup');await new Promise(r=>setTimeout(r,2500))`);
+  await js(`const s=await T.inv('get_settings');s.backup_secondary_dir=${safe(second2)};await T.inv('update_settings',{settings:s});await T.click('Trash');await T.click('Settings / Backup');await T.click('Update secondary backup');await new Promise(r=>setTimeout(r,2500))`);
   check("second backup is written", fs.readdirSync(second2).some((f) => f.endsWith(".db")), fs.readdirSync(second2).join(", "));
-  check("the list shows folders only for a folder chooser", (await js(`return (await T.inv('list_folder',{path:${JSON.stringify(second2)},extensions:[]})).entries.map(e=>e.name).join()`)) === "inner");
+  check("the list shows folders only for a folder chooser", (await js(`return (await T.inv('list_folder',{path:${safe(second2)},extensions:[]})).entries.map(e=>e.name).join()`)) === "inner");
   await js("await T.click('Password Generator');await new Promise(r=>setTimeout(r,400))"); await shot("10-generator"); await js("await T.click('Close');await T.click('Import')"); await shot("11-import"); await js("await T.click('Cancel');await T.click('All Items')");
   // The clipboard timer started a while ago
   await sleep(Math.max(0, t0 + 16000 - Date.now()));
@@ -124,7 +126,7 @@ try {
   check("wrong Master Password refused", await js("return T.text().includes('Unlock vault')&&!!document.querySelector('.error')"), await js("return document.querySelector('.error')?.innerText"));
   await js(`await T.set('Master Password','${PW}');await T.click('Unlock')`); check("right Master Password unlocks", await js("return T.has('All Items',15000)"));
   // Restore the backup
-  await js(`await T.inv('restore_from_backup',{path:${JSON.stringify(backup.path)},masterPassword:'${PW}',secretKey:'${key}'})`);
+  await js(`await T.inv('restore_from_backup',{path:${safe(backup.path)},masterPassword:'${PW}',secretKey:'${key}'})`);
   check("restore brings the deleted item back", (await js("return (await T.inv('list_items',{query:'Trial login 2',category:null,tag:null,favoritesOnly:false})).length")) === 1);
   // Password change with a new vault key, then a sudden stop
   await js(`await T.inv('change_master_password',{currentPassword:'${PW}',newPassword:'${PW2}',secretKey:null,rotateVaultKey:true})`);
