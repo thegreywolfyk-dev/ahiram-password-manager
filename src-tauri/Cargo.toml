@@ -1,19 +1,19 @@
 [package]
-name = "strongbox"
-version = "0.1.0"
-description = "Strongbox — offline-first personal password manager"
-authors = ["Strongbox"]
+name = "ahiram"
+version = "0.2.0"
+description = "Ahiram — offline-first personal password manager"
+authors = ["Ahiram"]
 edition = "2021"
 autotests = false
 rust-version = "1.89"
 
 [lib]
-name = "strongbox_lib"
+name = "ahiram_lib"
 crate-type = ["rlib"]
 doctest = false
 
 [[bin]]
-name = "strongbox"
+name = "ahiram"
 path = "src/main.rs"
 test = false
 

@@ -220,7 +220,7 @@ export function IconClose(props: IconProps) {
   return <Svg {...props}><path d="m7 7 10 10M17 7 7 17" /></Svg>;
 }
 
-/** Strongbox's own mark: a round safe door with a keyhole. Same drawing as src-tauri/icons/logo.svg. */
+/** Ahiram's own mark: a round safe door with a keyhole. Same drawing as src-tauri/icons/logo.svg. */
 export function Logo({ size = 36 }: { size?: number }) {
   return (
     <svg className="logo" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">

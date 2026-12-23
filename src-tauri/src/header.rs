@@ -61,7 +61,7 @@ pub fn read_header(data_dir: &Path) -> AppResult<VaultHeader> {
     let bytes = fs::read(header_path(data_dir)).map_err(|_| AppError::NoVault)?;
     let header: VaultHeader = serde_json::from_slice(&bytes)?;
     if header.vault_format_version > VAULT_FORMAT_VERSION {
-        return Err(AppError::msg("This vault was created by a newer Strongbox version"));
+        return Err(AppError::msg("This vault was created by a newer Ahiram version"));
     }
     header.kdf.validate()?;
     Ok(header)
@@ -195,7 +195,7 @@ fn recover_interrupted_rekey(data_dir: &Path) -> AppResult<()> {
         }
     } else if next.exists() {
         return Err(AppError::msg(
-            "A vault key change was interrupted and the vault file is not one Strongbox recognizes. Nothing was deleted. Restore from a backup.",
+            "A vault key change was interrupted and the vault file is not one Ahiram recognizes. Nothing was deleted. Restore from a backup.",
         ));
     }
     remove_rekey_staging(data_dir)?;

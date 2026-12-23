@@ -2,8 +2,8 @@
 //! notes, and TOTP keys.
 //! Made-up secrets only.
 
-use strongbox_lib::import::parse_csv;
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::import::parse_csv;
+use ahiram_lib::vault::VaultService;
 
 #[test]
 fn finding_21_csv_import_preserves_secret_whitespace() {
@@ -29,7 +29,7 @@ Totp Login,totp-user,  totp-pass-21  ,  totp note  ,  otpauth://totp/Demo:totp-u
     vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let preview = vault.preview_import(csv, None).unwrap();
     vault
-        .commit_import(&preview.import_id, strongbox_lib::models::DuplicatePolicy::Skip)
+        .commit_import(&preview.import_id, ahiram_lib::models::DuplicatePolicy::Skip)
         .unwrap();
     let items = vault.list_items(Some("space-user"), None, None, false).unwrap();
     assert_eq!(items.len(), 1);
@@ -37,10 +37,10 @@ Totp Login,totp-user,  totp-pass-21  ,  totp note  ,  otpauth://totp/Demo:totp-u
     assert_eq!(item.payload.password, "  Made-up-Space-Password-21!  ");
     assert_eq!(item.payload.notes, "  made-up spaced note  ");
 
-    let strongbox_csv = "id,category,favorite,created_at,updated_at,title,username,password,url,notes,totp,tags,cardholder,card_number,card_expiry,card_cvv,card_pin,api_key,api_secret,license_key\n\
-,login,false,1,1,Strongbox Space,sb-user,  sb-pass-21  ,https://sb.example,  sb note  ,  JBSWY3DPEHPK3PXP  ,,, ,,, ,,,\n";
-    let strongbox = parse_csv(strongbox_csv, 1).unwrap();
-    assert_eq!(strongbox.items[0].payload.password, "  sb-pass-21  ");
-    assert_eq!(strongbox.items[0].payload.notes, "  sb note  ");
-    assert_eq!(strongbox.items[0].payload.totp, "  JBSWY3DPEHPK3PXP  ");
+    let ahiram_csv = "id,category,favorite,created_at,updated_at,title,username,password,url,notes,totp,tags,cardholder,card_number,card_expiry,card_cvv,card_pin,api_key,api_secret,license_key\n\
+,login,false,1,1,Ahiram Space,sb-user,  sb-pass-21  ,https://sb.example,  sb note  ,  JBSWY3DPEHPK3PXP  ,,, ,,, ,,,\n";
+    let ahiram = parse_csv(ahiram_csv, 1).unwrap();
+    assert_eq!(ahiram.items[0].payload.password, "  sb-pass-21  ");
+    assert_eq!(ahiram.items[0].payload.notes, "  sb note  ");
+    assert_eq!(ahiram.items[0].payload.totp, "  JBSWY3DPEHPK3PXP  ");
 }

@@ -27,7 +27,7 @@ pub fn capabilities() -> OsCapabilities {
     let mut notice = String::new();
     if !win11 {
         notice.push_str(
-            "This PC is not Windows 11. Mica/Windows 11 visuals are disabled. Strongbox still runs on Windows 10 build 19045 and this Windows build. Stolen-laptop protection does not depend on BitLocker.",
+            "This PC is not Windows 11. Mica/Windows 11 visuals are disabled. Ahiram still runs on Windows 10 build 19045 and this Windows build. Stolen-laptop protection does not depend on BitLocker.",
         );
     }
     if !capture {

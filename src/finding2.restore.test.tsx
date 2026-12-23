@@ -27,7 +27,7 @@ const status = {
   hello_available: false,
   hello_enabled: false,
   hello_requires_master_password: false,
-  data_dir: "C:\\Temp\\strongbox-live",
+  data_dir: "C:\\Temp\\ahiram-live",
   test_version_banner: true,
   test_version_banner_text: "Test version: don't store real passwords",
   os: {

@@ -73,7 +73,7 @@ describe("Finding 17 Emergency Kit from Settings", () => {
   it("requires the Master Password, saves one PDF, warns on cloud folders, and deletes the file", async () => {
     const user = userEvent.setup();
     let deleted = false;
-    save.mockResolvedValue("C:\\Users\\Ada\\OneDrive\\Strongbox-Emergency-Kit.pdf");
+    save.mockResolvedValue("C:\\Users\\Ada\\OneDrive\\Ahiram-Emergency-Kit.pdf");
     invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
       if (cmd === "vault_status") return unlocked;
       if (cmd === "list_items") return [];
@@ -96,17 +96,17 @@ describe("Finding 17 Emergency Kit from Settings", () => {
           vault_id: "A3-TEST01",
           secret_key: "A3-TEST-SECRET-KEY-VALUE",
           created_at: "2026-12-21 00:00 UTC",
-          saved_path: deleted ? null : "C:\\Users\\Ada\\OneDrive\\Strongbox-Emergency-Kit.pdf",
+          saved_path: deleted ? null : "C:\\Users\\Ada\\OneDrive\\Ahiram-Emergency-Kit.pdf",
         };
       }
       if (cmd === "emergency_kit_cloud_warning") {
         return "This folder looks like a cloud-synced folder (OneDrive, Dropbox, Google Drive, or iCloud).";
       }
       if (cmd === "save_emergency_kit") {
-        expect(args?.path).toBe("C:\\Users\\Ada\\OneDrive\\Strongbox-Emergency-Kit.pdf");
+        expect(args?.path).toBe("C:\\Users\\Ada\\OneDrive\\Ahiram-Emergency-Kit.pdf");
         expect(args?.masterPassword).toBe("MasterPassword-TEST");
         return {
-          path: "C:\\Users\\Ada\\OneDrive\\Strongbox-Emergency-Kit.pdf",
+          path: "C:\\Users\\Ada\\OneDrive\\Ahiram-Emergency-Kit.pdf",
           warning: "This folder looks like a cloud-synced folder (OneDrive, Dropbox, Google Drive, or iCloud).",
         };
       }

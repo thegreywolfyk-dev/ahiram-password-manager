@@ -3,9 +3,9 @@ const send = (message) => chrome.runtime.sendMessage(message);
 // state: [short status, title, what to do]
 const SAY = {
   ready: ["Connected", "Ready to sign you in", "Click a sign-in box or a card box on a website, and pick what to use."],
-  locked: ["Locked", "Strongbox is locked", "Unlock it to use your logins and cards."],
-  not_running: ["Closed", "Strongbox isn't open", "Open it and unlock it to use your logins and cards."],
-  not_paired: ["Not connected", "Connect to Strongbox", "In Strongbox, open Settings and press Connect Chrome. Then type the code here."],
+  locked: ["Locked", "Ahiram is locked", "Unlock it to use your logins and cards."],
+  not_running: ["Closed", "Ahiram isn't open", "Open it and unlock it to use your logins and cards."],
+  not_paired: ["Not connected", "Connect to Ahiram", "In Ahiram, open Settings and press Connect Chrome. Then type the code here."],
 };
 SAY.not_installed = SAY.not_paired;
 
@@ -31,7 +31,7 @@ function fail(code) {
 
 $("pair").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!$("code").value.trim()) { fail("Type the code from Strongbox first."); return; }
+  if (!$("code").value.trim()) { fail("Type the code from Ahiram first."); return; }
   const reply = await send({ cmd: "pair", code: $("code").value });
   fail(reply.error);
   $("code").value = "";

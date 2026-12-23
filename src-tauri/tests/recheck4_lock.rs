@@ -5,8 +5,8 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use strongbox_lib::clipboard;
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::clipboard;
+use ahiram_lib::vault::VaultService;
 
 /// One test, because the clipboard is shared by the whole PC.
 #[test]

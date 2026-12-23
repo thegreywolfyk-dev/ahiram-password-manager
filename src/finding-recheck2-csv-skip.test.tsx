@@ -72,7 +72,7 @@ describe("RECHECK-2 item 8 skip damaged CSV items", () => {
 
   it("reports the damaged item and exports healthy items when skip is chosen", async () => {
     const user = userEvent.setup();
-    saveDialog.mockResolvedValue("D:\\Exports\\strongbox-export.csv");
+    saveDialog.mockResolvedValue("D:\\Exports\\ahiram-export.csv");
     confirmDialog.mockResolvedValue(true);
     invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
       if (cmd === "vault_status") return unlocked;
@@ -90,7 +90,7 @@ describe("RECHECK-2 item 8 skip damaged CSV items", () => {
       if (cmd === "touch_activity") return undefined;
       if (cmd === "export_plaintext_csv" && !args?.skipDamaged) {
         return {
-          path: "D:\\Exports\\strongbox-export.csv",
+          path: "D:\\Exports\\ahiram-export.csv",
           encrypted: false,
           warning: "CSV export found damaged items: Damaged Login (damaged-1). Skip them to export the rest of the vault.",
           damaged_items: [{ id: "damaged-1", title: "Damaged Login" }],
@@ -100,7 +100,7 @@ describe("RECHECK-2 item 8 skip damaged CSV items", () => {
       }
       if (cmd === "export_plaintext_csv" && args?.skipDamaged) {
         return {
-          path: "D:\\Exports\\strongbox-export.csv",
+          path: "D:\\Exports\\ahiram-export.csv",
           encrypted: false,
           warning: "This CSV is unencrypted. Skipped damaged items: Damaged Login (damaged-1).",
           damaged_items: [{ id: "damaged-1", title: "Damaged Login" }],

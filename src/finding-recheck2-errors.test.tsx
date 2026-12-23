@@ -114,7 +114,7 @@ describe("RECHECK-2 item 7 visible backup and export errors", () => {
 
   it("shows a visible error when CSV export fails", async () => {
     const user = userEvent.setup();
-    saveDialog.mockResolvedValue("D:\\Exports\\strongbox-export.csv");
+    saveDialog.mockResolvedValue("D:\\Exports\\ahiram-export.csv");
     mockSettings("export_plaintext_csv", "CSV export could not write the file");
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Settings / Backup" }));

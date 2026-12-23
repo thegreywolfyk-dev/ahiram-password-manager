@@ -1,4 +1,4 @@
-"""Generate simple Strongbox PNG/ICO icons without third-party libraries."""
+"""Generate simple Ahiram PNG/ICO icons without third-party libraries."""
 from __future__ import annotations
 
 import os

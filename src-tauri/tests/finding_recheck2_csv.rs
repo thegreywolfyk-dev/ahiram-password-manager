@@ -3,8 +3,8 @@
 
 use std::fs;
 
-use strongbox_lib::models::{Category, ItemPayload, VaultItem};
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::models::{Category, ItemPayload, VaultItem};
+use ahiram_lib::vault::VaultService;
 
 fn item(title: &str, username: &str, password: &str) -> VaultItem {
     VaultItem {

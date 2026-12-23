@@ -27,7 +27,7 @@ const HELP = `window.T={
  text:()=>document.body.innerText, has:async(t,ms=8000)=>{const e=Date.now()+ms;while(Date.now()<e){if(document.body.innerText.includes(t))return true;await new Promise(r=>setTimeout(r,100))}return false},
  inv:(c,a)=>window.__TAURI_INTERNALS__.invoke(c,a), err:async(c,a)=>{try{await T.inv(c,a);return ''}catch(e){return String(e.message||e)}}};`;
 async function start() {
-  app = spawn(EXE, [], { env: { ...process.env, STRONGBOX_DATA_DIR: DIR, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333 --remote-allow-origins=*", WEBVIEW2_USER_DATA_FOLDER: path.join(SHOTS, "..", "webview") }, stdio: "ignore" });
+  app = spawn(EXE, [], { env: { ...process.env, AHIRAM_DATA_DIR: DIR, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333 --remote-allow-origins=*", WEBVIEW2_USER_DATA_FOLDER: path.join(SHOTS, "..", "webview") }, stdio: "ignore" });
   let page;
   for (let i = 0; i < 100 && !page; i++) { await sleep(300); try { page = (await (await fetch("http://127.0.0.1:9333/json")).json()).find((p) => p.type === "page"); } catch {} }
   if (!page) throw new Error("the window never opened");
@@ -35,14 +35,14 @@ async function start() {
   ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { const done = wait.get(d.id); if (typeof done === "function") done(d); wait.delete(d.id); } else if (d.method === "Runtime.exceptionThrown") consoleErrors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text); else if (d.method === "Log.entryAdded" && d.params.entry.level === "error") consoleErrors.push(d.params.entry.text); };
   await send("Runtime.enable"); await send("Log.enable"); await send("Page.enable"); await send("Page.addScriptToEvaluateOnNewDocument", { source: HELP });
   // The window starts on a blank page and then loads the app, so wait for the app itself.
-  for (let i = 0; ; i++) { await sleep(300); try { if (await js("return !!document.querySelector('.app-frame')&&!document.body.innerText.includes('Opening Strongbox')&&!!window.__TAURI_INTERNALS__")) break; } catch {} if (i > 100) throw new Error("the app page never loaded"); }
+  for (let i = 0; ; i++) { await sleep(300); try { if (await js("return !!document.querySelector('.app-frame')&&!document.body.innerText.includes('Opening Ahiram')&&!!window.__TAURI_INTERNALS__")) break; } catch {} if (i > 100) throw new Error("the app page never loaded"); }
   await js(HELP);
   return js("return location.href");
 }
 async function kill() { ws?.close(); const done = new Promise((r) => app.on("exit", r)); app.kill(); await done; await sleep(1200); }
 async function shot(n) { const r = await send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(path.join(SHOTS, n + ".png"), Buffer.from(r.result.data, "base64")); }
 const clip = () => execFileSync("powershell", ["-NoProfile", "-Command", "Get-Clipboard -Raw"], { encoding: "utf8" }).trim();
-const visible = () => /Tauri Window\|Strongbox\|visible=True/.test(execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(HERE, "windows.ps1"), String(app.pid)], { encoding: "utf8" }));
+const visible = () => /Tauri Window\|Ahiram\|visible=True/.test(execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(HERE, "windows.ps1"), String(app.pid)], { encoding: "utf8" }));
 const affinity = () => execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -Namespace A -Name B -MemberDefinition '[DllImport("user32.dll")] public static extern bool GetWindowDisplayAffinity(IntPtr h, out uint a); [DllImport("user32.dll")] public static extern IntPtr FindWindow(string c, string t);'; $a=0; $null=[A.B]::GetWindowDisplayAffinity((Get-Process -Id ${app.pid}).MainWindowHandle,[ref]$a); $a`], { encoding: "utf8" }).trim();
 
 try {
@@ -96,7 +96,7 @@ try {
   // Own file chooser, ending in a real second backup
   const second2 = path.join(SHOTS, "..", "second-backup"); fs.mkdirSync(path.join(second2, "inner"), { recursive: true });
   await js("await T.click('Settings / Backup');await T.click('Update secondary backup');await new Promise(r=>setTimeout(r,900))"); await shot("9-folder");
-  check("second backup opens Strongbox's own folder chooser", await js("return T.has('Choose a folder for the second backup')&&!!T.btn('Downloads')"));
+  check("second backup opens Ahiram's own folder chooser", await js("return T.has('Choose a folder for the second backup')&&!!T.btn('Downloads')"));
   await js("await T.click('Cancel')");
   await js(`const s=await T.inv('get_settings');s.backup_secondary_dir=${safe(second2)};await T.inv('update_settings',{settings:s});await T.click('Trash');await T.click('Settings / Backup');await T.click('Update secondary backup');await new Promise(r=>setTimeout(r,2500))`);
   check("second backup is written", fs.readdirSync(second2).some((f) => f.endsWith(".db")), fs.readdirSync(second2).join(", "));
@@ -111,7 +111,7 @@ try {
   // X locks. Opening again must not jump to Quick Search.
   await js("document.querySelector('[aria-label=\"Lock and close\"]').click();await new Promise(r=>setTimeout(r,1500))");
   check("X hides the window", !visible()); check("X locks the vault", await js("return (await T.inv('vault_status')).locked"));
-  const again = spawn(EXE, [], { env: { ...process.env, STRONGBOX_DATA_DIR: DIR }, stdio: "ignore" }); await new Promise((r) => again.on("exit", r)); await sleep(800);
+  const again = spawn(EXE, [], { env: { ...process.env, AHIRAM_DATA_DIR: DIR }, stdio: "ignore" }); await new Promise((r) => again.on("exit", r)); await sleep(800);
   let shown = false; for (let i = 0; i < 8 && !shown; i++) { shown = visible(); if (!shown) await sleep(500); }
   check("opening it again brings the window back", shown); check("it shows the unlock page, not Quick Search", await js("return (await T.has('Unlock vault'))&&!document.querySelector('.qs-panel')")); await shot("13-reopened");
   await js("await T.set('Master Password','half typed');document.querySelector('[aria-label=\"Lock and close\"]').click();await new Promise(r=>setTimeout(r,1200))");
@@ -132,7 +132,7 @@ try {
   await js(`await T.inv('change_master_password',{currentPassword:'${PW}',newPassword:'${PW2}',secretKey:null,rotateVaultKey:true})`);
   check("item survives the key change", (await js(`return T.inv('reveal_secret',{id:'${mine.id}',field:'password'})`)) === pw1);
   // Second copy of the app
-  const second = spawn(EXE, [], { env: { ...process.env, STRONGBOX_DATA_DIR: DIR }, stdio: "ignore" });
+  const second = spawn(EXE, [], { env: { ...process.env, AHIRAM_DATA_DIR: DIR }, stdio: "ignore" });
   const code = await Promise.race([new Promise((r) => second.on("exit", (c) => r("exited " + c))), sleep(15000).then(() => "still running")]);
   if (code === "still running") second.kill(); check("a second copy closes itself", code.startsWith("exited"), code);
   await kill(); await start();

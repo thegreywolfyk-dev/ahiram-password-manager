@@ -1,11 +1,11 @@
 //! Finding 16: changing the Master Password can also replace the vault key.
 //! Made-up passwords and item data only.
 
-use strongbox_lib::crypto::VaultKey;
-use strongbox_lib::db;
-use strongbox_lib::models::{Category, ItemPayload, VaultItem};
-use strongbox_lib::paths::vault_db_path;
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::crypto::VaultKey;
+use ahiram_lib::db;
+use ahiram_lib::models::{Category, ItemPayload, VaultItem};
+use ahiram_lib::paths::vault_db_path;
+use ahiram_lib::vault::VaultService;
 
 fn sample_item() -> VaultItem {
     VaultItem {

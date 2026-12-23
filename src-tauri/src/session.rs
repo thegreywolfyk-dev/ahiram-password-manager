@@ -55,7 +55,7 @@ where
     {
         std::thread::spawn(move || {
             if let Err(err) = windows_session::run_message_loop(on_lock) {
-                eprintln!("Strongbox lock listener stopped: {err}");
+                eprintln!("Ahiram lock listener stopped: {err}");
             }
         });
     }
@@ -152,14 +152,14 @@ mod windows_session {
                 style: CS_HREDRAW | CS_VREDRAW,
                 lpfnWndProc: Some(wndproc),
                 hInstance: instance.into(),
-                lpszClassName: w!("StrongboxLockListener"),
+                lpszClassName: w!("AhiramLockListener"),
                 ..Default::default()
             };
             RegisterClassW(&class);
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
-                w!("StrongboxLockListener"),
-                w!("StrongboxLockListener"),
+                w!("AhiramLockListener"),
+                w!("AhiramLockListener"),
                 WS_OVERLAPPED,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,

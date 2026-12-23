@@ -74,7 +74,7 @@ export default function App() {
     return () => { void unlisten.then((stop) => stop()); };
   }, []);
 
-  // The browser part of the window has its own right-click menu. Strongbox does not use it.
+  // The browser part of the window has its own right-click menu. Ahiram does not use it.
   useEffect(() => {
     const block = (event: MouseEvent) => event.preventDefault();
     window.addEventListener("contextmenu", block);
@@ -108,14 +108,14 @@ export default function App() {
     <div className="app-frame"><TitleBar>{banner}</TitleBar>{content}<DialogHost /></div>
   );
 
-  if (!ready) return frame(<div className="center-screen">Opening Strongbox…</div>);
+  if (!ready) return frame(<div className="center-screen">Opening Ahiram…</div>);
   if (!desktop) {
     return frame(
       <div className="center-screen">
         <div className="auth-card">
           <Brand />
           <h1>Open the desktop app</h1>
-          <p className="muted">Launch Strongbox with <code>npm run tauri dev</code> or the installed program. This page is not a website.</p>
+          <p className="muted">Launch Ahiram with <code>npm run tauri dev</code> or the installed program. This page is not a website.</p>
         </div>
       </div>,
     );
@@ -137,7 +137,7 @@ function Brand({ note }: { note?: string }) {
     <div className="brand">
       <Logo />
       <div>
-        <strong>Strongbox</strong>
+        <strong>Ahiram</strong>
         {note && <span>{note}</span>}
       </div>
     </div>
@@ -201,7 +201,7 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
     try {
       if (!isTauri()) return;
       const path = await save({
-        defaultPath: "Strongbox-Emergency-Kit.pdf",
+        defaultPath: "Ahiram-Emergency-Kit.pdf",
         filters: [{ name: "PDF", extensions: ["pdf"] }],
       });
       if (!path) return;
@@ -222,10 +222,10 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
           <Brand note="Emergency Kit" />
           <h1>Save your Secret Key</h1>
           <p className="muted">Print this Secret Key and keep it offline with your Emergency Kit. You need it with your Master Password to restore the vault on a new PC.</p>
-          <div className="notice"><strong>If you lose both the Master Password and this Secret Key, the vault is permanently unrecoverable.</strong> Strongbox cannot reset it.</div>
+          <div className="notice"><strong>If you lose both the Master Password and this Secret Key, the vault is permanently unrecoverable.</strong> Ahiram cannot reset it.</div>
           <div className="secret-key">{created.secret_key}</div>
           <p className="muted">Vault ID: {created.vault_id}</p>
-          <p className="muted">Strongbox does not leave a plaintext Emergency Kit on disk unless you save or print one. After printing, delete the file.</p>
+          <p className="muted">Ahiram does not leave a plaintext Emergency Kit on disk unless you save or print one. After printing, delete the file.</p>
           {kitPath && <p className="muted">Saved as one PDF:<br />{kitPath}</p>}
           <p className="muted">Do not save the Emergency Kit in OneDrive, Dropbox, Google Drive, or a synced Documents folder.</p>
           {error && <div className="error">{error}</div>}
@@ -246,7 +246,7 @@ function SetupScreen({ onDone }: { onDone: () => Promise<VaultStatus> }) {
       <div className="auth-card">
         <Brand note="Private and offline" />
         <h1>Create your vault</h1>
-        <p className="muted">Your Master Password never leaves this PC. Strongbox also generates a Secret Key for the Emergency Kit. Everything stays offline.</p>
+        <p className="muted">Your Master Password never leaves this PC. Ahiram also generates a Secret Key for the Emergency Kit. Everything stays offline.</p>
         <PasswordField label="Master Password" value={password} onChange={setPassword} show={show} onShow={setShow} />
         <StrengthMeter strength={strength} />
         <button className="ghost" type="button" onClick={fillDiceware}>Generate 6-word passphrase</button>
@@ -276,7 +276,7 @@ function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; o
     }
     const chosen = await open({
       multiple: false,
-      filters: [{ name: "Strongbox backup or encrypted export", extensions: ["db", "sbx"] }],
+      filters: [{ name: "Ahiram backup or encrypted export", extensions: ["db", "sbx"] }],
     });
     if (typeof chosen === "string") setPath(chosen);
   }
@@ -291,7 +291,7 @@ function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; o
       setError("Secret Key and Master Password are required to open the backup.");
       return;
     }
-    const confirmed = await confirmDialog("Restore this backup onto this PC? Strongbox checks the Secret Key and Master Password before writing the vault.");
+    const confirmed = await confirmDialog("Restore this backup onto this PC? Ahiram checks the Secret Key and Master Password before writing the vault.");
     if (!confirmed) return;
     setBusy(true);
     try {
@@ -315,7 +315,7 @@ function RestoreScreen({ onCancel, onDone, onFailed }: { onCancel: () => void; o
       <div className="auth-card">
         <Brand note="Restore on this PC" />
         <h1>Restore from backup</h1>
-        <p className="muted">Choose a .db backup or a .sbx encrypted export, then enter the Secret Key from your Emergency Kit and the Master Password. Strongbox checks that they open the file before saving the Secret Key on this PC.</p>
+        <p className="muted">Choose a .db backup or a .sbx encrypted export, then enter the Secret Key from your Emergency Kit and the Master Password. Ahiram checks that they open the file before saving the Secret Key on this PC.</p>
         <button className="ghost" type="button" onClick={pickBackup}>{path ? "Choose a different backup" : "Choose backup file"}</button>
         {path && <p className="muted path">{path}</p>}
         <label>Secret Key
@@ -388,7 +388,7 @@ function UnlockScreen({ status, restoreError, onUnlocked }: { status: VaultStatu
         {error && <div className="error">{error}</div>}
         <button disabled={busy} onClick={unlock}>{busy ? "Unlocking…" : "Unlock"}</button>
         <button className="ghost" type="button" onClick={() => setRestoring(true)}>Restore from backup</button>
-        <button className="quiet" type="button" onClick={() => api.quit()}>Quit Strongbox</button>
+        <button className="quiet" type="button" onClick={() => api.quit()}>Quit Ahiram</button>
       </div>
     </div>
   );
@@ -709,7 +709,7 @@ function VaultApp({
               />
             ) : selected ? (
               selected && items.find((i) => i.id === selected.id)?.unreadable ? (
-                <div className="error">This item could not be read. Strongbox will not open it as a blank editable item.</div>
+                <div className="error">This item could not be read. Ahiram will not open it as a blank editable item.</div>
               ) : (
               <ItemDetail
                 item={selected}
@@ -858,7 +858,7 @@ function AssistantAsks({ notify }: { notify: (m: string) => void }) {
           </div>
         </div>
       )}
-      <p className="muted">{card ? "This fills in the card. It doesn't press Pay. Check the shop and the total yourself." : signup ? "Strongbox makes a strong password and saves it. Your AI assistant won't see it." : "Your AI assistant won't see your password, but it can use this account until you sign out."} If you didn't ask for this, don't allow it.</p>
+      <p className="muted">{card ? "This fills in the card. It doesn't press Pay. Check the shop and the total yourself." : signup ? "Ahiram makes a strong password and saves it. Your AI assistant won't see it." : "Your AI assistant won't see your password, but it can use this account until you sign out."} If you didn't ask for this, don't allow it.</p>
     </Dialog>
   );
 }
@@ -1095,7 +1095,7 @@ function ItemDetail({
                 <div className="totp-timer">{totp.remaining}s</div>
                 <button className="ghost" onClick={() => copy("totp_code", "Code", true)}>Copy</button>
               </div>
-              <p className="honesty">The TOTP seed lives in this same vault. It helps against a stolen website password, not against someone who already unlocked Strongbox.</p>
+              <p className="honesty">The TOTP seed lives in this same vault. It helps against a stolen website password, not against someone who already unlocked Ahiram.</p>
             </div>
           )}
         </>
@@ -1414,7 +1414,7 @@ function WatchtowerPane({ onOpen }: { onOpen: (id: string) => void }) {
         </div>
         <div>
           <h2>Password health</h2>
-          <p className="muted">{total} logins checked for passwords that are easy to guess, shorter than 12 characters, or used more than once. The number is the share with none of those. Strongbox stays offline, so it can't tell you about leaked passwords.</p>
+          <p className="muted">{total} logins checked for passwords that are easy to guess, shorter than 12 characters, or used more than once. The number is the share with none of those. Ahiram stays offline, so it can't tell you about leaked passwords.</p>
         </div>
       </div>
       <div className="metric-grid">
@@ -1435,7 +1435,7 @@ function WatchtowerPane({ onOpen }: { onOpen: (id: string) => void }) {
           ))}
         </div>
       ))}
-      <HealthGroup title="No 2FA code saved in Strongbox" items={report.missing_totp} onOpen={onOpen} />
+      <HealthGroup title="No 2FA code saved in Ahiram" items={report.missing_totp} onOpen={onOpen} />
     </section>
   );
 }
@@ -1528,7 +1528,7 @@ function SettingsPane({
       <FolderField label="Backup folder" value={settings.backup_primary_dir} placeholder="Inside the vault folder" onChange={(backup_primary_dir) => setSettings({ ...settings, backup_primary_dir })} />
       <FolderField label="Second backup folder" value={settings.backup_secondary_dir} placeholder="For example, on a USB drive" onChange={(backup_secondary_dir) => setSettings({ ...settings, backup_secondary_dir })} />
       <NumberField label="Backups to keep" min={14} value={settings.backup_keep} onChange={(backup_keep) => setSettings({ ...settings, backup_keep })} />
-      <p className="muted">The shortcut opens Quick Search from anywhere. Inside Strongbox, Ctrl+K does the same.</p>
+      <p className="muted">The shortcut opens Quick Search from anywhere. Inside Ahiram, Ctrl+K does the same.</p>
       <div className="row">
         <button onClick={() => { setActionError(""); api.updateSettings(settings).then(() => notify("Settings saved")).catch((e) => setActionError(String(e))); }}>Save settings</button>
       </div>
@@ -1545,7 +1545,7 @@ function SettingsPane({
         <button className="ghost" onClick={updateSecondary}>Update secondary backup</button>
         <button className="ghost" onClick={async () => {
           if (!isTauri()) return;
-          const path = await save({ defaultPath: "strongbox-export.sbx", filters: [{ name: "Strongbox encrypted export", extensions: ["sbx"] }] });
+          const path = await save({ defaultPath: "ahiram-export.sbx", filters: [{ name: "Ahiram encrypted export", extensions: ["sbx"] }] });
           if (path) {
             const result = await api.exportEncrypted(path);
             notify(result.warning);
@@ -1554,7 +1554,7 @@ function SettingsPane({
         <button className="ghost" onClick={async () => {
           if (!(await confirmDialog("Export a PLAIN CSV? This file is unencrypted and contains every password.", { okLabel: "Export", danger: true }))) return;
           if (!isTauri()) return;
-          const path = await save({ defaultPath: "strongbox-export.csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
+          const path = await save({ defaultPath: "ahiram-export.csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
           if (path) {
             try {
               setActionError("");
@@ -1591,7 +1591,7 @@ function SettingsPane({
           }
         }}>Save backup as…</button>
         <button className="ghost" onClick={async () => {
-          const confirmed = await confirmDialog("Restore will replace the current vault. Strongbox keeps a dated safety copy of the vault being replaced. Continue?");
+          const confirmed = await confirmDialog("Restore will replace the current vault. Ahiram keeps a dated safety copy of the vault being replaced. Continue?");
           if (!confirmed) return;
           onRestore();
         }}>Restore backup…</button>
@@ -1616,7 +1616,7 @@ function SettingsPane({
         <h3>About this vault</h3>
         <p className="muted">Your vault is on this PC only. It needs your Master Password and the Secret Key kept for your user account. It can't protect you from harmful programs running while it's unlocked.</p>
         <p className="muted path">{status.data_dir}</p>
-        <div className="row"><button className="ghost" onClick={() => api.quit()}>Quit Strongbox</button></div>
+        <div className="row"><button className="ghost" onClick={() => api.quit()}>Quit Ahiram</button></div>
       </div>
     </section>
   );
@@ -1653,7 +1653,7 @@ function ChromeSettings({ notify }: { notify: (m: string) => void }) {
       <h3>Chrome</h3>
       {status?.connected && !code ? (
         <>
-          <p className="muted">Chrome is connected. While Strongbox is unlocked, click a sign-in box on a website to use your saved login, or a new-password box to make a strong one. A password only goes to the site it was saved for. Payment cards show on card boxes. Secure notes, API keys and backup codes are never shared with Chrome.</p>
+          <p className="muted">Chrome is connected. While Ahiram is unlocked, click a sign-in box on a website to use your saved login, or a new-password box to make a strong one. A password only goes to the site it was saved for. Payment cards show on card boxes. Secure notes, API keys and backup codes are never shared with Chrome.</p>
           <div className="row"><button className="ghost" onClick={connect}>Connect again</button><button className="ghost" onClick={async () => {
             setError("");
             try { await api.disconnectChrome(); await load(); notify("Chrome disconnected"); } catch (e) { setError(String(e)); }
@@ -1661,13 +1661,13 @@ function ChromeSettings({ notify }: { notify: (m: string) => void }) {
         </>
       ) : (
         <>
-          <p className="muted">Use your logins and payment cards on websites. Chrome talks to Strongbox on this PC only, and only while it's unlocked.</p>
+          <p className="muted">Use your logins and payment cards on websites. Chrome talks to Ahiram on this PC only, and only while it's unlocked.</p>
           <ol className="steps">
             <li>In Chrome, open <strong>chrome://extensions</strong> and turn on <strong>Developer mode</strong>.</li>
             <li>Press <strong>Load unpacked</strong> and choose this folder:
               <div className="row fill"><span className="muted path">{status?.folder}</span><button className="ghost" onClick={() => navigator.clipboard.writeText(status?.folder ?? "").then(() => notify("Folder copied")).catch((e) => setError(String(e)))}>Copy</button></div>
             </li>
-            <li>Press <strong>Connect Chrome</strong> below. In Chrome, click the Strongbox button in the toolbar and type the code.</li>
+            <li>Press <strong>Connect Chrome</strong> below. In Chrome, click the Ahiram button in the toolbar and type the code.</li>
           </ol>
           {code && <div className="secret-key" aria-live="polite">{code}</div>}
           <div className="row"><button onClick={connect}>{code ? "Get a new code" : "Connect Chrome"}</button></div>
@@ -1709,7 +1709,7 @@ function EmergencyKitSettings({ notify }: { notify: (m: string) => void }) {
       await api.viewEmergencyKit(masterPassword);
       if (!isTauri()) return;
       const path = await save({
-        defaultPath: "Strongbox-Emergency-Kit.pdf",
+        defaultPath: "Ahiram-Emergency-Kit.pdf",
         filters: [{ name: "PDF", extensions: ["pdf"] }],
       });
       if (!path) return;
@@ -1758,7 +1758,7 @@ function EmergencyKitSettings({ notify }: { notify: (m: string) => void }) {
   return (
     <div className="card">
       <h3>Emergency Kit</h3>
-      <p className="muted">Re-enter your Master Password to view, save, or print the Emergency Kit again. Strongbox saves one PDF to a folder you choose.</p>
+      <p className="muted">Re-enter your Master Password to view, save, or print the Emergency Kit again. Ahiram saves one PDF to a folder you choose.</p>
       <p className="muted">Do not save the kit in OneDrive, Dropbox, Google Drive, or a synced Documents folder.</p>
       <PasswordField label="Master Password for Emergency Kit" value={masterPassword} onChange={setMasterPassword} show={show} onShow={setShow} />
       <div className="row">
@@ -2051,7 +2051,7 @@ function QuickSearchOverlay({
         <input
           ref={inputRef}
           className="qs-input"
-          placeholder="Search Strongbox"
+          placeholder="Search Ahiram"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {

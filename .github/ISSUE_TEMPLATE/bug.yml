@@ -23,7 +23,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Strongbox version or commit
+      label: Ahiram version or commit
     validations:
       required: true
   - type: input

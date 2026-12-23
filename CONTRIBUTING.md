@@ -1,11 +1,21 @@
-# Helping with Strongbox
+# Helping with Ahiram
 
-Bug reports and ideas are welcome. For a security problem, follow
-[SECURITY.md](SECURITY.md) instead of opening an issue.
+You can help without writing code:
+
+- **Ideas:** [share one, or vote on others](https://github.com/thegreywolfyk-dev/ahiram-password-manager/discussions/categories/ideas).
+- **Questions:** [ask or answer in Q&A](https://github.com/thegreywolfyk-dev/ahiram-password-manager/discussions/categories/q-a).
+- **Something is broken:** [open an issue](https://github.com/thegreywolfyk-dev/ahiram-password-manager/issues/new/choose).
+- **A security problem:** follow [SECURITY.md](SECURITY.md). Please don't open an issue for it.
+
+## What happens with an idea
+
+People vote on it and talk about it. When the maintainer decides to build it, it becomes an issue, and anyone may offer to
+do it. Not every idea fits: Ahiram stays on your own PC, and notes, API keys and backup codes stay out of reach for
+the browser and for AI assistants. This is a one-person project, so an answer can take a while.
 
 ## Before you write code
 
-Open an issue first for anything bigger than a small fix. Strongbox is licensed
+Share the idea or open an issue first for anything bigger than a small fix. Ahiram is licensed
 for personal use only, and section 3 of the [LICENSE](LICENSE) covers changes you offer.
 
 ## Rules for a change

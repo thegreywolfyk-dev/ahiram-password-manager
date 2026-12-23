@@ -4,7 +4,7 @@
 
 **Please don't open a public issue for a security problem.**
 
-Use [Report a vulnerability](https://github.com/thegreywolfyk-dev/password-manager/security/advisories/new)
+Use [Report a vulnerability](https://github.com/thegreywolfyk-dev/ahiram-password-manager/security/advisories/new)
 instead. Only the maintainer can read it. Tell us:
 
 - what goes wrong, and what someone could do with it
@@ -22,7 +22,7 @@ Only the newest version on `main`.
 
 ## Status
 
-Strongbox is a **test version**. No outside security professional has audited it.
+Ahiram is a **test version**. No outside security professional has audited it.
 Don't store real passwords in it. How it works and what it can't protect against
 is in [docs/security-design.md](docs/security-design.md).
 

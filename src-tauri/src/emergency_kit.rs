@@ -15,15 +15,15 @@ pub fn write_emergency_kit_pdf(
         fs::create_dir_all(parent)?;
     }
     let lines = vec![
-        "STRONGBOX EMERGENCY KIT".to_string(),
-        "For Strongbox on Windows 10 and Windows 11".into(),
+        "AHIRAM EMERGENCY KIT".to_string(),
+        "For Ahiram on Windows 10 and Windows 11".into(),
         "".into(),
         "PRINT THIS PAGE and store it securely offline.".into(),
         "Do not keep this kit in the same folder as the vault.".into(),
         "Do not upload this kit to a cloud drive, email, or chat.".into(),
         "".into(),
         "If you lose BOTH the Master Password and this Secret Key,".into(),
-        "the vault is permanently unrecoverable. Strongbox cannot reset it.".into(),
+        "the vault is permanently unrecoverable. Ahiram cannot reset it.".into(),
         "".into(),
         "Anyone with this Secret Key AND your Master Password can open the vault.".into(),
         "".into(),
@@ -39,15 +39,15 @@ pub fn write_emergency_kit_pdf(
         "________________________________________________________________".into(),
         "".into(),
         "HOW TO RESTORE".into(),
-        "1. Install Strongbox on Windows 10 or Windows 11.".into(),
+        "1. Install Ahiram on Windows 10 or Windows 11.".into(),
         "2. Restore a backup, or open the vault on a new PC.".into(),
         "3. Enter the Secret Key exactly as printed above.".into(),
         "4. Enter your Master Password.".into(),
         "".into(),
-        "On this PC, Strongbox protects the Secret Key with Windows DPAPI.".into(),
+        "On this PC, Ahiram protects the Secret Key with Windows DPAPI.".into(),
         "A new PC cannot reuse that protection; use this printed kit instead.".into(),
         "".into(),
-        "Strongbox never uploads this kit. v1 is fully offline.".into(),
+        "Ahiram never uploads this kit. v1 is fully offline.".into(),
     ];
     fs::write(path, render_pdf(&lines))?;
     Ok(())
@@ -56,7 +56,7 @@ pub fn write_emergency_kit_pdf(
 pub fn write_emergency_kit_html(path: &Path, vault_id: &str, secret_key: &str, created_at: &str) -> AppResult<()> {
     let html = format!(
         r#"<!doctype html>
-<html><head><meta charset="utf-8"><title>Strongbox Emergency Kit</title>
+<html><head><meta charset="utf-8"><title>Ahiram Emergency Kit</title>
 <style>
 body {{ font-family: Segoe UI, sans-serif; max-width: 720px; margin: 40px auto; color: #1b2430; }}
 h1 {{ letter-spacing: 0.08em; }}
@@ -64,9 +64,9 @@ h1 {{ letter-spacing: 0.08em; }}
 .hint {{ margin-top: 32px; border-bottom: 1px solid #333; height: 36px; }}
 </style></head>
 <body>
-<h1>Strongbox Emergency Kit</h1>
-<p>For Strongbox on Windows 10 and Windows 11. Print this page and store it securely offline.</p>
-<p><strong>If you lose both the Master Password and this Secret Key, the vault is permanently unrecoverable.</strong> Strongbox cannot reset or recover it.</p>
+<h1>Ahiram Emergency Kit</h1>
+<p>For Ahiram on Windows 10 and Windows 11. Print this page and store it securely offline.</p>
+<p><strong>If you lose both the Master Password and this Secret Key, the vault is permanently unrecoverable.</strong> Ahiram cannot reset or recover it.</p>
 <p>Do not store this kit in the same folder as the vault, and do not upload it to a cloud drive, email, or chat.</p>
 <p>The Secret Key plus your Master Password unlock the vault. On this PC the Secret Key is protected with Windows DPAPI; a new PC needs this printed kit.</p>
 <p><strong>Vault ID:</strong> {vault_id}<br><strong>Created:</strong> {created_at}</p>
@@ -159,7 +159,7 @@ mod tests {
         let text = String::from_utf8_lossy(&bytes);
         assert!(text.starts_with("%PDF-1.4"));
         assert!(text.contains("A3-TESTID-SECRET-KEY-VALUE-HERE12"));
-        assert!(text.contains("STRONGBOX EMERGENCY KIT"));
+        assert!(text.contains("AHIRAM EMERGENCY KIT"));
         assert!(text.contains("permanently unrecoverable"));
         assert!(text.contains("same folder as the vault"));
         assert!(text.contains("PRINT THIS PAGE"));

@@ -4,10 +4,10 @@
 
 #![cfg(windows)]
 
-use strongbox_lib::clipboard;
-use strongbox_lib::dpapi;
-use strongbox_lib::osinfo;
-use strongbox_lib::session;
+use ahiram_lib::clipboard;
+use ahiram_lib::dpapi;
+use ahiram_lib::osinfo;
+use ahiram_lib::session;
 
 #[test]
 fn live_windows_os_build_is_reported() {

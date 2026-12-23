@@ -93,6 +93,10 @@ pub fn run() {
                 Tell::Notice(words) => show_notice(&app_for_chrome, &words),
             }));
             app.manage(browser.clone());
+            let data_dir = vault_for_setup.lock().data_dir.clone();
+            if let Err(err) = crate::browser::refresh_link(&data_dir) {
+                eprintln!("The Chrome link could not be updated: {err}");
+            }
             crate::browser::start(browser);
             protect_window_from_capture(app.handle());
             fit_main_window_to_work_area(app.handle());
@@ -200,7 +204,7 @@ pub fn run() {
             commands(invoke)
         })
         .build(tauri::generate_context!())
-        .expect("error while running Strongbox")
+        .expect("error while running Ahiram")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
                 if let Some(state) = app.try_state::<AppState>() {
@@ -228,7 +232,7 @@ fn show_notice(app: &tauri::AppHandle, words: &str) {
         });
         let (x, y) = corner.unwrap_or((40.0, 40.0));
         let made = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(format!("index.html#notice={page}").into()))
-            .title("Strongbox")
+            .title("Ahiram")
             .decorations(false)
             .resizable(false)
             .always_on_top(true)

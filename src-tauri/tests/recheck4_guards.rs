@@ -2,9 +2,9 @@
 
 use std::fs;
 
-use strongbox_lib::generator::generate_diceware;
-use strongbox_lib::password_strength::evaluate;
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::generator::generate_diceware;
+use ahiram_lib::password_strength::evaluate;
+use ahiram_lib::vault::VaultService;
 
 const PASSWORD: &str = "Violet-Harbor-Cactus-58-TEST";
 
@@ -32,7 +32,7 @@ fn item_8_saving_the_kit_needs_the_password_or_the_key_just_shown() {
     let out = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
     let created = vault.create_vault(PASSWORD).unwrap();
-    let other = strongbox_lib::crypto::generate_secret_key();
+    let other = ahiram_lib::crypto::generate_secret_key();
     let kit = out.path().join("kit.pdf");
 
     assert!(vault.save_emergency_kit(&kit, None, None).is_err());
@@ -77,7 +77,7 @@ fn a_leftover_restore_marker_never_undoes_later_work() {
 
     vault.unlock(PASSWORD, None).unwrap();
     assert!(!marker.exists(), "a vault that opens needs no undoing");
-    let mut item: strongbox_lib::models::VaultItem = serde_json::from_value(serde_json::json!({
+    let mut item: ahiram_lib::models::VaultItem = serde_json::from_value(serde_json::json!({
         "id": "", "category": "login", "favorite": false, "created_at": 0, "updated_at": 0, "title": "Added later"
     }))
     .unwrap();

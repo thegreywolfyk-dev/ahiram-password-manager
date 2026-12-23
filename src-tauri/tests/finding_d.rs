@@ -1,9 +1,9 @@
 //! D: an unreadable saved Secret Key must not block unlock or a Master Password change
 //! when the user types the right Secret Key. Made-up data only.
 
-use strongbox_lib::models::{Category, ItemPayload, VaultItem};
-use strongbox_lib::paths::secret_key_path;
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::models::{Category, ItemPayload, VaultItem};
+use ahiram_lib::paths::secret_key_path;
+use ahiram_lib::vault::VaultService;
 
 fn sample_item() -> VaultItem {
     VaultItem {

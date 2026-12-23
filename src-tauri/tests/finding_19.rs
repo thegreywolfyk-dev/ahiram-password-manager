@@ -1,10 +1,10 @@
-//! Finding 19: launching Strongbox while it is already running must restore,
+//! Finding 19: launching Ahiram while it is already running must restore,
 //! show, and focus the existing window.
 //! Made-up window state only.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use strongbox_lib::commands::{focus_existing_instance, FocusableWindow};
+use ahiram_lib::commands::{focus_existing_instance, FocusableWindow};
 
 struct FakeWindow {
     minimized: AtomicBool,

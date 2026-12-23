@@ -71,7 +71,7 @@ pub struct VaultService {
     restore_recovery_notice: Option<String>,
     /// Goes up with every lock, so that nothing allowed before a lock still counts after it.
     pub locks: u64,
-    /// Until when Strongbox stays open for the assistant's requests while the person is away. 0 is off.
+    /// Until when Ahiram stays open for the assistant's requests while the person is away. 0 is off.
     away_until: i64,
     /// Locked for everything except requests from the assistant. Only while the person is away.
     hidden: bool,
@@ -999,7 +999,7 @@ impl VaultService {
                 .unwrap_or(false)
         {
             return Err(AppError::msg(
-                "Choose a folder for Save backup as. Strongbox writes the backup files inside that folder.",
+                "Choose a folder for Save backup as. Ahiram writes the backup files inside that folder.",
             ));
         }
         let prune = destination.is_none();
@@ -1229,7 +1229,7 @@ impl VaultService {
         self.unlock(master_password, Some(secret_key))
     }
 
-    pub fn import_strongbox_csv_items(&mut self, items: Vec<VaultItem>) -> AppResult<usize> {
+    pub fn import_ahiram_csv_items(&mut self, items: Vec<VaultItem>) -> AppResult<usize> {
         self.require_unlocked()?;
         let mut count = 0;
         for item in items {
@@ -1507,7 +1507,7 @@ pub fn open_default() -> AppResult<SharedVault> {
     Ok(Mutex::new(vault))
 }
 
-/// Lock the vault and clear any Strongbox-copied secret before the process exits.
+/// Lock the vault and clear any Ahiram-copied secret before the process exits.
 pub fn prepare_for_exit(vault: &SharedVault) {
     vault.lock().lock();
     // The process is about to end, so a background retry would not survive. Wait here.

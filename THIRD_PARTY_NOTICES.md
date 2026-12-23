@@ -1,4 +1,4 @@
-# Other people's work in Strongbox
+# Other people's work in Ahiram
 
 These parts keep their own licences.
 

@@ -1,6 +1,6 @@
 //! Behavioural checks that the opening window stays inside a small laptop screen.
 
-use strongbox_lib::config::{fitted_min_window_size, fitted_window_size, DEFAULT_WINDOW_HEIGHT};
+use ahiram_lib::config::{fitted_min_window_size, fitted_window_size, DEFAULT_WINDOW_HEIGHT};
 
 #[test]
 fn opening_window_fits_a_small_laptop_work_area() {

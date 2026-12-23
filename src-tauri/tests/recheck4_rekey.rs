@@ -4,8 +4,8 @@
 use std::fs;
 use std::path::Path;
 
-use strongbox_lib::models::{Category, ItemPayload, VaultItem};
-use strongbox_lib::vault::{RotationInterrupt, VaultService};
+use ahiram_lib::models::{Category, ItemPayload, VaultItem};
+use ahiram_lib::vault::{RotationInterrupt, VaultService};
 
 const OLD: &str = "Violet-Harbor-Cactus-58-TEST";
 const NEW: &str = "Copper-Meadow-Lantern-91-TEST";

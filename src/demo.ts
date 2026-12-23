@@ -188,8 +188,8 @@ let settings: AppSettings = {
   quick_search_shortcut: "Ctrl+Shift+Space",
   hello_enabled: false,
   backup_keep: 14,
-  backup_primary_dir: "D:\\Strongbox Backups",
-  backup_secondary_dir: "E:\\Strongbox Offline",
+  backup_primary_dir: "D:\\Ahiram Backups",
+  backup_secondary_dir: "E:\\Ahiram Offline",
   totp_enabled: false,
   last_secondary_backup_at: 0,
   last_secondary_reminder_at: 0,
@@ -216,7 +216,7 @@ export const demoApi = {
       capture_exclusion_supported: true,
       capture_exclusion_active: false,
       hello_hardware_note: "Windows Hello is used only when the PC reports it available.",
-      notice: "This PC is not Windows 11. Mica/Windows 11 visuals are disabled. Strongbox still runs on Windows 10 build 19045 and this Windows build. Stolen-laptop protection does not depend on BitLocker.",
+      notice: "This PC is not Windows 11. Mica/Windows 11 visuals are disabled. Ahiram still runs on Windows 10 build 19045 and this Windows build. Stolen-laptop protection does not depend on BitLocker.",
     },
   }),
   createVault: async (): Promise<CreateVaultResult> => ({
@@ -302,7 +302,7 @@ export const demoApi = {
       score: accepted ? 3 : 1,
       label: accepted ? "Strong" : "Weak",
       accepted,
-      message: accepted ? "This Master Password meets Strongbox requirements." : "Use at least 12 characters or a 6-word passphrase.",
+      message: accepted ? "This Master Password meets Ahiram requirements." : "Use at least 12 characters or a 6-word passphrase.",
     };
   },
   totp: async (): Promise<TotpCode> => ({

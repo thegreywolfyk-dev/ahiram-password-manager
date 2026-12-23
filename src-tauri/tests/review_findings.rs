@@ -5,9 +5,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use strongbox_lib::models::{Category, ItemPayload, VaultItem};
-use strongbox_lib::paths::{secret_key_path, vault_db_path};
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::models::{Category, ItemPayload, VaultItem};
+use ahiram_lib::paths::{secret_key_path, vault_db_path};
+use ahiram_lib::vault::VaultService;
 
 fn sample_item(title: &str, username: &str, password: &str, notes: &str) -> VaultItem {
     VaultItem {
@@ -313,7 +313,7 @@ fn finding_4_power_cut_between_header_renames_repairs_and_refuses_new_vault() {
     vault.lock();
     drop(vault);
 
-    strongbox_lib::header::simulate_interrupted_header_gap(dir.path()).unwrap();
+    ahiram_lib::header::simulate_interrupted_header_gap(dir.path()).unwrap();
     assert!(
         !dir.path().join("vault.header").exists(),
         "the simulated power cut must land in the gap where vault.header is missing"
@@ -349,7 +349,7 @@ fn finding_4_power_cut_between_header_renames_repairs_and_refuses_new_vault() {
     let dest = replace_dir.path().join("vault.header");
     fs::write(&from, b"new-header").unwrap();
     fs::write(&dest, b"old-header").unwrap();
-    strongbox_lib::header::replace_file(&from, &dest).unwrap();
+    ahiram_lib::header::replace_file(&from, &dest).unwrap();
     assert_eq!(fs::read(&dest).unwrap(), b"new-header");
     assert!(!from.exists());
 }
@@ -389,7 +389,7 @@ fn finding_5_sbx_encrypted_export_round_trip_restore() {
         .expect("sbx restore must save the DPAPI Secret Key");
 }
 
-/// Finding 6: cleanup only touches Strongbox backups, and a fresh backup is verified before old ones are deleted.
+/// Finding 6: cleanup only touches Ahiram backups, and a fresh backup is verified before old ones are deleted.
 #[test]
 fn finding_6_cleanup_leaves_unrelated_db_files_and_verifies_before_delete() {
     let dir = tempfile::tempdir().unwrap();
@@ -402,7 +402,7 @@ fn finding_6_cleanup_leaves_unrelated_db_files_and_verifies_before_delete() {
     let backups = dir.path().join("backups");
     let unrelated = backups.join("family-photos.db");
     let unrelated_headerless = backups.join("notes.db");
-    fs::write(&unrelated, b"not a strongbox backup").unwrap();
+    fs::write(&unrelated, b"not an ahiram backup").unwrap();
     fs::write(backups.join("family-photos.header"), b"{}").unwrap();
     fs::write(&unrelated_headerless, b"also unrelated").unwrap();
 
@@ -410,7 +410,7 @@ fn finding_6_cleanup_leaves_unrelated_db_files_and_verifies_before_delete() {
     vault.refresh_backups_after_password_change().unwrap();
 
     assert!(unrelated.exists(), "cleanup must not delete unrelated .db files");
-    assert!(unrelated_headerless.exists(), "cleanup must not delete .db files without a Strongbox name");
+    assert!(unrelated_headerless.exists(), "cleanup must not delete .db files without an Ahiram name");
     assert!(
         backups.join("family-photos.header").exists(),
         "cleanup must not delete unrelated header files"
@@ -437,7 +437,7 @@ fn finding_7_pending_verify_survives_unlock_and_warnings_are_not_settings_only()
         .unwrap();
     vault.lock();
 
-    vault.set_now_for_tests(strongbox_lib::vault::now_secs() + 2 * 24 * 60 * 60);
+    vault.set_now_for_tests(ahiram_lib::vault::now_secs() + 2 * 24 * 60 * 60);
     vault.run_daily_backup_if_needed().unwrap();
     let pending_path = dir.path().join("pending_backup_verify.txt");
     assert!(pending_path.exists(), "pending verify state must live outside the vault");
@@ -495,7 +495,7 @@ fn finding_8_trash_duplicate_merge_and_unreadable_items() {
     assert_eq!(vault.list_items(Some("trash-user"), None, None, false).unwrap().len(), 1);
 
     vault.delete_item(&saved.id).unwrap();
-    vault.set_now_for_tests(strongbox_lib::vault::now_secs() + 31 * 24 * 60 * 60);
+    vault.set_now_for_tests(ahiram_lib::vault::now_secs() + 31 * 24 * 60 * 60);
     vault.lock();
     vault.unlock("Copper-Meadow-Lantern-91-TEST", None).unwrap();
     assert!(vault.list_trash().unwrap().is_empty(), "trash older than 30 days must be purged");
@@ -505,7 +505,7 @@ fn finding_8_trash_duplicate_merge_and_unreadable_items() {
     let csv = "category,title,notes,card_number\nnote,Alpha note,updated alpha,\nnote,Gamma note,three,\n";
     let preview = vault.preview_import(csv, None).unwrap();
     assert_eq!(preview.duplicates.len(), 1, "notes must match on title, not collapse because website/username are empty");
-    vault.commit_import(&preview.import_id, strongbox_lib::models::DuplicatePolicy::Skip).unwrap();
+    vault.commit_import(&preview.import_id, ahiram_lib::models::DuplicatePolicy::Skip).unwrap();
     let notes = vault.list_items(None, Some("note"), None, false).unwrap();
     assert_eq!(notes.len(), 3);
 
@@ -514,7 +514,7 @@ fn finding_8_trash_duplicate_merge_and_unreadable_items() {
         .unwrap();
     let csv = "name,url,username,password,note\nMerge Login,https://restore.example/login,merge-user,Made-up-Merge-NEW!,\n";
     let preview = vault.preview_import(csv, None).unwrap();
-    vault.commit_import(&preview.import_id, strongbox_lib::models::DuplicatePolicy::Overwrite).unwrap();
+    vault.commit_import(&preview.import_id, ahiram_lib::models::DuplicatePolicy::Overwrite).unwrap();
     let merged = vault.get_item(&login.id).unwrap();
     assert_eq!(merged.payload.password, "Made-up-Merge-NEW!");
     assert!(
@@ -550,19 +550,19 @@ fn finding_9_windows_hello_is_removed() {
 /// Finding 10: lock before sleep and on Win+L, and pin the DEK in a Box before VirtualLock.
 #[test]
 fn finding_10_sleep_and_session_lock_messages_and_boxed_dek() {
-    assert!(strongbox_lib::session::should_lock_for_power_event(
-        strongbox_lib::session::WM_POWERBROADCAST,
-        strongbox_lib::session::PBT_APMSUSPEND
+    assert!(ahiram_lib::session::should_lock_for_power_event(
+        ahiram_lib::session::WM_POWERBROADCAST,
+        ahiram_lib::session::PBT_APMSUSPEND
     ));
-    assert!(!strongbox_lib::session::should_lock_for_power_event(
-        strongbox_lib::session::WM_POWERBROADCAST,
+    assert!(!ahiram_lib::session::should_lock_for_power_event(
+        ahiram_lib::session::WM_POWERBROADCAST,
         0x0012
     ));
-    assert!(strongbox_lib::session::should_lock_for_session_event(
-        strongbox_lib::session::WM_WTSSESSION_CHANGE,
-        strongbox_lib::session::WTS_SESSION_LOCK
+    assert!(ahiram_lib::session::should_lock_for_session_event(
+        ahiram_lib::session::WM_WTSSESSION_CHANGE,
+        ahiram_lib::session::WTS_SESSION_LOCK
     ));
-    let locked = strongbox_lib::memprotect::LockedDek::new(strongbox_lib::crypto::VaultKey([7u8; 32]));
+    let locked = ahiram_lib::memprotect::LockedDek::new(ahiram_lib::crypto::VaultKey([7u8; 32]));
     let first = locked.key_ptr();
     let moved = locked;
     assert_eq!(first, moved.key_ptr(), "VirtualLock must cover the final DEK address");
@@ -595,7 +595,7 @@ fn finding_11_edit_does_not_return_or_require_plaintext_secrets() {
     let mut edited = view.clone();
     edited.title = "Edit Login renamed".into();
     vault
-        .save_item_edit(edited, strongbox_lib::models::ItemSecretPatch::default())
+        .save_item_edit(edited, ahiram_lib::models::ItemSecretPatch::default())
         .unwrap();
     let kept = vault.get_item(&saved.id).unwrap();
     assert_eq!(kept.payload.title, "Edit Login renamed");
@@ -607,7 +607,7 @@ fn finding_11_edit_does_not_return_or_require_plaintext_secrets() {
     vault
         .save_item_edit(
             view,
-            strongbox_lib::models::ItemSecretPatch {
+            ahiram_lib::models::ItemSecretPatch {
                 password: Some("Made-up-Edit-Password-NEW!".into()),
                 ..Default::default()
             },
@@ -622,11 +622,11 @@ fn finding_11_edit_does_not_return_or_require_plaintext_secrets() {
 #[test]
 fn finding_12_env_overrides_are_debug_only() {
     let dir = tempfile::tempdir().unwrap();
-    std::env::set_var("STRONGBOX_DATA_DIR", dir.path());
-    let resolved = strongbox_lib::paths::data_dir().unwrap();
+    std::env::set_var("AHIRAM_DATA_DIR", dir.path());
+    let resolved = ahiram_lib::paths::data_dir().unwrap();
     assert_eq!(resolved, dir.path());
-    std::env::remove_var("STRONGBOX_DATA_DIR");
-    std::env::set_var("STRONGBOX_ALLOW_CAPTURE", "1");
-    assert_eq!(std::env::var("STRONGBOX_ALLOW_CAPTURE").unwrap(), "1");
-    std::env::remove_var("STRONGBOX_ALLOW_CAPTURE");
+    std::env::remove_var("AHIRAM_DATA_DIR");
+    std::env::set_var("AHIRAM_ALLOW_CAPTURE", "1");
+    assert_eq!(std::env::var("AHIRAM_ALLOW_CAPTURE").unwrap(), "1");
+    std::env::remove_var("AHIRAM_ALLOW_CAPTURE");
 }
