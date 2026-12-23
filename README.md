@@ -152,14 +152,6 @@ out, so allow only what you asked for.
 
 ## How it protects your data
 
-```mermaid
-flowchart LR
-  AI[AI app on your PC] -- asks --> A
-  C[Chrome extension] <-- one login or card, for one site --> A
-  A[Ahiram, on your PC] <--> V[(Encrypted vault file)]
-  A --> B[(Encrypted backups)]
-```
-
 - The vault is an encrypted database. Its key is locked with your Master Password **and** your Secret Key.
 - Nothing listens on the internet. Chrome and AI apps talk to Ahiram inside your PC only.
 - Secure notes, API keys and backup codes can't be asked for by Chrome or by an AI assistant at all.
