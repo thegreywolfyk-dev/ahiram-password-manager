@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::Cell;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -9,14 +9,17 @@ use crate::crypto::VaultKey;
 use crate::error::{AppError, AppResult};
 use crate::models::{Activity, AppSettings, Category, ItemPayload, ItemSummary, SecretText, VaultItem};
 
-static FULL_ITEM_MATERIALIZATIONS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    // Counted per thread, so tests that run side by side don't disturb each other.
+    static FULL_ITEM_MATERIALIZATIONS: Cell<usize> = const { Cell::new(0) };
+}
 
 pub fn reset_full_item_materializations_for_tests() {
-    FULL_ITEM_MATERIALIZATIONS.store(0, Ordering::SeqCst);
+    FULL_ITEM_MATERIALIZATIONS.with(|n| n.set(0));
 }
 
 pub fn full_item_materializations_for_tests() -> usize {
-    FULL_ITEM_MATERIALIZATIONS.load(Ordering::SeqCst)
+    FULL_ITEM_MATERIALIZATIONS.with(Cell::get)
 }
 
 pub fn open_encrypted(path: &Path, dek: &VaultKey) -> AppResult<Connection> {
@@ -277,7 +280,7 @@ fn row_to_summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<ItemSummary> {
 }
 
 fn row_to_item(r: &rusqlite::Row<'_>) -> rusqlite::Result<VaultItem> {
-    FULL_ITEM_MATERIALIZATIONS.fetch_add(1, Ordering::SeqCst);
+    FULL_ITEM_MATERIALIZATIONS.with(|n| n.set(n.get() + 1));
     let category_raw: String = r.get(1)?;
     let mut payload_raw: String = r.get(5)?;
     let item = match serde_json::from_str::<ItemPayload>(&payload_raw) {
