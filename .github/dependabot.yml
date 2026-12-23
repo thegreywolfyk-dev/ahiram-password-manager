@@ -1,3 +1,5 @@
+# Small updates arrive together once a week. Big version jumps, and changes to the
+# encryption libraries, are done by hand. Security fixes still open a request of their own.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -6,12 +8,33 @@ updates:
     groups:
       small-updates:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: cargo
     directory: /src-tauri
     schedule: { interval: weekly }
     groups:
       small-updates:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: aes-gcm
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: argon2
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: hmac
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: rand
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: sha1
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: sha2
+        update-types: ["version-update:semver-minor"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    groups:
+      actions:
+        patterns: ["*"]
