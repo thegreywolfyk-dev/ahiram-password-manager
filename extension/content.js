@@ -4,7 +4,8 @@
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
   // ---- Finding the boxes ----
-  const visible = (el) => el.isConnected && !el.disabled && !el.readOnly && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.getBoundingClientRect().width > 20;
+  let held = null; // the box being clicked, see quiet() below
+  const visible = (el) => el.isConnected && !el.disabled && (!el.readOnly || el === held) && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.getBoundingClientRect().width > 20;
   const words = (el) => `${el.name} ${el.id} ${el.placeholder} ${el.getAttribute("aria-label") || ""}`.toLowerCase();
   const auto = (el) => (el.getAttribute("autocomplete") || "").toLowerCase();
   const CARD = [
@@ -332,7 +333,8 @@
     const scope = scopeOf(field);
     const { fresh } = passwords(scope);
     const makingNew = fresh.includes(field);
-    const reply = await send({ cmd: "list" });
+    // Filling checks again, so an old list can't give away anything after Strongbox locks.
+    const reply = known?.reply.items?.length && Date.now() - known.at < 120000 ? known.reply : await send({ cmd: "list" });
     if (turn !== asked || !visible(field)) return;
     // Not set up yet: stay out of the way. The toolbar button explains what to do.
     if (reply.error && !ERRORS[reply.error]) return;
@@ -382,15 +384,41 @@
     offerSave();
   }
 
+  // The usernames for this site are asked before the click, so the menu opens at once even on a busy PC. Never passwords.
+  let known = null;
+  let checked = 0;
+  async function prepare(every) {
+    if (window !== top || document.hidden || Date.now() - checked < every) return;
+    checked = Date.now();
+    const reply = await send({ cmd: "list" });
+    known = { reply, at: Date.now() };
+  }
+  /** Chrome opens its own password list on the same click, on top of this one. It leaves read-only boxes alone, so a box is
+   *  read-only while the mouse button is down. Only when Strongbox has something to show here, or hasn't answered yet. */
+  function quiet(field) {
+    if (window !== top || held || field.readOnly || (known && !known.reply.items?.length && !ERRORS[known.reply.error])) return;
+    held = field;
+    field.readOnly = true;
+    const free = () => { if (held === field) { field.readOnly = false; held = null; } };
+    for (const name of ["pointerup", "pointercancel"]) addEventListener(name, () => setTimeout(free, 50), { capture: true, once: true });
+    setTimeout(free, 1500);
+  }
+  const signInBox = (el) => isPassword(el) || isUsername(el);
+  document.addEventListener("pointerover", (event) => { if (signInBox(event.composedPath()[0])) prepare(5000); }, { capture: true, passive: true });
+  const early = () => { if (!document.hidden && inputs(document).some(signInBox)) prepare(20000); };
+  early();
+  setInterval(early, 1000);
+
   document.addEventListener("focusin", (event) => {
     const field = event.composedPath()[0];
-    if (!filling && (isPassword(field) || isUsername(field))) openMenu(field);
+    if (!filling && signInBox(field)) openMenu(field);
   }, true);
   // On a slow page the person may have clicked a box before this script was here.
-  const early = document.activeElement;
-  if (navigator.userActivation.hasBeenActive && (isPassword(early) || isUsername(early))) openMenu(early);
+  const active = document.activeElement;
+  if (navigator.userActivation.hasBeenActive && signInBox(active)) openMenu(active);
   document.addEventListener("pointerdown", (event) => {
     const field = event.composedPath()[0];
+    if (event.isTrusted && event.button === 0 && signInBox(field)) quiet(field);
     if (menu && field !== menu.host && !isPassword(field) && !isUsername(field) && !cardPart(field)) closeMenu();
     else if (!menu && field === document.activeElement && (isPassword(field) || isUsername(field))) openMenu(field);
   }, true);
@@ -453,6 +481,8 @@
       const saved = await send({ cmd: "save", item });
       if (saved.error) { bar?.say(ERRORS[saved.error] || saved.error); return; }
       made = null;
+      known = null;
+      checked = 0;
       if (!bar) return;
       bar.box.replaceChildren();
       bar.head("", () => bar.close());
