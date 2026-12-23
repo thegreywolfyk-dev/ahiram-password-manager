@@ -31,7 +31,7 @@ const unlockedStatus = {
   hello_available: false,
   hello_enabled: false,
   hello_requires_master_password: false,
-  data_dir: "C:\\Temp\\strongbox-new-pc",
+  data_dir: "C:\\Temp\\ahiram-new-pc",
   test_version_banner: true,
   test_version_banner_text: "Test version: don't store real passwords",
   os: {

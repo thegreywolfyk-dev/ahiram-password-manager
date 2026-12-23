@@ -4,14 +4,14 @@ use std::path::{Path, PathBuf};
 
 use crate::error::AppResult;
 
-/// Data directory for the vault. Override with `STRONGBOX_DATA_DIR` in debug builds only.
+/// Data directory for the vault. Override with `AHIRAM_DATA_DIR` in debug builds only.
 pub fn data_dir() -> AppResult<PathBuf> {
     Ok(data_dir_with_notice()?.0)
 }
 
 pub fn data_dir_with_notice() -> AppResult<(PathBuf, Option<String>)> {
     #[cfg(debug_assertions)]
-    if let Ok(custom) = env::var("STRONGBOX_DATA_DIR") {
+    if let Ok(custom) = env::var("AHIRAM_DATA_DIR") {
         let path = PathBuf::from(custom);
         fs::create_dir_all(&path)?;
         return Ok((path, None));
@@ -28,7 +28,7 @@ pub fn resolve_data_dir(base: &Path) -> AppResult<(PathBuf, Option<String>)> {
     if let Err(err) = crate::migrate::migrate_legacy_vault(&path, &legacy) {
         // The move becomes real in one rename. Before that, the old folder is untouched.
         if !vault_header_path(&path).exists() {
-            let notice = format!("Your vault could not be moved to its new folder, so Strongbox is using it where it was. {err}");
+            let notice = format!("Your vault could not be moved to its new folder, so Ahiram is using it where it was. {err}");
             return Ok((legacy, Some(notice)));
         }
     }

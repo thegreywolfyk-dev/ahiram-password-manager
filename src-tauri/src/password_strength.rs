@@ -64,7 +64,7 @@ pub fn evaluate(password: &str) -> PasswordStrength {
         _ => "Excellent",
     };
     let message = if accepted {
-        "This Master Password meets Strongbox requirements.".into()
+        "This Master Password meets Ahiram requirements.".into()
     } else if !long_enough {
         "Use at least 12 characters, or a 6-word passphrase.".into()
     } else if is_repeated_or_low_diversity(password) {

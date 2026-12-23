@@ -1,5 +1,5 @@
-// Does Chrome's own password list stay away when the Strongbox extension has something to show?
-// Separate empty Chrome profile, made-up password, local page, and a stand-in for the Strongbox app, so the real one may stay open.
+// Does Chrome's own password list stay away when the Ahiram extension has something to show?
+// Separate empty Chrome profile, made-up password, local page, and a stand-in for the Ahiram app, so the real one may stay open.
 import { spawn, execFileSync } from "node:child_process"; import fs from "node:fs"; import path from "node:path"; import http from "node:http";
 const HERE = import.meta.dirname, REPO = path.join(HERE, "..", "..");
 const BASE = path.join(REPO, "test-work", "popup"), WORK = `${BASE}/${Date.now()}`; const tidy = () => { try { fs.rmSync(BASE, { recursive: true, force: true }); } catch {} }; tidy(); fs.mkdirSync(WORK, { recursive: true });
@@ -26,17 +26,17 @@ try {
   const { id: ext } = await c("Extensions.loadUnpacked", { path: EXT }, null); await c("Page.enable"); await c("Page.navigate", { url: "chrome://password-manager/passwords" }); for (let i = 0; i < 100; i++) { await sleep(200); if (await ev("!!window.chrome?.passwordsPrivate?.addPassword&&document.readyState==='complete'").catch(() => false)) break; }
   for (const host of ["localhost", "127.0.0.1"]) await ev(`chrome.passwordsPrivate.addPassword({url:"http://${host}:8455/",username:"ada@example.com",password:"Made-up-One-1!",note:"",useAccountStore:false})`);
   const check = (name, ok, extra) => { if (!ok) bad++; console.log(at0(), ok ? "PASS" : "FAIL", name, "|", extra); };
-  const menu = async () => { const { root } = await c("DOM.getDocument", { depth: -1, pierce: true }); return JSON.stringify(root).includes('"nodeValue":"Strongbox"'); };
+  const menu = async () => { const { root } = await c("DOM.getDocument", { depth: -1, pierce: true }); return JSON.stringify(root).includes('"nodeValue":"Ahiram"'); };
   async function run(host, act, menuStays = host === "localhost") {
     await c("Page.navigate", { url: `http://${host}:8455/` }); await sleep(1800); await c("Page.bringToFront"); await ev(`u.value="";p.value=""`);
-    await act(); const from = Date.now(); let strongbox = await menu(); while (!strongbox && menuStays && Date.now() - from < 15000) { await sleep(50); strongbox = await menu(); } const ms = Date.now() - from; await sleep(1200);
-    return { google: windows().some((w) => w.startsWith("Chrome_WidgetWin_1||")), strongbox, ms, focus: await ev("document.activeElement.id"), stuck: await ev("u.readOnly||p.readOnly") };
+    await act(); const from = Date.now(); let ahiram = await menu(); while (!ahiram && menuStays && Date.now() - from < 15000) { await sleep(50); ahiram = await menu(); } const ms = Date.now() - from; await sleep(1200);
+    return { google: windows().some((w) => w.startsWith("Chrome_WidgetWin_1||")), ahiram, ms, focus: await ev("document.activeElement.id"), stuck: await ev("u.readOnly||p.readOnly") };
   }
   const acts = { "click the email box": () => click("#u"), "click the password box": () => click("#p"), "click twice": async () => { await click("#u"); await sleep(400); await click("#u"); }, "password, then email": async () => { await click("#p"); await sleep(600); await click("#u"); }, "click before it is ready": async () => { await c("Page.reload"); await sleep(350); await click("#u"); } };
-  for (let k = 0; k < (process.env.ROUNDS || 1); k++) for (const [name, act] of Object.entries(acts)) { const r = await run("localhost", act); check("only Strongbox: " + name, !r.google && r.strongbox && r.focus && !r.stuck, JSON.stringify(r)); }
+  for (let k = 0; k < (process.env.ROUNDS || 1); k++) for (const [name, act] of Object.entries(acts)) { const r = await run("localhost", act); check("only Ahiram: " + name, !r.google && r.ahiram && r.focus && !r.stuck, JSON.stringify(r)); }
   if (process.argv[2]) fs.writeFileSync(process.argv[2], Buffer.from((await c("Page.captureScreenshot", { format: "png" })).data, "base64"));
   await run("localhost", async () => { await click("#u"); await sleep(500); await c("Input.insertText", { text: "typed" }); }, false); check("typing still works", (await ev("u.value")) === "typed", await ev("u.value"));
-  const none = await run("127.0.0.1", acts["click the email box"]); check("Chrome's list still helps where Strongbox has nothing", none.google && !none.strongbox && !none.stuck, JSON.stringify(none));
+  const none = await run("127.0.0.1", acts["click the email box"]); check("Chrome's list still helps where Ahiram has nothing", none.google && !none.ahiram && !none.stuck, JSON.stringify(none));
   await c("Extensions.uninstall", { id: ext }, null).catch(() => {}); const off = await run("127.0.0.1", acts["click the email box"]); check("without the extension Chrome's list opens, so this test means something", off.google, JSON.stringify(off));
   console.log(bad ? bad + " PROBLEMS" : "ALL PASSED");
 } catch (e) { bad++; console.log("STOPPED", e.message); }

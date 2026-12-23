@@ -1,4 +1,4 @@
-// The one queue behind Strongbox's own dialogs, so no Windows dialog is ever used.
+// The one queue behind Ahiram's own dialogs, so no Windows dialog is ever used.
 export type Filter = { name: string; extensions: string[] };
 export type DialogRequest =
   | { kind: "ask"; message: string; okOnly?: boolean; okLabel?: string; danger?: boolean }

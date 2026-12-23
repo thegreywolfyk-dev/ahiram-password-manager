@@ -2,11 +2,11 @@
 
 fn main() {
     // Chrome starts this copy only to pass messages to the app that is already running.
-    if strongbox_lib::browser::started_by_chrome() {
-        return strongbox_lib::browser::run_host();
+    if ahiram_lib::browser::started_by_chrome() {
+        return ahiram_lib::browser::run_host();
     }
-    if strongbox_lib::assistant::started_by_assistant() {
-        return strongbox_lib::assistant::run();
+    if ahiram_lib::assistant::started_by_assistant() {
+        return ahiram_lib::assistant::run();
     }
-    strongbox_lib::run();
+    ahiram_lib::run();
 }

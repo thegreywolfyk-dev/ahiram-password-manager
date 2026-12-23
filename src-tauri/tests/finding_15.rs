@@ -5,10 +5,10 @@
 use std::fs;
 use std::time::Instant;
 
-use strongbox_lib::crypto::KdfParams;
-use strongbox_lib::header;
-use strongbox_lib::models::{Category, ItemPayload, VaultItem};
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::crypto::KdfParams;
+use ahiram_lib::header;
+use ahiram_lib::models::{Category, ItemPayload, VaultItem};
+use ahiram_lib::vault::VaultService;
 
 fn sample_item() -> VaultItem {
     VaultItem {

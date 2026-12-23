@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use serde_json::{json, Value};
-use strongbox_lib::browser::Browser;
-use strongbox_lib::models::{Category, ItemPayload, VaultItem};
-use strongbox_lib::vault::{SharedVault, VaultService};
+use ahiram_lib::browser::Browser;
+use ahiram_lib::models::{Category, ItemPayload, VaultItem};
+use ahiram_lib::vault::{SharedVault, VaultService};
 
 const MASTER: &str = "Copper-Meadow-Lantern-91-TEST";
 
@@ -331,7 +331,7 @@ fn each_switch_works_on_its_own_and_everything_is_written_down() {
     assert_eq!(page("login")["login"]["password"], "Made-up-One-1!");
     assert_eq!(assistant(&browser, "wait", json!({ "job": job }))["state"], "done");
 
-    // The person wants to answer in Strongbox only
+    // The person wants to answer in Ahiram only
     vault.lock().set_value("assistant_where", Some("strongbox")).unwrap();
     let job = start("login")["job"].clone();
     page("login");
@@ -388,7 +388,7 @@ fn a_new_account_is_saved_before_the_page_gets_its_password() {
 }
 
 #[test]
-fn away_time_opens_strongbox_for_the_assistant_only() {
+fn away_time_opens_ahiram_for_the_assistant_only() {
     let (_dir, vault, browser) = setup();
     let token = connect(&browser);
     vault.lock().set_value("assistant_login", Some("1")).unwrap();
@@ -425,4 +425,18 @@ fn away_time_opens_strongbox_for_the_assistant_only() {
     vault.lock().rest();
     vault.lock().lock();
     assert_eq!(start()["error"], "locked", "Lock and sleep lock everything");
+}
+
+#[test]
+fn an_old_chrome_link_follows_the_renamed_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("chrome-link.json");
+    ahiram_lib::browser::refresh_link(dir.path()).unwrap();
+    assert!(!file.exists(), "nothing is made when Chrome was never connected");
+
+    std::fs::write(&file, br#"{ "name": "com.strongbox.app", "path": "C:\\Strongbox\\strongbox.exe" }"#).unwrap();
+    ahiram_lib::browser::refresh_link(dir.path()).unwrap();
+    let link: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(link["path"], serde_json::json!(std::env::current_exe().unwrap()));
+    assert_eq!(link["allowed_origins"].as_array().unwrap().len(), 1);
 }

@@ -1,4 +1,4 @@
-//! Lists folders for Strongbox's own file chooser. Names only: it never opens a file.
+//! Lists folders for Ahiram's own file chooser. Names only: it never opens a file.
 
 use std::fs;
 use std::path::{Path, PathBuf};

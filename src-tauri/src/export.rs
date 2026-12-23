@@ -29,7 +29,7 @@ pub fn read_encrypted_archive(src: &Path, dest_dir: &Path) -> AppResult<()> {
     let mut magic = [0u8; 8];
     file.read_exact(&mut magic)?;
     if &magic != MAGIC {
-        return Err(AppError::msg("This file is not a Strongbox encrypted export"));
+        return Err(AppError::msg("This file is not an Ahiram encrypted export"));
     }
     let mut header_len = [0u8; 4];
     file.read_exact(&mut header_len)?;

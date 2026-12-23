@@ -1,4 +1,4 @@
-//! The private link to the Strongbox extension in Chrome. Nothing here listens on the network.
+//! The private link to the Ahiram extension in Chrome. Nothing here listens on the network.
 //!
 //! Chrome starts a second copy of this program (`run_host`), which only passes messages to the running
 //! app over a pipe that this Windows user alone can open. The app decides what to answer.
@@ -53,7 +53,7 @@ pub enum Tell {
     Window,
     /// Show the window: a request from the assistant waits in it.
     Asks,
-    /// Say on the screen that an AI assistant used Strongbox.
+    /// Say on the screen that an AI assistant used Ahiram.
     Notice(String),
 }
 
@@ -122,7 +122,7 @@ impl Browser {
         let mut slot = self.pairing.lock();
         let Some(pairing) = slot.as_mut().filter(|p| p.until > Instant::now()) else {
             *slot = None;
-            return Err(AppError::msg("In Strongbox, open Settings and press Connect Chrome to get a code."));
+            return Err(AppError::msg("In Ahiram, open Settings and press Connect Chrome to get a code."));
         };
         if pairing.code != code {
             pairing.tries_left -= 1;
@@ -313,10 +313,10 @@ fn pipe_name() -> String {
     #[allow(unused_mut)]
     let mut place = dirs::data_local_dir().unwrap_or_default();
     #[cfg(debug_assertions)]
-    if let Ok(custom) = std::env::var("STRONGBOX_DATA_DIR") {
+    if let Ok(custom) = std::env::var("AHIRAM_DATA_DIR") {
         place = PathBuf::from(custom);
     }
-    format!(r"\\.\pipe\strongbox-{}", &hash(&place.to_string_lossy().to_lowercase())[..16])
+    format!(r"\\.\pipe\ahiram-{}", &hash(&place.to_string_lossy().to_lowercase())[..16])
 }
 
 /// True when Chrome started this copy to pass messages.
@@ -369,14 +369,29 @@ pub fn start(browser: Arc<Browser>) {
     });
 }
 
-/// Tells Chrome where this program is, and that only the Strongbox extension may start it.
+/// Tells Chrome where this program is, and that only the Ahiram extension may start it.
 pub fn register(data_dir: &std::path::Path) -> AppResult<()> {
+    let file = write_link_file(data_dir)?;
+    windows_link::set_registered(HOST_NAME, Some(&file.display().to_string()))
+}
+
+/// After an update moved or renamed the program, an existing Chrome link still points at the old file. Put it right.
+pub fn refresh_link(data_dir: &std::path::Path) -> AppResult<()> {
+    let Ok(old) = std::fs::read(data_dir.join("chrome-link.json")) else { return Ok(()) };
+    let old: serde_json::Value = serde_json::from_slice(&old).unwrap_or_default();
+    if old["path"] != json!(std::env::current_exe()?) {
+        write_link_file(data_dir)?;
+    }
+    Ok(())
+}
+
+fn write_link_file(data_dir: &std::path::Path) -> AppResult<std::path::PathBuf> {
     let exe = std::env::current_exe()?;
     // Not beside the program, so the program's own folder never needs to be writable.
     let file = data_dir.join("chrome-link.json");
-    let manifest = json!({ "name": HOST_NAME, "description": "Strongbox", "path": exe, "type": "stdio", "allowed_origins": [EXTENSION] });
+    let manifest = json!({ "name": HOST_NAME, "description": "Ahiram", "path": exe, "type": "stdio", "allowed_origins": [EXTENSION] });
     std::fs::write(&file, serde_json::to_vec_pretty(&manifest)?)?;
-    windows_link::set_registered(HOST_NAME, Some(&file.display().to_string()))
+    Ok(file)
 }
 
 pub fn unregister() -> AppResult<()> {

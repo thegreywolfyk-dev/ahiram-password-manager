@@ -4,10 +4,10 @@
 use std::fs;
 use std::path::Path;
 
-use strongbox_lib::backup::RestoreSwapInterrupt;
-use strongbox_lib::models::{Category, ItemPayload, VaultItem};
-use strongbox_lib::paths::secret_key_path;
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::backup::RestoreSwapInterrupt;
+use ahiram_lib::models::{Category, ItemPayload, VaultItem};
+use ahiram_lib::paths::secret_key_path;
+use ahiram_lib::vault::VaultService;
 
 fn item(title: &str, username: &str, password: &str) -> VaultItem {
     VaultItem {

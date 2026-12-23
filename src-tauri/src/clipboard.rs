@@ -258,7 +258,7 @@ mod windows_clipboard {
             OpenClipboard(HWND(ptr::null_mut())).map_err(|e| AppError::msg(format!("OpenClipboard failed: {e}")))?;
             let result = EmptyClipboard()
                 .map_err(|e| AppError::msg(format!("EmptyClipboard failed: {e}")))
-                .and_then(|_| set_dword_format("StrongboxTestNonText", 1));
+                .and_then(|_| set_dword_format("AhiramTestNonText", 1));
             let _ = CloseClipboard();
             result
         }

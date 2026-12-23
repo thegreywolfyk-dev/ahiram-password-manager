@@ -3,9 +3,9 @@
 use std::fs;
 use std::path::Path;
 
-use strongbox_lib::backup;
-use strongbox_lib::models::{Category, ItemPayload, VaultItem};
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::backup;
+use ahiram_lib::models::{Category, ItemPayload, VaultItem};
+use ahiram_lib::vault::VaultService;
 
 fn item(title: &str, notes: &str) -> VaultItem {
     VaultItem {
@@ -156,8 +156,8 @@ fn csv_export_errors_when_an_item_is_unreadable() {
 #[test]
 fn debug_data_dir_override_is_honoured_at_runtime() {
     let dir = tempfile::tempdir().unwrap();
-    std::env::set_var("STRONGBOX_DATA_DIR", dir.path());
-    let resolved = strongbox_lib::paths::data_dir().unwrap();
+    std::env::set_var("AHIRAM_DATA_DIR", dir.path());
+    let resolved = ahiram_lib::paths::data_dir().unwrap();
     assert_eq!(resolved, dir.path());
-    std::env::remove_var("STRONGBOX_DATA_DIR");
+    std::env::remove_var("AHIRAM_DATA_DIR");
 }

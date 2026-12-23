@@ -50,7 +50,7 @@ fn normalize_header(value: &str) -> String {
 fn detect_format(headers: &HashMap<String, usize>) -> AppResult<String> {
     let has = |name: &str| headers.contains_key(name);
     if has("category") && has("title") && (has("card_number") || has("license_key") || has("api_secret")) {
-        return Ok("strongbox".into());
+        return Ok("ahiram".into());
     }
     if has("otpauth") && has("title") && has("username") && has("password") && has("favorite") {
         return Ok("1password".into());
@@ -153,7 +153,7 @@ fn row_to_item(
         }
     };
 
-    if format != "strongbox"
+    if format != "ahiram"
         && title.trim().is_empty()
         && username.trim().is_empty()
         && password.trim().is_empty()
@@ -162,7 +162,7 @@ fn row_to_item(
         return None;
     }
 
-    if format == "strongbox" {
+    if format == "ahiram" {
         if field(headers, record, &["title"]).trim().is_empty()
             && field(headers, record, &["card_number"]).trim().is_empty()
             && field(headers, record, &["notes"]).trim().is_empty()

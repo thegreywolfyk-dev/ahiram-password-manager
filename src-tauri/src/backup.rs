@@ -37,7 +37,7 @@ pub fn now_secs() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
 }
 
-pub fn is_strongbox_backup_db(path: &Path) -> bool {
+pub fn is_ahiram_backup_db(path: &Path) -> bool {
     backup_stamp(path).is_some() && path.with_extension("header").exists()
 }
 
@@ -226,7 +226,7 @@ pub fn list_backups_in(dir: &Path) -> AppResult<Vec<BackupInfo>> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        if is_strongbox_backup_db(&path) {
+        if is_ahiram_backup_db(&path) {
             out.push(info_for(&path)?);
         }
     }
@@ -411,7 +411,7 @@ pub fn recover_interrupted_restore(data_dir: &Path) -> AppResult<Option<String>>
     rollback_from_safety(data_dir, &safety_dir)?;
     clear_restore_marker(data_dir)?;
     Ok(Some(
-        "A restore was interrupted, possibly by a power cut. Strongbox put the previous vault back. Unlock with the Master Password that opened the vault before the restore.".into(),
+        "A restore was interrupted, possibly by a power cut. Ahiram put the previous vault back. Unlock with the Master Password that opened the vault before the restore.".into(),
     ))
 }
 
@@ -515,7 +515,7 @@ pub fn delete_backups_except(dir: &Path, keep_path: Option<&Path>) -> AppResult<
             }
         }
         let path = PathBuf::from(&backup.path);
-        if !is_strongbox_backup_db(&path) {
+        if !is_ahiram_backup_db(&path) {
             continue;
         }
         let _ = fs::remove_file(&path);

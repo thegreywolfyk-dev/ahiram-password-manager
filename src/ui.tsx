@@ -3,7 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { IconCheck, IconChevron, IconClose, IconMaximize, IconMinimize } from "./icons";
 import { isTauri } from "./api";
 
-/** Strongbox's own top bar. Drag it to move the window; double-click to maximize. */
+/** Ahiram's own top bar. Drag it to move the window; double-click to maximize. */
 export function TitleBar({ children }: { children?: ReactNode }) {
   return (
     <header className="titlebar" data-tauri-drag-region>

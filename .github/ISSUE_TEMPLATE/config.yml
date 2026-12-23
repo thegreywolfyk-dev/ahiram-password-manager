@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Idea
+    url: https://github.com/thegreywolfyk-dev/ahiram-password-manager/discussions/new?category=ideas
+    about: Suggest something new or better, or vote on other people's ideas.
+  - name: Question
+    url: https://github.com/thegreywolfyk-dev/ahiram-password-manager/discussions/new?category=q-a
+    about: Ask how something works.
   - name: Security problem
-    url: https://github.com/thegreywolfyk-dev/password-manager/security/advisories/new
+    url: https://github.com/thegreywolfyk-dev/ahiram-password-manager/security/advisories/new
     about: Report it privately here. Please don't open a public issue.

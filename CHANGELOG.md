@@ -1,10 +1,13 @@
 # Changes
 
-## Unreleased
+## 0.2.0, December 2026, test version
 
-- Chrome: its own password list no longer opens on top of Strongbox, and the Strongbox menu opens at once.
+- **New name: Ahiram.** It was called Strongbox. Vaults, backups, Emergency Kits and the Chrome connection from before keep
+  working. The vault folder and the backup files keep their old names on purpose.
+- The program file is now `ahiram.exe`. If an AI app starts it, copy the new setup from the **AI assistants** page.
+- Chrome: its own password list no longer opens on top of Ahiram, and the Ahiram menu opens at once.
 - AI assistants: works with any AI app that can run a local MCP server, not one brand.
-  The argument is now `--mcp`. The switches start off again after this update.
+  The argument is now `--mcp`. The switches start off again after an update from 0.1.0.
 
 ## 0.1.0, December 2026, test version
 

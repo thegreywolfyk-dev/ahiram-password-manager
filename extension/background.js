@@ -1,4 +1,4 @@
-// Passes requests between web pages, the popup and the Strongbox app on this PC. Nothing goes to the internet.
+// Passes requests between web pages, the popup and the Ahiram app on this PC. Nothing goes to the internet.
 const HOST = "com.strongbox.app";
 const MINUTE = 60 * 1000;
 const PENDING_MS = 10 * MINUTE;
@@ -50,7 +50,7 @@ const pendingKey = (tab) => `pending-${tab}`;
 const stepKey = (tab) => `step-${tab}`;
 async function fresh(key) {
   const value = (await chrome.storage.session.get(key))[key];
-  // A password Strongbox made is kept much longer: without it the new account would be lost.
+  // A password Ahiram made is kept much longer: without it the new account would be lost.
   if (value && Date.now() - value.at < (value.made ? 24 * 60 * MINUTE : PENDING_MS)) return value;
   if (value) await chrome.storage.session.remove(key);
   return null;
@@ -62,7 +62,7 @@ async function fromPage(message, tab, url, frame, front) {
   // Those may only ask for a card. Logins are for the page itself.
   const cardKey = `card-${tab}`;
   if (message.cmd === "job") {
-    // Tells Strongbox which page is in front, in case the assistant asked for it. The person decides.
+    // Tells Ahiram which page is in front, in case the assistant asked for it. The person decides.
     // Only the tab in front counts. It still is that while the screen is locked or another window covers it.
     if (!front) return { idle: true };
     const kind = ["card", "signup"].includes(message.kind) ? message.kind : "login";

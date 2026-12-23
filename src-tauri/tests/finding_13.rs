@@ -1,8 +1,8 @@
 //! Finding 13: weak Master Passwords must be refused by zxcvbn, including
 //! passwords the old length/class rules accepted. Made-up passwords only.
 
-use strongbox_lib::password_strength::{evaluate, require_strong};
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::password_strength::{evaluate, require_strong};
+use ahiram_lib::vault::VaultService;
 
 const WEAK: [&str; 3] = [
     "Password1234",

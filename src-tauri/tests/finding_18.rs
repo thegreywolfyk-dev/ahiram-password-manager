@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use std::sync::Arc;
 
-use strongbox_lib::clipboard;
-use strongbox_lib::vault::{prepare_for_exit, SharedVault, VaultService};
+use ahiram_lib::clipboard;
+use ahiram_lib::vault::{prepare_for_exit, SharedVault, VaultService};
 
 #[test]
 fn finding_18_quit_handler_locks_the_vault() {

@@ -3,11 +3,11 @@
 
 use std::collections::HashSet;
 
-use strongbox_lib::generator::{generate, generate_diceware};
-use strongbox_lib::models::GeneratorOptions;
-use strongbox_lib::password_strength::evaluate;
-use strongbox_lib::vault::VaultService;
-use strongbox_lib::wordlist::WORDS;
+use ahiram_lib::generator::{generate, generate_diceware};
+use ahiram_lib::models::GeneratorOptions;
+use ahiram_lib::password_strength::evaluate;
+use ahiram_lib::vault::VaultService;
+use ahiram_lib::wordlist::WORDS;
 
 #[test]
 fn finding_14_wordlist_has_7776_unique_eff_words() {

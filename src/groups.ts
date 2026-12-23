@@ -34,7 +34,7 @@ export const OTHER = "Other";
 
 const byName = new Map(Object.entries(KNOWN).flatMap(([group, names]) => names.split(" ").map((name) => [name, group] as const)));
 
-/** The groups Strongbox sorts into by itself. */
+/** The groups Ahiram sorts into by itself. */
 export const BUILT_IN = [...Object.keys(KNOWN), OTHER];
 
 /** The group the person chose, or else one by address, worked out on this PC. */

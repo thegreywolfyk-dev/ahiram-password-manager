@@ -9,7 +9,7 @@ if (ONLY && !PARTS.includes(ONLY)) throw new Error("parts: " + PARTS.join(", "))
 const began = Date.now(), at0 = () => ((Date.now() - began) / 1000).toFixed(0).padStart(3) + "s"; // "real" opens real sign-in pages, fills a made-up login and sends nothing
 fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }); fs.mkdirSync(WORK, { recursive: true });
 const VAULT = path.join(WORK, "vault"), EXT = path.join(WORK, "extension"); fs.mkdirSync(VAULT);
-const env = { ...process.env, STRONGBOX_DATA_DIR: VAULT, STRONGBOX_SHORT_WAITS: "1" };
+const env = { ...process.env, AHIRAM_DATA_DIR: VAULT, AHIRAM_SHORT_WAITS: "1" };
 const PW = "Violet-Harbor-Cactus-58-TRIAL";
 // A value written into a script: quotes and the few characters that JSON leaves alone are escaped.
 const safe = (v) => JSON.stringify(v).replace(/[<>\u2028\u2029]/g, (ch) => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
@@ -60,7 +60,7 @@ async function js(expression) {
   if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.exception?.value);
   return r.result?.result?.value;
 }
-const reload = async () => { await js("window.old=1;setTimeout(()=>location.reload(),0)"); await until(() => js("return !window.old&&!!document.querySelector('.app-frame')&&!document.body.innerText.includes('Opening Strongbox')"), 20000); await sleep(400); };
+const reload = async () => { await js("window.old=1;setTimeout(()=>location.reload(),0)"); await until(() => js("return !window.old&&!!document.querySelector('.app-frame')&&!document.body.innerText.includes('Opening Ahiram')"), 20000); await sleep(400); };
 async function appShot(name) { const r = await send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(path.join(WORK, name + ".png"), Buffer.from(r.result.data, "base64")); }
 async function startApp() {
   app = spawn(EXE, [], { env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333 --remote-allow-origins=*", WEBVIEW2_USER_DATA_FOLDER: path.join(WORK, "webview") }, stdio: "ignore" });
@@ -69,7 +69,7 @@ async function startApp() {
   ws = new WebSocket(target.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { const done = wait.get(d.id); if (typeof done === "function") done(d); wait.delete(d.id); } };
   await send("Runtime.enable"); await send("Page.enable");
-  await until(() => js("return !!document.querySelector('.app-frame')&&!document.body.innerText.includes('Opening Strongbox')"), 40000);
+  await until(() => js("return !!document.querySelector('.app-frame')&&!document.body.innerText.includes('Opening Ahiram')"), 40000);
 }
 
 // Chrome, driven over a pipe, in a new empty profile
@@ -206,7 +206,7 @@ try {
   await press("Save"); const fresh = (await list("newsite.test"))[0];
   check("the new account is saved before the form is sent", fresh?.subtitle === "new@example.com" && (await saved(fresh.id, "password")) === made);
 
-  // Change a password: the old one is kept, and Strongbox asks whose it is
+  // Change a password: the old one is kept, and Ahiram asks whose it is
   await go("https://accounts.example.com/change"); await clickOn("[name=current]"); await press("ada@example.com");
   check("the current password goes in the current box only", (await val("[name=current]")) === "Made-up-One-1!" && (await val("[name=new]")) === "");
   await clickOn("[name=new]"); await press("Use a strong password"); changed = await val("[name=new]"); await shot("whose");
@@ -277,7 +277,7 @@ try {
   }
 
   if (part("window", "window-cards", "form", "refused", "away")) {
-  // The assistant asks through its own small server, and the person answers in the Strongbox window
+  // The assistant asks through its own small server, and the person answers in the Ahiram window
   const mcp = spawn(EXE, ["--mcp"], { env, stdio: ["pipe", "pipe", "ignore"] }); let out = "", rid = 0; const rwait = new Map(); let heard = ""; const forms = []; let noticeSaid = "";
   const reply = (action, content) => mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: forms.at(-1).id, result: { action, ...(content ? { content } : {}) } }) + "\n");
   const formAfter = (n) => until(() => forms.length > n, 20000);
@@ -287,16 +287,16 @@ try {
   const rpc = (method, params = {}) => { const id = ++rid; mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); return new Promise((r) => rwait.set(id, r)); };
   const tool = async (name, args) => { const x = await rpc("tools/call", { name, arguments: args }); return x.content[0].text; };
   const hello = await rpc("initialize", { protocolVersion: "2025-11-25", capabilities: { elicitation: { form: {}, url: {} } }, clientInfo: { name: "trial", version: "1" } }); mcp.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-  check("The assistant's server answers", hello.serverInfo.name === "strongbox" && (await rpc("tools/list")).tools.map((t) => t.name).join() === "sign_in,sign_up,fill_card");
+  check("The assistant's server answers", hello.serverInfo.name === "ahiram" && (await rpc("tools/list")).tools.map((t) => t.name).join() === "sign_in,sign_up,fill_card");
   check("The assistant gets nothing until it is turned on", (await tool("sign_in", { site: "example.com", why: "x" })).includes("turned off"));
   await flip("Sign in to websites"); check("each switch is separate", (await tool("fill_card", { site: "shop.test", what: "x", amount: "$1" })).includes("Payment cards are turned off") && (await tool("sign_up", { site: "new.test", username: "x", why: "x" })).includes("Making accounts is turned off"));
   await flip("Fill in payment cards"); await flip("Make new accounts");
   let asking, n;
-  if (part("window", "window-cards")) await place("In the Strongbox window");
+  if (part("window", "window-cards")) await place("In the Ahiram window");
   if (part("window")) { await appShot("assistant-page-window");
   accept = changed; await go("https://accounts.example.com/login");
   asking = tool("sign_in", { site: "example.com", why: "to check your billing page" });
-  check("the Strongbox window asks", await until(() => js("return document.body.innerText.includes('An AI assistant wants to sign in')&&document.body.innerText.includes('accounts.example.com')"), 15000)); await appShot("assistant-asks");
+  check("the Ahiram window asks", await until(() => js("return document.body.innerText.includes('An AI assistant wants to sign in')&&document.body.innerText.includes('accounts.example.com')"), 15000)); await appShot("assistant-asks");
   check("Allow needs an account when there are two", await js("return btn('Allow once').disabled")); await sleep(2500);
   check("nothing is filled before the answer", (await val("[name=password]")) === "");
   await js("[...document.querySelectorAll('.asks button')].find(b=>b.textContent.includes('ada@')).click();await new Promise(r=>setTimeout(r,1200));await click('Allow once')");
@@ -335,12 +335,12 @@ try {
   check("the form names the site and hides most of each name", shown?.message.startsWith("Let your AI assistant sign in to accounts.example.com/login?") && shown.message.includes("It says: to check your billing page") && shown.requestedSchema.properties.item.oneOf.map((o) => o.title).join(" / ").includes("a•••@example.com"), JSON.stringify(shown?.requestedSchema.properties.item.oneOf.map((o) => o.title)));
   await sleep(2500); check("nothing is filled before the answer in the AI app", (await val("[name=password]")) === "" && !(await js("return document.body.innerText.includes('An AI assistant wants to')")));
   reply("accept", { item: shown.requestedSchema.properties.item.oneOf.find((o) => o.title.includes("a•••@"))?.const });
-  const told2 = await asking; check("a yes in the AI app signs in, and the assistant is told to say so", told2.includes("tell the person that you used Strongbox to sign in to accounts.example.com") && await until(async () => (await ev("location.pathname")) === "/home", 8000), told2);
+  const told2 = await asking; check("a yes in the AI app signs in, and the assistant is told to say so", told2.includes("tell the person that you used Ahiram to sign in to accounts.example.com") && await until(async () => (await ev("location.pathname")) === "/home", 8000), told2);
   const note = await until(async () => (await (await fetch("http://127.0.0.1:9333/json")).json()).find((t) => t.url.includes("#notice=")), 6000);
-  check("a notice shows on the screen", note && decodeURIComponent(note.url.replaceAll("+", " ")).includes("An AI assistant used Strongbox to sign in to accounts.example.com"), note?.url);
-  if (note) { await sleep(1500); const nws = new WebSocket(note.webSocketDebuggerUrl); await new Promise((r) => { nws.onopen = r; }); const words = await new Promise((r) => { nws.onmessage = (m) => r(JSON.parse(m.data)); nws.send(JSON.stringify({ id: 2, method: "Runtime.evaluate", params: { expression: "document.body.innerText+\u0027|\u0027+String(typeof window.__TAURI_INTERNALS__?.invoke)", returnByValue: true } })); }); nws.onmessage = null; const tried = await new Promise((r) => { nws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 3) r(d); }; nws.send(JSON.stringify({ id: 3, method: "Runtime.evaluate", params: { expression: "window.__TAURI_INTERNALS__.invoke('assistant_settings').then(()=>'worked',e=>String(e))", awaitPromise: true, returnByValue: true } })); }); noticeSaid = tried.result.result.value; check("the notice can be read", words.result.result.value.startsWith("An AI assistant used Strongbox to sign in"), words.result.result.value); const png = await new Promise((r) => { nws.onmessage = (m) => r(JSON.parse(m.data)); nws.send(JSON.stringify({ id: 1, method: "Page.captureScreenshot", params: { format: "png" } })); }); fs.writeFileSync(path.join(WORK, "notice.png"), Buffer.from(png.result.data, "base64")); nws.close(); }
+  check("a notice shows on the screen", note && decodeURIComponent(note.url.replaceAll("+", " ")).includes("An AI assistant used Ahiram to sign in to accounts.example.com"), note?.url);
+  if (note) { await sleep(1500); const nws = new WebSocket(note.webSocketDebuggerUrl); await new Promise((r) => { nws.onopen = r; }); const words = await new Promise((r) => { nws.onmessage = (m) => r(JSON.parse(m.data)); nws.send(JSON.stringify({ id: 2, method: "Runtime.evaluate", params: { expression: "document.body.innerText+\u0027|\u0027+String(typeof window.__TAURI_INTERNALS__?.invoke)", returnByValue: true } })); }); nws.onmessage = null; const tried = await new Promise((r) => { nws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 3) r(d); }; nws.send(JSON.stringify({ id: 3, method: "Runtime.evaluate", params: { expression: "window.__TAURI_INTERNALS__.invoke('assistant_settings').then(()=>'worked',e=>String(e))", awaitPromise: true, returnByValue: true } })); }); noticeSaid = tried.result.result.value; check("the notice can be read", words.result.result.value.startsWith("An AI assistant used Ahiram to sign in"), words.result.result.value); const png = await new Promise((r) => { nws.onmessage = (m) => r(JSON.parse(m.data)); nws.send(JSON.stringify({ id: 1, method: "Page.captureScreenshot", params: { format: "png" } })); }); fs.writeFileSync(path.join(WORK, "notice.png"), Buffer.from(png.result.data, "base64")); nws.close(); }
   check("the notice goes away by itself", await until(async () => !(await (await fetch("http://127.0.0.1:9333/json")).json()).some((t) => t.url.includes("#notice=")), 12000));
-  check("and closing it doesn't lock Strongbox", !(await js("return (await inv('vault_status')).locked")));
+  check("and closing it doesn't lock Ahiram", !(await js("return (await inv('vault_status')).locked")));
 
   await go("https://new2.test/signup"); n = forms.length; asking = tool("sign_up", { site: "new2.test", username: "suggested@example.com", why: "you asked for an account" }); await formAfter(n);
   check("a sign-up form suggests the name", forms.at(-1).params.requestedSchema.properties.username.default === "suggested@example.com"); reply("accept", { username: "mine@example.com" }); const told3 = await asking; await sleep(700);
@@ -363,7 +363,7 @@ try {
   // Away: the window locks, but a yes in the AI app still works
   await js("await click('AI assistants');await click('4 hours')"); await appShot("assistant-page"); await js("document.querySelector('[aria-label=\"Lock and close\"]').click();await new Promise(r=>setTimeout(r,1500))");
   check("while away the window is locked", await js("return (await inv('vault_status')).locked && !!(await inv('list_items',{query:null,category:null,tag:null,favoritesOnly:false}).then(()=>'',e=>String(e)))"));
-  await go("https://accounts.example.com/login"); await clickOn("[name=password]"); check("and the extension menu is locked too", await until(async () => (await boxText()).includes("Strongbox is locked"), 5000)); await c("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape" });
+  await go("https://accounts.example.com/login"); await clickOn("[name=password]"); check("and the extension menu is locked too", await until(async () => (await boxText()).includes("Ahiram is locked"), 5000)); await c("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape" });
   n = forms.length; asking = tool("sign_in", { site: "example.com", why: "while you are out" }); await formAfter(n); reply("accept", { item: forms.at(-1)?.params.requestedSchema.properties.item.oneOf.find((o) => o.title.includes("a•••@"))?.const });
   check("a request allowed in the AI app works while away", (await asking).includes("was filled in") && await until(async () => (await ev("location.pathname")) === "/home", 8000));
   await js(`await inv('unlock_vault',{masterPassword:'${PW}',secretKey:null})`); await reload(); await js("await click('AI assistants');await new Promise(r=>setTimeout(r,600));document.querySelector('.activity').scrollIntoView({block:'start'})"); await appShot("assistant-activity");
@@ -378,7 +378,7 @@ try {
   // Locked, closed, disconnected
   if (part("library")) {
   await js("await inv('lock_vault')"); await go("https://accounts.example.com/login"); await clickOn("[name=password]");
-  check("a locked vault only offers to open Strongbox", await until(async () => (await boxText()).includes("Strongbox is locked"), 5000) && !(await boxText()).includes("ada@"), await boxText()); await shot("locked");
+  check("a locked vault only offers to open Ahiram", await until(async () => (await boxText()).includes("Ahiram is locked"), 5000) && !(await boxText()).includes("ada@"), await boxText()); await shot("locked");
   await js(`await inv('unlock_vault',{masterPassword:'${PW}',secretKey:null})`); await ev("document.activeElement.blur()"); await clickOn("[name=password]");
   check("it works again after unlocking, without a new code", await until(async () => (await boxText()).includes("ada@example.com"), 5000));
   await js("await inv('disconnect_chrome')"); await ev("document.activeElement.blur()"); await clickOn("[name=password]"); await sleep(1000);
@@ -387,13 +387,13 @@ try {
   await ev("location.reload()", popup).catch(() => {});
   check("a closed app is reported", await until(() => ev("document.getElementById('state').textContent==='Closed'", popup), 8000), await ev("document.getElementById('say').textContent", popup));
   await ev("document.getElementById('open').click()", popup); await until(async () => { await sleep(1500); await ev("location.reload()", popup).catch(() => {}); await sleep(500); return ev("document.getElementById('state').textContent==='Locked'", popup); }, 20000);
-  check("Open Strongbox starts the app", await until(() => ev("document.getElementById('state').textContent==='Locked'", popup), 15000), await ev("document.getElementById('state').textContent", popup));
+  check("Open Ahiram starts the app", await until(() => ev("document.getElementById('state').textContent==='Locked'", popup), 15000), await ev("document.getElementById('state').textContent", popup));
   }
 } catch (e) { bad++; console.log("STOPPED  " + (e.stack || e)); try { await shot("stopped"); } catch {} }
 finally {
   try { await c("Browser.close", {}, null); } catch {}
-  // The copy that "Open Strongbox" started: end only trial copies, by their own path.
-  try { execFileSync("powershell", ["-NoProfile", "-Command", `Get-Process strongbox -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${EXE.replaceAll("/", "\\")}' } | Stop-Process -Force`]); } catch {}
+  // The copy that "Open Ahiram" started: end only trial copies, by their own path.
+  try { execFileSync("powershell", ["-NoProfile", "-Command", `Get-Process ahiram -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${EXE.replaceAll("/", "\\")}' } | Stop-Process -Force`]); } catch {}
   app?.kill(); server.close();
   try { execFileSync("reg", ["delete", "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.strongbox.trial", "/f"], { stdio: "ignore" }); } catch {}
 }

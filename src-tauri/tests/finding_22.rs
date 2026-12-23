@@ -2,9 +2,9 @@
 //! zeroizing wrappers must clear their buffers.
 //! Made-up passwords and item data only.
 
-use strongbox_lib::db;
-use strongbox_lib::models::{Category, ItemPayload, SecretText, VaultItem};
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::db;
+use ahiram_lib::models::{Category, ItemPayload, SecretText, VaultItem};
+use ahiram_lib::vault::VaultService;
 use zeroize::Zeroize;
 
 fn sample_item(title: &str, username: &str, password: &str) -> VaultItem {

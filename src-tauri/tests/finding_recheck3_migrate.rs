@@ -5,10 +5,10 @@
 use std::fs;
 use std::path::Path;
 
-use strongbox_lib::migrate::{migrate_legacy_vault, migrate_legacy_vault_with_interrupt, MoveInterrupt};
-use strongbox_lib::models::{Category, ItemPayload, VaultItem};
-use strongbox_lib::paths::{backups_dir, resolve_data_dir, secret_key_path, vault_db_path, vault_header_path};
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::migrate::{migrate_legacy_vault, migrate_legacy_vault_with_interrupt, MoveInterrupt};
+use ahiram_lib::models::{Category, ItemPayload, VaultItem};
+use ahiram_lib::paths::{backups_dir, resolve_data_dir, secret_key_path, vault_db_path, vault_header_path};
+use ahiram_lib::vault::VaultService;
 
 const PASSWORD: &str = "Violet-Harbor-Cactus-58-TEST";
 

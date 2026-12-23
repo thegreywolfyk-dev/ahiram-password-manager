@@ -6,7 +6,7 @@ import type { AssistantActivity, AssistantSettings } from "./types";
 
 const KINDS = [
   ["login", "Sign in to websites", "Uses a login you already have."],
-  ["signup", "Make new accounts", "Strongbox makes the password and saves it. The assistant doesn't send the form without you."],
+  ["signup", "Make new accounts", "Ahiram makes the password and saves it. The assistant doesn't send the form without you."],
   ["card", "Fill in payment cards", "Fills in the card. It never presses Pay."],
 ] as const;
 const ICON = { login: IconLogin, signup: IconPlus, card: IconCard };
@@ -37,7 +37,7 @@ export function AssistantPane({ notify }: { notify: (m: string) => void }) {
   if (!settings) return <section className="full-pane">{error ? <div className="error">{error}</div> : "Loading…"}</section>;
 
   const anyOn = settings.login || settings.signup || settings.card;
-  const setup = JSON.stringify({ mcpServers: { strongbox: { command: settings.program, args: ["--mcp"] } } }, null, 2);
+  const setup = JSON.stringify({ mcpServers: { ahiram: { command: settings.program, args: ["--mcp"] } } }, null, 2);
   return (
     <section className="full-pane">
       <h2>AI assistants</h2>
@@ -55,16 +55,16 @@ export function AssistantPane({ notify }: { notify: (m: string) => void }) {
             </div>
           ))}
         </div>
-        <Select<"chat" | "strongbox"> label="Where you approve" value={settings.in_chat ? "chat" : "strongbox"} options={[["chat", "In the AI app"], ["strongbox", "In the Strongbox window"]]} onChange={(place) => run(api.setAssistantWhere(place === "chat"))} />
+        <Select<"chat" | "ahiram"> label="Where you approve" value={settings.in_chat ? "chat" : "ahiram"} options={[["chat", "In the AI app"], ["ahiram", "In the Ahiram window"]]} onChange={(place) => run(api.setAssistantWhere(place === "chat"))} />
         <p className="muted">{settings.in_chat
-          ? "The AI app shows you a form. Handier, but the app's own settings can be changed to answer it for you, so look at the activity below now and then. If no form can open, Strongbox asks here."
+          ? "The AI app shows you a form. Handier, but the app's own settings can be changed to answer it for you, so look at the activity below now and then. If no form can open, Ahiram asks here."
           : "The safest choice. You have to be at this PC."}</p>
       </div>
 
       {settings.in_chat && (
         <div className="card">
           <h3>While you're away</h3>
-          <p className="muted">Normally Strongbox locks when you lock this PC, and then nothing can be approved. With away time on, the window still locks, but requests you approve in the AI app keep working. It ends when the time is up, when the PC sleeps, or when you come back and unlock.</p>
+          <p className="muted">Normally Ahiram locks when you lock this PC, and then nothing can be approved. With away time on, the window still locks, but requests you approve in the AI app keep working. It ends when the time is up, when the PC sleeps, or when you come back and unlock.</p>
           <div className="row">
             {settings.away_until > 0
               ? <><span>On until {time(settings.away_until)}</span><button className="ghost" onClick={() => run(api.setAway(0), "Away time is off")}>Turn off</button></>
@@ -76,7 +76,7 @@ export function AssistantPane({ notify }: { notify: (m: string) => void }) {
       <div className="card">
         <h3>Activity</h3>
         {activity.length === 0 && <p className="muted">No AI assistant has asked for anything yet.</p>}
-        {activity.length > 0 && <p className="muted">Written by Strongbox itself. An AI assistant can't change it. Strongbox can't see whether a payment went through, so check your bank for that.</p>}
+        {activity.length > 0 && <p className="muted">Written by Ahiram itself. An AI assistant can't change it. Ahiram can't see whether a payment went through, so check your bank for that.</p>}
         <div className="rows">
           {activity.map((entry, i) => {
             const Icon = ICON[entry.kind];
@@ -97,7 +97,7 @@ export function AssistantPane({ notify }: { notify: (m: string) => void }) {
 
       <div className="card">
         <h3>Connect an AI app</h3>
-        <p className="muted">Works with AI apps on this PC that can run a local MCP server. AI websites can't reach Strongbox. In the app's MCP settings, add a server named strongbox with this command and argument:</p>
+        <p className="muted">Works with AI apps on this PC that can run a local MCP server. AI websites can't reach Ahiram. In the app's MCP settings, add a server named ahiram with this command and argument:</p>
         <p className="mono">{settings.program} --mcp</p>
         <p className="muted">Some apps use a settings file instead. Add this to it, then restart the app:</p>
         <div className="row fill"><pre className="mono">{setup}</pre><button className="ghost" onClick={() => navigator.clipboard.writeText(setup).then(() => notify("Setup copied")).catch((e) => setError(String(e)))}>Copy</button></div>

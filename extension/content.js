@@ -1,6 +1,6 @@
-// Shows the Strongbox menu on sign-in boxes. It fills nothing until you click, and it never sees a password you didn't pick.
+// Shows the Ahiram menu on sign-in boxes. It fills nothing until you click, and it never sees a password you didn't pick.
 (() => {
-  const send = (message) => chrome.runtime.sendMessage(message).catch(() => ({ error: "Reload this page to use Strongbox." }));
+  const send = (message) => chrome.runtime.sendMessage(message).catch(() => ({ error: "Reload this page to use Ahiram." }));
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
   // ---- Finding the boxes ----
@@ -79,7 +79,7 @@
     // Only after a real click or key press in this very frame, so an advert can't call up the cards by itself.
     if (!filling && cardPart(field) && visible(field) && navigator.userActivation.isActive) send({ cmd: "cards" });
   }, true);
-  // ---- Requests from the assistant that the person allowed in the Strongbox window ----
+  // ---- Requests from the assistant that the person allowed in the Ahiram window ----
   const pageWords = () => `${location.hostname} ${location.pathname} ${document.title}`;
   const signInPage = () => /(^|[^a-z])(log.?in|sign.?in|sso|auth|identifier)([^a-z]|$)/i.test(pageWords());
   /** A lone password box can also be for signing up, or for confirming a deletion. */
@@ -161,7 +161,7 @@
     menu.head("", closeMenu);
     menu.add(menu.box, "div", framed ? `Card box by ${host}` : "Pay with a card", "title");
     menu.add(menu.box, "div", framed ? `Shown on ${location.hostname}. Go on only if you trust both.` : location.hostname, "note");
-    if (error) menu.row(menu.box, "lock", "Open Strongbox", ERRORS[error] || error, openApp);
+    if (error) menu.row(menu.box, "lock", "Open Ahiram", ERRORS[error] || error, openApp);
     else {
       const rows = menu.add(menu.box, "div", "", "rows");
       for (const item of items) menu.row(rows, "card", item.title, item.ends ? `\u2022\u2022\u2022\u2022 ${item.ends}` : "", async () => {
@@ -174,10 +174,10 @@
   }
 
   // ---- The menu itself ----
-  // The same colours, sizes, icons and typeface as the Strongbox window. Nothing here uses the browser's own look.
+  // The same colours, sizes, icons and typeface as the Ahiram window. Nothing here uses the browser's own look.
   const STYLE = `
     .card { --panel: #fff; --text: #14211f; --muted: #536763; --line: #d3dedb; --strong: #8fa39e; --accent: #0b6e63; --accent-hover: #095a51; --on: #fff; --soft: #d9e8e4; --soft-hover: #c9ded9; --danger: #a93226; --ok: #1c7a45; --shadow: 0 16px 48px rgba(10, 40, 35, 0.22);
-      box-sizing: border-box; width: 320px; padding: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); font: 400 14px/20px "Strongbox Inter", sans-serif; text-align: left; letter-spacing: normal; -webkit-font-smoothing: antialiased; }
+      box-sizing: border-box; width: 320px; padding: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); font: 400 14px/20px "Ahiram Inter", sans-serif; text-align: left; letter-spacing: normal; -webkit-font-smoothing: antialiased; }
     @media (prefers-color-scheme: dark) { .card { --panel: #172120; --text: #e6efed; --muted: #9db1ad; --line: #283634; --strong: #5b716c; --accent: #4fc7b3; --accent-hover: #6cd6c4; --on: #06211d; --soft: #223431; --soft-hover: #2c423e; --danger: #f0897c; --ok: #6fce97; --shadow: 0 16px 48px rgba(0, 0, 0, 0.45); } }
     .box { display: grid; gap: 4px; }
     svg { display: block; flex: none; }
@@ -225,10 +225,10 @@
   const logo = () => draw([["rect", { width: 64, height: 64, rx: 16, fill: "#0f8274" }], ["circle", { cx: 32, cy: 32, r: 19, fill: "none", stroke: "#fff", "stroke-width": 5 }],
     ["path", { d: "M32 8v6M32 50v6M8 32h6M50 32h6", stroke: "#fff", "stroke-width": 5, "stroke-linecap": "round" }], ["path", { d: "M32 23a6 6 0 0 0-3 11.2L27.5 41h9L35 34.2A6 6 0 0 0 32 23z", fill: "#fff" }]], { width: 20, height: 20, viewBox: "0 0 64 64" });
 
-  /** Strongbox's typeface, loaded the first time something is shown. */
+  /** Ahiram's typeface, loaded the first time something is shown. */
   let typeface;
   const loadTypeface = () => typeface ||= send({ cmd: "font" }).then(async ({ font }) => {
-    if (font) document.fonts.add(await new FontFace("Strongbox Inter", Uint8Array.from(atob(font), (c) => c.charCodeAt(0)), { weight: "100 900" }).load());
+    if (font) document.fonts.add(await new FontFace("Ahiram Inter", Uint8Array.from(atob(font), (c) => c.charCodeAt(0)), { weight: "100 900" }).load());
   }).catch(() => {});
 
   /** One floating box. Clicks count only when a person made them and the browser confirms nothing hides or covers the box. */
@@ -242,7 +242,7 @@
     const card = document.createElement("div");
     card.className = "card";
     card.setAttribute("role", "dialog");
-    card.setAttribute("aria-label", "Strongbox");
+    card.setAttribute("aria-label", "Ahiram");
     // The covering check below calls anything with round corners covered, so it watches this square inside.
     const box = document.createElement("div");
     box.className = "box";
@@ -258,7 +258,7 @@
     loadTypeface();
     const guard = (act) => (event) => {
       if (!event.isTrusted) return;
-      if (!clear) { self.say("Nothing was filled, because this page may be covering Strongbox. Wait a moment, then click again."); return; }
+      if (!clear) { self.say("Nothing was filled, because this page may be covering Ahiram. Wait a moment, then click again."); return; }
       act();
     };
     const self = {
@@ -272,7 +272,7 @@
       },
       head(site, shut) {
         const head = self.add(box, "div", "", "head");
-        head.append(logo(), "Strongbox");
+        head.append(logo(), "Ahiram");
         if (!shut) { self.add(head, "span", site, "site"); return; }
         const el = self.add(head, "button", "", "shut");
         el.setAttribute("aria-label", "Close");
@@ -311,7 +311,7 @@
 
   const DOTS = "\u2022".repeat(10);
   const openApp = async () => { closeMenu(); await send({ cmd: "show" }); };
-  const ERRORS = { locked: "Strongbox is locked.", not_running: "Strongbox isn't open." };
+  const ERRORS = { locked: "Ahiram is locked.", not_running: "Ahiram isn't open." };
 
   // ---- Signing in ----
   let menu = null;
@@ -333,7 +333,7 @@
     const scope = scopeOf(field);
     const { fresh } = passwords(scope);
     const makingNew = fresh.includes(field);
-    // Filling checks again, so an old list can't give away anything after Strongbox locks.
+    // Filling checks again, so an old list can't give away anything after Ahiram locks.
     const reply = known?.reply.items?.length && Date.now() - known.at < 120000 ? known.reply : await send({ cmd: "list" });
     if (turn !== asked || !visible(field)) return;
     // Not set up yet: stay out of the way. The toolbar button explains what to do.
@@ -344,14 +344,14 @@
 
     menu = floating(() => { menu = null; });
     menu.head(location.hostname);
-    if (reply.error) menu.row(menu.box, "lock", "Open Strongbox", ERRORS[reply.error], openApp);
+    if (reply.error) menu.row(menu.box, "lock", "Open Ahiram", ERRORS[reply.error], openApp);
     else {
-      if (makingNew) menu.row(menu.box, "spark", "Use a strong password", "Made and saved by Strongbox", () => useNew(fresh, scope));
+      if (makingNew) menu.row(menu.box, "spark", "Use a strong password", "Made and saved by Ahiram", () => useNew(fresh, scope));
       else {
         const rows = menu.add(menu.box, "div", "", "rows");
         for (const item of reply.items) menu.row(rows, item.username || item.title, item.username || item.title, item.username ? DOTS : "No username saved", () => fill(item, scope, field));
       }
-      menu.link("Open Strongbox", openApp);
+      menu.link("Open Ahiram", openApp);
     }
     placeMenu(field);
   }
@@ -394,7 +394,7 @@
     known = { reply, at: Date.now() };
   }
   /** Chrome opens its own password list on the same click, on top of this one. It leaves read-only boxes alone, so a box is
-   *  read-only while the mouse button is down. Only when Strongbox has something to show here, or hasn't answered yet. */
+   *  read-only while the mouse button is down. Only when Ahiram has something to show here, or hasn't answered yet. */
   function quiet(field) {
     if (window !== top || held || field.readOnly || (known && !known.reply.items?.length && !ERRORS[known.reply.error])) return;
     held = field;
@@ -486,7 +486,7 @@
       if (!bar) return;
       bar.box.replaceChildren();
       bar.head("", () => bar.close());
-      bar.add(bar.box, "div", "Saved in Strongbox", "title");
+      bar.add(bar.box, "div", "Saved in Ahiram", "title");
       bar.add(bar.box, "div", reply.host, "note");
       await wait(2500);
       bar?.close();
@@ -501,15 +501,15 @@
       bar.row(rows, "plus", "Someone else", "Save it as a new login", () => save(""));
       return;
     }
-    if (reply.error) title(reply.error === "locked" ? "Unlock Strongbox to save this login" : "Open Strongbox to save this login", reply.host);
+    if (reply.error) title(reply.error === "locked" ? "Unlock Ahiram to save this login" : "Open Ahiram to save this login", reply.host);
     else if (reply.kind === "new") title("Save this login?", reply.host);
-    else title("Update this password?", `${reply.host}. Strongbox keeps the old password too.`);
+    else title("Update this password?", `${reply.host}. Ahiram keeps the old password too.`);
     if (reply.username) field("Username", reply.username);
     field("Password", DOTS);
     const buttons = bar.add(bar.box, "div", "", "actions");
     bar.action(buttons, "Not now", no, "quiet");
     if (!reply.error) { bar.action(buttons, reply.kind === "new" ? "Save" : "Update", () => save(reply.item), "main"); return; }
-    bar.action(buttons, "Open Strongbox", async () => {
+    bar.action(buttons, "Open Ahiram", async () => {
       await send({ cmd: "show" });
       while (bar) {
         await wait(2000);

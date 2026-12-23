@@ -1,15 +1,15 @@
 use std::fs;
 use std::path::Path;
 
-use strongbox_lib::crypto::{
+use ahiram_lib::crypto::{
     check_verifier, decrypt, derive_kek, encrypt, generate_secret_key, make_verifier, unwrap_dek,
     wrap_dek, KdfParams, VaultKey, SALT_LEN,
 };
-use strongbox_lib::header::header_path;
-use strongbox_lib::models::{Category, DuplicatePolicy, ItemPayload, VaultItem};
-use strongbox_lib::paths::vault_db_path;
-use strongbox_lib::totp::{generate_totp, TotpAlg, TotpParams};
-use strongbox_lib::vault::{RotationInterrupt, VaultService};
+use ahiram_lib::header::header_path;
+use ahiram_lib::models::{Category, DuplicatePolicy, ItemPayload, VaultItem};
+use ahiram_lib::paths::vault_db_path;
+use ahiram_lib::totp::{generate_totp, TotpAlg, TotpParams};
+use ahiram_lib::vault::{RotationInterrupt, VaultService};
 
 fn sample_item(title: &str, username: &str, password: &str, notes: &str) -> VaultItem {
     VaultItem {
@@ -420,7 +420,7 @@ fn emergency_kit_is_not_written_until_requested_and_stays_outside_vault() {
         dir.path().file_name().unwrap().to_string_lossy()
     ));
     assert!(
-        !kit_dir_guess.join("Strongbox-Emergency-Kit.pdf").exists(),
+        !kit_dir_guess.join("Ahiram-Emergency-Kit.pdf").exists(),
         "create_vault must not quietly leave a plaintext Emergency Kit on disk"
     );
 
@@ -474,7 +474,7 @@ fn csv_delete_removes_plaintext_import_file() {
     let dir = tempfile::tempdir().unwrap();
     let csv_path = dir.path().join("Chrome Passwords.csv");
     fs::write(&csv_path, "name,url,username,password,note\nA,https://a.test,u,p,\n").unwrap();
-    strongbox_lib::vault::delete_plaintext_csv(&csv_path).unwrap();
+    ahiram_lib::vault::delete_plaintext_csv(&csv_path).unwrap();
     assert!(!csv_path.exists());
 }
 

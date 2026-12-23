@@ -439,7 +439,7 @@ pub fn open_emergency_kit(state: State<AppState>, master_password: Option<String
     }
     let pdf = vault.emergency_kit_path();
     if pdf.as_os_str().is_empty() || !pdf.exists() {
-        return Err(AppError::msg("Save or print the Emergency Kit first. Strongbox does not leave a kit on disk unless you ask."));
+        return Err(AppError::msg("Save or print the Emergency Kit first. Ahiram does not leave a kit on disk unless you ask."));
     }
     #[cfg(windows)]
     {
@@ -591,7 +591,7 @@ impl FocusableWindow for tauri::WebviewWindow {
     }
 }
 
-/// Restore, show, and focus the already-running Strongbox window.
+/// Restore, show, and focus the already-running Ahiram window.
 pub fn focus_existing_instance(window: Option<&dyn FocusableWindow>) {
     if let Some(window) = window {
         window.unminimize_window();
@@ -624,7 +624,7 @@ pub fn protect_window_from_capture(app: &AppHandle) {
     {
         // Demo screenshots need a capturable window. Release builds ignore this switch.
         #[cfg(debug_assertions)]
-        if std::env::var("STRONGBOX_ALLOW_CAPTURE").ok().as_deref() == Some("1") {
+        if std::env::var("AHIRAM_ALLOW_CAPTURE").ok().as_deref() == Some("1") {
             return;
         }
         if let Some(window) = app.get_webview_window("main") {

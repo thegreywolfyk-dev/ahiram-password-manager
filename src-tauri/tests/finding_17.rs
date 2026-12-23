@@ -5,8 +5,8 @@
 use std::fs;
 use std::path::Path;
 
-use strongbox_lib::paths::cloud_sync_warning;
-use strongbox_lib::vault::VaultService;
+use ahiram_lib::paths::cloud_sync_warning;
+use ahiram_lib::vault::VaultService;
 
 #[test]
 fn finding_17_emergency_kit_requires_reauth_saves_one_pdf_warns_and_deletes() {

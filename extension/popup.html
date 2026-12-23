@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Strongbox</title>
+<title>Ahiram</title>
 <style>
-@font-face { font-family: "Strongbox Inter"; src: url(inter.woff2); font-weight: 100 900; }
+@font-face { font-family: "Ahiram Inter"; src: url(inter.woff2); font-weight: 100 900; }
 :root { --side: #e4ecea; --panel: #fff; --text: #14211f; --muted: #536763; --line: #d3dedb; --strong: #8fa39e; --accent: #0b6e63; --accent-hover: #095a51; --on: #fff; --soft: #d9e8e4; --soft-hover: #c9ded9; --danger: #a93226; --ok: #1c7a45; }
 @media (prefers-color-scheme: dark) { :root { --side: #0c1312; --panel: #172120; --text: #e6efed; --muted: #9db1ad; --line: #283634; --strong: #5b716c; --accent: #4fc7b3; --accent-hover: #6cd6c4; --on: #06211d; --soft: #223431; --soft-hover: #2c423e; --danger: #f0897c; --ok: #6fce97; } }
 * { box-sizing: border-box; margin: 0; }
-body { width: 336px; background: var(--panel); color: var(--text); font: 400 14px/20px "Strongbox Inter", sans-serif; -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }
+body { width: 336px; background: var(--panel); color: var(--text); font: 400 14px/20px "Ahiram Inter", sans-serif; -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }
 header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--side); border-bottom: 1px solid var(--line); }
 header strong { font-size: 16px; font-weight: 650; }
 header img { width: 32px; height: 32px; }
@@ -24,9 +24,9 @@ h1 { font-size: 16px; line-height: 24px; font-weight: 650; }
 .muted { color: var(--muted); }
 .error { color: var(--danger); }
 form, .actions { display: grid; gap: 8px; width: 100%; }
-input { width: 100%; height: 48px; padding: 0 12px; border: 1px solid var(--strong); border-radius: 10px; background: transparent; color: var(--text); font: 600 20px "Strongbox Inter", sans-serif; letter-spacing: 4px; text-align: center; text-transform: uppercase; font-variant-numeric: slashed-zero; }
+input { width: 100%; height: 48px; padding: 0 12px; border: 1px solid var(--strong); border-radius: 10px; background: transparent; color: var(--text); font: 600 20px "Ahiram Inter", sans-serif; letter-spacing: 4px; text-align: center; text-transform: uppercase; font-variant-numeric: slashed-zero; }
 input::placeholder { color: var(--strong); font-weight: 400; }
-button { width: 100%; height: 40px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on); font: 600 14px "Strongbox Inter", sans-serif; cursor: pointer; white-space: nowrap; }
+button { width: 100%; height: 40px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on); font: 600 14px "Ahiram Inter", sans-serif; cursor: pointer; white-space: nowrap; }
 button:hover { background: var(--accent-hover); }
 button.ghost { background: var(--soft); color: var(--text); }
 button.ghost:hover { background: var(--soft-hover); }
@@ -37,7 +37,7 @@ input:focus-visible { border-color: var(--accent); outline-offset: -1px; }
 </style>
 </head>
 <body>
-<header><img src="icon-128.png" alt=""><strong>Strongbox</strong><span class="state" id="state">Checking</span></header>
+<header><img src="icon-128.png" alt=""><strong>Ahiram</strong><span class="state" id="state">Checking</span></header>
 <main>
   <div class="tile" aria-hidden="true">
     <svg class="i-check" width="28" height="28" viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9"/></svg>
@@ -46,12 +46,12 @@ input:focus-visible { border-color: var(--accent); outline-offset: -1px; }
   </div>
   <div class="words"><h1 id="title">Checking…</h1><p id="say" class="muted"></p></div>
   <form id="pair" hidden>
-    <input id="code" aria-label="Code from Strongbox" placeholder="XXXX-XXXX" autocomplete="off" spellcheck="false" maxlength="9">
+    <input id="code" aria-label="Code from Ahiram" placeholder="XXXX-XXXX" autocomplete="off" spellcheck="false" maxlength="9">
     <button>Connect</button>
   </form>
   <p id="error" class="error" role="alert" hidden></p>
   <div class="actions" id="actions">
-    <button id="open" hidden>Open Strongbox</button>
+    <button id="open" hidden>Open Ahiram</button>
     <button id="forget" class="ghost" hidden>Disconnect</button>
   </div>
 </main>

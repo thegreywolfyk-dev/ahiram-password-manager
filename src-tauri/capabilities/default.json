@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default Strongbox window capabilities",
+  "description": "Default Ahiram window capabilities",
   "windows": [
     "main"
   ],

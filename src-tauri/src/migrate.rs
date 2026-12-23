@@ -94,7 +94,7 @@ pub fn migrate_legacy_vault_with_interrupt(new_dir: &Path, legacy_dir: &Path, in
 pub fn leftover_notice(new_dir: &Path, legacy_dir: &Path) -> Option<String> {
     if new_dir.join(MOVED_MARKER).exists() && vault_present(legacy_dir) {
         return Some(format!(
-            "Your vault was moved to {}. Vault files that could not be deleted are still in {}. Strongbox removes only the copy it moved, and will try again at the next start.",
+            "Your vault was moved to {}. Vault files that could not be deleted are still in {}. Ahiram removes only the copy it moved, and will try again at the next start.",
             new_dir.display(),
             legacy_dir.display()
         ));
