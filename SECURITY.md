@@ -22,7 +22,7 @@ Only the newest version on `main`.
 
 ## Status
 
-Ahiram is a **test version**. No outside security professional has audited it.
+No outside security professional has audited Ahiram yet.
 Don't store real passwords in it. How it works and what it can't protect against
 is in [docs/security-design.md](docs/security-design.md).
 
