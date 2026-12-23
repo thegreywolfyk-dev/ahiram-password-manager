@@ -1,0 +1,61 @@
+# How Strongbox protects your data
+
+This describes the design. It isn't an audit, and no outside professional has done one.
+
+## The vault
+
+1. Your Master Password and a random Secret Key go through **Argon2id** (64 MiB, 3 rounds) to make a key.
+2. That key unlocks a random 256-bit vault key, wrapped with **AES-256-GCM**, in `vault.header`.
+3. The vault key opens `vault.db`, one **SQLCipher** database. Titles, addresses, usernames and tags are encrypted too.
+
+The Secret Key is kept on the PC with Windows DPAPI, so on that PC you type only the Master Password. On a new PC you need
+both. A Master Password needs at least 12 characters and the top score of the zxcvbn estimator.
+
+Strongbox has no cryptography of its own. It uses the `argon2` and `aes-gcm` crates and SQLCipher.
+
+## While it runs
+
+- It locks after a time without use, when Windows locks or sleeps, and when you press Lock or quit.
+- A secret reaches the screen only when you press Reveal. Copying happens in Rust, not in the page.
+- The clipboard is cleared after a time, if it still holds that secret, and Windows clipboard history leaves it out.
+- Secret text and keys are wiped from memory after use where Strongbox controls the memory.
+- Windows is asked to keep the window out of screenshots and recordings.
+
+## Chrome extension
+
+- The extension talks to a second copy of `strongbox.exe`, which talks to the open app through a named pipe that only
+  your Windows user may open. Both ends must be the same program file.
+- It is connected once with a code from the app. The app stores only a hash of the connection token, inside the vault.
+- The **app**, not the extension, decides which site a login belongs to, using the Public Suffix List.
+- Only logins and payment cards can be asked for. There is no command for notes, API keys or backup codes.
+- It keeps no passwords itself, and nothing is filled until you pick it or approve it.
+
+## AI assistants
+
+- `strongbox.exe --mcp` is a small local MCP server with three tools: `sign_in`, `sign_up` and `fill_card`.
+- Each has its own switch, off by default, and every request needs a yes from you.
+- The answer is only that it worked or didn't. Usernames, passwords and card numbers are not in it. A form shown inside the
+  AI app does list account names, shortened, so that you can choose.
+- It never presses Pay and never sends a sign-up form.
+- Strongbox writes each request that reached you in an activity list the assistant can't change.
+- **Away time** lets requests you approve in the AI app work while the PC is locked. It's off by default and ends by itself.
+
+## What it can't protect against
+
+- **A program running as you.** While the vault is open, malware can read memory, press keys or replace files you can change.
+- **Your AI app.** If you approve inside it, its settings could answer for you. Approving in the Strongbox window is safer.
+  After a sign-in, the assistant can do what that account can do.
+- **A keylogger**, or someone who has both the Master Password and the Secret Key.
+- **Files you export.** A plain CSV export, a CSV you import and the Emergency Kit are readable until you delete them, and
+  deleting on an SSD may leave traces.
+- **SQLCipher's own memory.** It holds the vault key while the vault is open, and Strongbox can't wipe that itself.
+- **Old backups.** They open with the password from when they were made. Changing the vault key too, and deleting old
+  backups, solves that.
+- **Losing both keys.** There is no way back in.
+
+## Tests
+
+`src-tauri/tests` covers, among others: wrong and weak passwords, changed files, secrets readable on disk, interrupted password
+changes and restores, sites that look alike, and requests nobody approved. All test data is made up.
+
+Not tested yet: locking on real sleep, and a real payment page.
