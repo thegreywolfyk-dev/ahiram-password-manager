@@ -14,4 +14,4 @@ body:
     id: version
     attributes:
       label: Your Ahiram and Windows versions, if it matters
-      placeholder: Ahiram 0.2.0, Windows 11
+      placeholder: Ahiram 0.3.0, Windows 11

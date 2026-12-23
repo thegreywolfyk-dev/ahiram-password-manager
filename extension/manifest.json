@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Ahiram",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Fills the logins and cards saved in Ahiram on this PC.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnX0wAmC/93RyQg8WfjHKzJJ7tgMULat/+De4ahaSyF+9NwwEPgn6U/0UphE4sMJDhr2oitvR/qasIRvGUdzpMFxtW5mITm0RO2WFMFxeaIiZHKvmd/cHFXagH58G0oBmjSDg7gAarUocrIgjo2A+FZNK1xlQStTIklqxmGA/MkO820HfqKitTYRfHxzsAmYcrD8k8XOVkknRzY+D6+gzuWpTRkHSDiXMpxnkX8a6DUPJR5ViS0aF2c16vR/JFnOut8RsUR9EfwJ+srEyyECh/aUjtkPc7Kjyf28zqz9AyHpTALYHGJcFHTLQxh6sZRNRUPPsvfRntPxO8x2QGBeo/wIDAQAB",
   "minimum_chrome_version": "130",

@@ -783,7 +783,7 @@ function VaultApp({
         />
       )}
       {isTauri() && <AssistantAsks notify={notify} />}
-      {toast && <div className="toast">{toast}</div>}
+      <div className="toast-area" role="status">{toast && <div className="toast">{toast}</div>}</div>
     </div>
     </>
   );
@@ -858,7 +858,7 @@ function AssistantAsks({ notify }: { notify: (m: string) => void }) {
           </div>
         </div>
       )}
-      <p className="muted">{card ? "This fills in the card. It doesn't press Pay. Check the shop and the total yourself." : signup ? "Ahiram makes a strong password and saves it. Your AI assistant won't see it." : "Your AI assistant won't see your password, but it can use this account until you sign out."} If you didn't ask for this, don't allow it.</p>
+      <p className="muted">{card ? "This fills in the card. It doesn't press Pay. Check the shop and the total yourself. The card stays on the page, so an AI that controls your browser could read it." : signup ? "Ahiram makes a strong password and saves it. It stays in the form until that is sent, so an AI that controls your browser could read it." : "Ahiram doesn't tell the AI your password. It can use this account until you sign out."} If you didn't ask for this, don't allow it.</p>
     </Dialog>
   );
 }

@@ -28,6 +28,7 @@ right to share.
    browser extension and AI assistants can never reach notes, API keys or backup codes.
 5. Don't write your own cryptography. A new library needs a reason.
 6. Pin every GitHub Action to a full commit number.
+7. `main` takes a change only when the `tests-passed` check is green.
 
 ## Check it before you send it
 

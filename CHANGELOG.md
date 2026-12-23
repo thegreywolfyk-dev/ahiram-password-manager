@@ -1,7 +1,14 @@
 # Changes
 
-## Unreleased
+## 0.3.0, December 2026
 
+- **AI assistants:** you now approve requests in the Ahiram window. Approving in the AI app is a choice you make yourself. If you
+  had chosen it before, it stays.
+- **AI assistants:** the texts now say plainly that an AI which controls your browser could read what is filled in on a page.
+- **Locked by default:** Ahiram installs into `Program Files`, where nothing can change it without your yes. Uninstall 0.2.0 first.
+  Your vault stays.
+- Each release now has a public proof that GitHub built it from this code.
+- Messages such as "Copied" are read aloud by screen readers.
 - Ahiram is now open source, under the GNU General Public License, version 3. This covers 0.2.0 too.
 
 ## 0.2.0, December 2026

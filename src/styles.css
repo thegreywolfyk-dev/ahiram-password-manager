@@ -324,7 +324,8 @@ button.file-row svg { color: var(--accent); }
 .qs-panel:focus-within { border-color: var(--accent); }
 .qs-results { max-height: 384px; overflow: auto; }
 .qs-hint { padding: 8px 12px 4px; font-size: 12px; color: var(--muted); }
-.toast { position: fixed; right: 24px; bottom: 24px; z-index: 20; max-width: 360px; padding: 12px 16px; border-radius: 12px; background: var(--text); color: var(--bg); font-weight: 550; box-shadow: var(--shadow); animation: rise 160ms ease-out; }
+.toast-area { position: fixed; right: 24px; bottom: 24px; z-index: 20; }
+.toast { max-width: 360px; padding: 12px 16px; border-radius: 12px; background: var(--text); color: var(--bg); font-weight: 550; box-shadow: var(--shadow); animation: rise 160ms ease-out; }
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }

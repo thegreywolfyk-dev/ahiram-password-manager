@@ -46,7 +46,7 @@ export function AssistantPane({ notify }: { notify: (m: string) => void }) {
 
       <div className="card">
         <h3>What AI assistants may ask for</h3>
-        <p className="muted">You approve every request. An AI assistant never sees a password or card number, and it can't reach your secure notes, API keys or backup codes.</p>
+        <p className="muted">You approve every request. Ahiram never tells an AI assistant a password or card number, and it can't reach your secure notes, API keys or backup codes. But an AI that can see or control your browser could read what was filled in on the page.</p>
         <div className="switches">
           {KINDS.map(([kind, label, note]) => (
             <div key={kind}>
@@ -55,10 +55,10 @@ export function AssistantPane({ notify }: { notify: (m: string) => void }) {
             </div>
           ))}
         </div>
-        <Select<"chat" | "ahiram"> label="Where you approve" value={settings.in_chat ? "chat" : "ahiram"} options={[["chat", "In the AI app"], ["ahiram", "In the Ahiram window"]]} onChange={(place) => run(api.setAssistantWhere(place === "chat"))} />
+        <Select<"chat" | "ahiram"> label="Where you approve" value={settings.in_chat ? "chat" : "ahiram"} options={[["ahiram", "In the Ahiram window"], ["chat", "In the AI app"]]} onChange={(place) => run(api.setAssistantWhere(place === "chat"))} />
         <p className="muted">{settings.in_chat
           ? "The AI app shows you a form. Handier, but the app's own settings can be changed to answer it for you, so look at the activity below now and then. If no form can open, Ahiram asks here."
-          : "The safest choice. You have to be at this PC."}</p>
+          : "The safest choice: no AI app can answer for you. You have to be at this PC."}</p>
       </div>
 
       {settings.in_chat && (

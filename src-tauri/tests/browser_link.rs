@@ -319,6 +319,7 @@ fn each_switch_works_on_its_own_and_everything_is_written_down() {
     assert_eq!(page("card")["off"], true);
 
     // Answered in the AI app
+    vault.lock().set_value("assistant_where", Some("chat")).unwrap();
     let job = start("login")["job"].clone();
     page("login");
     assert!(browser.desk.request(&vault.lock()).unwrap().is_none(), "not asked twice, in two places");
@@ -365,10 +366,25 @@ fn each_switch_works_on_its_own_and_everything_is_written_down() {
 }
 
 #[test]
+fn the_ahiram_window_asks_unless_the_ai_app_was_chosen() {
+    let (_dir, vault, browser) = setup();
+    let token = connect(&browser);
+    vault.lock().set_value("assistant_login", Some("1")).unwrap();
+    assert!(!ahiram_lib::assistant::answers_in_chat(&vault.lock()).unwrap());
+
+    let job = assistant(&browser, "start", json!({ "kind": "login", "site": "example.com", "note": "x", "forms": true }))["job"].clone();
+    send(&browser, json!({ "cmd": "job", "kind": "login", "tab": 1, "url": "https://example.com", "host": "example.com", "password": true, "token": token }));
+    assert!(assistant(&browser, "wait", json!({ "job": job }))["ask"].is_null(), "the AI app gets no form");
+    assert!(!assistant(&browser, "answer", json!({ "job": job, "item": "x" }))["error"].is_null(), "and can't answer");
+    assert!(browser.desk.request(&vault.lock()).unwrap().is_some(), "the window asks");
+}
+
+#[test]
 fn a_new_account_is_saved_before_the_page_gets_its_password() {
     let (_dir, vault, browser) = setup();
     let token = connect(&browser);
     vault.lock().set_value("assistant_signup", Some("1")).unwrap();
+    vault.lock().set_value("assistant_where", Some("chat")).unwrap();
     let sign_up = |name: &str| {
         let job = assistant(&browser, "start", json!({ "kind": "signup", "site": "new.test", "note": "x", "username": "ai-said@example.com", "forms": true }))["job"].clone();
         let page = || send(&browser, json!({ "cmd": "job", "kind": "signup", "tab": 1, "url": "https://new.test", "host": "new.test", "password": true, "token": token }));
@@ -392,6 +408,7 @@ fn away_time_opens_ahiram_for_the_assistant_only() {
     let (_dir, vault, browser) = setup();
     let token = connect(&browser);
     vault.lock().set_value("assistant_login", Some("1")).unwrap();
+    vault.lock().set_value("assistant_where", Some("chat")).unwrap();
     let start = || assistant(&browser, "start", json!({ "kind": "login", "site": "example.com", "note": "x", "forms": true }));
     let page = || send(&browser, json!({ "cmd": "job", "kind": "login", "tab": 1, "url": "https://example.com", "host": "example.com", "password": true, "token": token }));
 
