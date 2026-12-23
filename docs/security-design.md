@@ -53,6 +53,9 @@ a public proof of that, which `gh attestation verify` checks. The installer has 
 ## What it can't protect against
 
 - **A program running as you.** While the vault is open, malware can read memory, press keys or replace files you can change.
+- **A program that changes where others look.** The program folder is locked, but Chrome and your AI app keep their own notes of
+  where to find Ahiram, and a program running as you can change those. It still can't open the vault that way, but Chrome could
+  then hand it what you type into a sign-in form to save.
 - **Your AI app.** If you choose to approve inside it, its settings, or a program that pretends to be it, could answer for you.
   After a sign-in, the assistant can do what that account can do.
 - **An AI that can see or control your browser.** Ahiram never tells it a password or card, but types them into the page, and

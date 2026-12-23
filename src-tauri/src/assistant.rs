@@ -736,7 +736,7 @@ impl<W: Write> Link<W> {
             "" => {}
             "locked" => {
                 let _ = ask_app(&json!({ "cmd": "show" }));
-                return Err("Ahiram is locked and is now on the screen of the person's PC. They have to unlock it there. If they are away, tell them it can wait, or that they can turn on away time in Ahiram before they leave. Never ask them for the password yourself.".into());
+                return Err("Ahiram is locked and is now on the screen of the person's PC. They have to unlock it there. If they are away, tell them it can wait, or that away time in Ahiram lets them approve in the AI app while they are out, if they chose that before they left. Never ask them for the password yourself.".into());
             }
             other => return Err(other.into()),
         }
