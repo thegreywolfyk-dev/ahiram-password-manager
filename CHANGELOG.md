@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Ahiram is now open source, under the GNU General Public License, version 3. This covers 0.2.0 too.
+
 ## 0.2.0, December 2026
 
 - **New name: Ahiram.** It was called Strongbox. Vaults, backups, Emergency Kits and the Chrome connection from before keep

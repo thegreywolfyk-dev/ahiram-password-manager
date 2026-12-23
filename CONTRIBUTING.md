@@ -15,8 +15,9 @@ the browser and for AI assistants. This is a one-person project, so an answer ca
 
 ## Before you write code
 
-Share the idea or open an issue first for anything bigger than a small fix. Ahiram is licensed
-for personal use only, and section 3 of the [LICENSE](LICENSE) covers changes you offer.
+Share the idea or open an issue first for anything bigger than a small fix. Ahiram is under
+the [GNU General Public License, version 3](LICENSE), and so is every change you offer. Offer only work that you have the
+right to share.
 
 ## Rules for a change
 
