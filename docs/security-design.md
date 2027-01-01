@@ -126,5 +126,7 @@ a public proof of that, which `gh attestation verify` checks. The installer has 
 `src-tauri/tests` covers, among others: wrong and weak passwords, changed files, secrets readable on disk, interrupted password
 changes and restores, sites that look alike, and requests nobody approved. All test data is made up.
 
-Not tested yet: locking on real sleep, a real payment page, and Windows Hello with a real face, fingerprint and security chip.
-The tests use a made-up signature for that, and a folder in place of a real USB stick.
+The automatic tests use a made-up signature for Windows Hello, and a folder in place of a USB stick. The real things were tried by
+hand on one PC in January 2027: a Windows PIN, a security chip and a USB stick, with a made-up vault.
+
+Not tested yet: locking on real sleep, a real payment page, and Windows Hello with a real face or fingerprint.
