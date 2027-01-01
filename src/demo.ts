@@ -226,6 +226,10 @@ export const demoApi = {
   }),
   unlock: async (): Promise<VaultStatus> => demoApi.status(),
   lock: async () => undefined,
+  helloStatus: async () => ({ available: true, enabled: false, message: "" }),
+  helloTurnOn: async () => undefined,
+  helloTurnOff: async () => undefined,
+  helloUnlock: async (): Promise<VaultStatus> => demoApi.status(),
   touch: async () => undefined,
   storedSecretKeyAvailable: async () => true,
   listItems: async (opts: { query?: string; category?: string; tag?: string; favoritesOnly?: boolean }) => {

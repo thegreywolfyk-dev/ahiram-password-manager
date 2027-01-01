@@ -20,6 +20,7 @@ mod finding_g;
 mod finding_recheck2_csv;
 mod finding_recheck2_restore;
 mod finding_recheck3_migrate;
+mod hello;
 mod recheck4_guards;
 mod recheck4_lock;
 mod recheck4_rekey;

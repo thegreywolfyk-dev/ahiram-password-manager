@@ -535,9 +535,10 @@ fn finding_8_trash_duplicate_merge_and_unreadable_items() {
     assert!(vault.get_item(&broken.id).is_err());
 }
 
-/// Finding 9: Windows Hello is removed so a DPAPI-wrapped DEK cannot bypass the Master Password.
+/// Finding 9: a DPAPI-wrapped DEK once bypassed the Master Password. Windows Hello is back with a key from the
+/// security chip (tests/hello.rs). It starts off, and the old file never returns.
 #[test]
-fn finding_9_windows_hello_is_removed() {
+fn finding_9_no_dpapi_wrapped_vault_key() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
     vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();

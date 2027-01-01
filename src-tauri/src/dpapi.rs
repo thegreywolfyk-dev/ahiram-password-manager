@@ -48,24 +48,24 @@ pub fn windows_dpapi_unprotect(data: &[u8]) -> AppResult<Vec<u8>> {
 }
 
 #[cfg(windows)]
-fn protect(data: &[u8]) -> AppResult<Vec<u8>> {
+pub(crate) fn protect(data: &[u8]) -> AppResult<Vec<u8>> {
     windows_dpapi_protect(data)
 }
 
 #[cfg(windows)]
-fn unprotect(data: &[u8]) -> AppResult<Vec<u8>> {
+pub(crate) fn unprotect(data: &[u8]) -> AppResult<Vec<u8>> {
     windows_dpapi_unprotect(data)
 }
 
 #[cfg(not(windows))]
-fn protect(data: &[u8]) -> AppResult<Vec<u8>> {
+pub(crate) fn protect(data: &[u8]) -> AppResult<Vec<u8>> {
     let mut out = b"PLAINTEST:".to_vec();
     out.extend_from_slice(data);
     Ok(out)
 }
 
 #[cfg(not(windows))]
-fn unprotect(data: &[u8]) -> AppResult<Vec<u8>> {
+pub(crate) fn unprotect(data: &[u8]) -> AppResult<Vec<u8>> {
     data.strip_prefix(b"PLAINTEST:")
         .map(|s| s.to_vec())
         .ok_or_else(|| AppError::msg("Could not unprotect local secret"))

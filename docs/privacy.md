@@ -1,6 +1,6 @@
 # Privacy policy
 
-For the Ahiram app for Windows and the Ahiram extension for Chrome. Last changed: 23 December 2026.
+For the Ahiram app for Windows and the Ahiram extension for Chrome. Last changed: 1 January 2027.
 
 **In short: everything stays on your PC. Nobody behind Ahiram receives any of your data.** There is no account, no server, no
 analytics, no advertising and no tracking.
@@ -28,6 +28,11 @@ Your logins, cards, API keys, notes, backup codes and settings, in one encrypted
 folders you choose. [How that works](security-design.md).
 
 Files you make yourself, such as a plain CSV export or the Emergency Kit, can be read by anyone who gets them.
+
+## Face and fingerprint
+
+Off until you turn it on. Windows checks your face, fingerprint or PIN on your PC. Ahiram never receives them, only an answer from
+the PC's security chip that opens the vault.
 
 ## AI assistants
 

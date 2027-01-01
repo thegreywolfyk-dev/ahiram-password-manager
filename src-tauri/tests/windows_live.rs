@@ -34,11 +34,14 @@ fn live_dpapi_protect_unprotect_round_trip() {
     println!("LIVE_DPAPI protect_bytes={} unprotect_ok=true", blob.len());
 }
 
+/// Asks the real Windows. A build machine has no Hello, so this only proves that asking works and that a no has a reason.
 #[test]
-fn windows_hello_is_removed_from_this_build() {
-    let hello_rs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/hello.rs");
-    assert!(!hello_rs.exists(), "Windows Hello source must be removed");
-    println!("LIVE_HELLO removed=true");
+fn windows_hello_check_answers() {
+    let answer = ahiram_lib::hello::check_pc();
+    println!("LIVE_HELLO ready={}", answer.is_ok());
+    if let Err(err) = answer {
+        assert!(!err.to_string().is_empty());
+    }
 }
 
 #[test]

@@ -29,6 +29,7 @@
 
 ## What it does
 
+- **Opens** with your Master Password, or with your face, fingerprint or Windows PIN if you turn that on
 - **Keeps** logins, payment cards, API keys, secure notes and backup codes in one encrypted file
 - **Sorts** logins into groups by itself, and lets you make your own
 - **Fills** logins and cards in Chrome, only on the site they were saved for
@@ -38,7 +39,7 @@
 - **Backs up** every day, encrypted, to one or two folders
 - **Imports** from Chrome, Edge, Apple Passwords and 1Password
 
-It opens with your Master Password and a Secret Key made on your PC. **If you lose both, nobody can open the vault.**
+The vault is locked with your Master Password and a Secret Key made on your PC. **If you lose both, nobody can open the vault.**
 
 <details>
 <summary>More pictures</summary>
