@@ -1,0 +1,242 @@
+//! A normal USB stick as an extra lock for the quick login in `hello.rs`.
+//!
+//! A real security key has a chip that never gives its secret away. A normal stick can only store files, and files can
+//! be copied. So the stick is never enough by itself: the signature from the PC's security chip, given after the
+//! Windows PIN, is needed too. Its secret is replaced at every use, and is tied to the stick's own serial number.
+
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::crypto;
+use crate::error::{AppError, AppResult};
+use crate::header;
+
+const FOLDER: &str = "Ahiram key";
+const VERSION: u32 = 1;
+const MAX_FILE: u64 = 1024;
+
+/// A USB stick that is plugged in now.
+#[derive(Debug, Clone)]
+pub struct Drive {
+    pub root: PathBuf,
+    pub label: String,
+    /// What the stick says about itself: maker, product and serial number.
+    pub hardware: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct StickFile {
+    version: u32,
+    count: u64,
+    secret_hex: String,
+}
+
+impl Drop for StickFile {
+    fn drop(&mut self) {
+        self.secret_hex.zeroize();
+    }
+}
+
+/// One secret, on one stick.
+pub struct StickSecret {
+    drive: Drive,
+    pub(crate) id: String,
+    pub(crate) count: u64,
+    secret: Zeroizing<Vec<u8>>,
+}
+
+pub fn new_id() -> String {
+    hex::encode(crypto::random_bytes(16))
+}
+
+/// Two files take turns, so that the old secret is still there if the stick is pulled out while the new one is written.
+fn file_path(drive: &Drive, id: &str, count: u64) -> PathBuf {
+    drive.root.join(FOLDER).join(format!("{id}-{}.key", count % 2))
+}
+
+fn read_file(path: &Path) -> Option<StickFile> {
+    let mut text = Zeroizing::new(String::new());
+    fs::File::open(path).ok()?.take(MAX_FILE).read_to_string(&mut text).ok()?;
+    serde_json::from_str(&text).ok().filter(|file: &StickFile| file.version == VERSION)
+}
+
+impl StickSecret {
+    pub fn new(drive: &Drive, id: &str, count: u64) -> Self {
+        Self { drive: drive.clone(), id: id.into(), count, secret: Zeroizing::new(crypto::random_bytes(32)) }
+    }
+
+    /// The secret that comes after this one, on the same stick.
+    pub(crate) fn following(&self) -> Self {
+        Self::new(&self.drive, &self.id, self.count.wrapping_add(1))
+    }
+
+    /// Always 64 bytes. The same files on another stick give something else.
+    pub(crate) fn key_part(&self) -> Zeroizing<Vec<u8>> {
+        Zeroizing::new([self.secret.as_slice(), Sha256::digest(self.drive.hardware.as_bytes()).as_slice()].concat())
+    }
+
+    pub fn write(&self) -> AppResult<()> {
+        let path = file_path(&self.drive, &self.id, self.count);
+        let text = Zeroizing::new(serde_json::to_vec(&StickFile {
+            version: VERSION,
+            count: self.count,
+            secret_hex: hex::encode(&*self.secret),
+        })?);
+        fs::create_dir_all(self.drive.root.join(FOLDER))
+            .map_err(AppError::from)
+            .and_then(|()| header::write_file_durable(&path, &text))
+            .map_err(|err| AppError::msg(format!("Ahiram couldn't write to the USB stick. {err}")))?;
+        let same = read_file(&path).and_then(|file| hex::decode(&file.secret_hex).ok()).is_some_and(|read| read == *self.secret);
+        same.then_some(()).ok_or_else(|| AppError::msg("The USB stick didn't keep what Ahiram wrote to it"))
+    }
+
+    /// Only once this one works for certain.
+    pub fn remove_older(&self) {
+        let _ = fs::remove_file(file_path(&self.drive, &self.id, self.count.wrapping_add(1)));
+    }
+}
+
+/// Every secret with this id on the sticks that are plugged in, the newest first.
+pub fn read(drives: &[Drive], id: &str) -> Vec<StickSecret> {
+    let mut found: Vec<StickSecret> = drives
+        .iter()
+        .flat_map(|drive| [0, 1].map(|turn| (drive, file_path(drive, id, turn))))
+        .filter_map(|(drive, path)| {
+            let file = read_file(&path)?;
+            let secret = Zeroizing::new(hex::decode(&file.secret_hex).ok()?);
+            (secret.len() == 32).then(|| StickSecret { drive: drive.clone(), id: id.into(), count: file.count, secret })
+        })
+        .collect();
+    found.sort_by_key(|secret| std::cmp::Reverse(secret.count));
+    found
+}
+
+pub fn forget(drives: &[Drive], id: &str) {
+    for drive in drives {
+        for turn in [0, 1] {
+            let _ = fs::remove_file(file_path(drive, id, turn));
+        }
+        let _ = fs::remove_dir(drive.root.join(FOLDER)); // only works when it is empty
+    }
+}
+
+/// The USB sticks that are plugged in. Can be slow, so never call this while holding the vault.
+pub fn drives() -> Vec<Drive> {
+    // For the automatic tests, whose machine has no stick. Not in the real app: only debug builds look at this.
+    #[cfg(debug_assertions)]
+    if let Ok(folder) = std::env::var("AHIRAM_PRETEND_STICK") {
+        let root = PathBuf::from(folder);
+        return if root.is_dir() { vec![Drive { root, label: "Trial stick".into(), hardware: "trial".into() }] } else { vec![] };
+    }
+    system::drives()
+}
+
+#[cfg(not(windows))]
+mod system {
+    pub fn drives() -> Vec<super::Drive> {
+        Vec::new()
+    }
+}
+
+#[cfg(windows)]
+mod system {
+    use super::Drive;
+    use std::mem::size_of;
+    use std::path::PathBuf;
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Storage::FileSystem::{
+        BusTypeUsb, CreateFileW, GetLogicalDrives, GetVolumeInformationW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        OPEN_EXISTING,
+    };
+    use windows::Win32::System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS, THREAD_ERROR_MODE};
+    use windows::Win32::System::Ioctl::{
+        PropertyStandardQuery, StorageDeviceProperty, IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY,
+    };
+    use windows::Win32::System::IO::DeviceIoControl;
+
+    struct Open(HANDLE);
+
+    impl Drop for Open {
+        fn drop(&mut self) {
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    /// Maker, product and serial number, if this is a USB drive. Asking needs no right to read the drive.
+    fn usb_hardware(letter: char) -> Option<String> {
+        let mut answer = [0u64; 256]; // u64, so that it is aligned for the struct
+        let size = size_of::<[u64; 256]>();
+        let mut got = 0u32;
+        unsafe {
+            let name = HSTRING::from(format!("\\\\.\\{letter}:"));
+            let share = FILE_SHARE_READ | FILE_SHARE_WRITE;
+            let drive = Open(CreateFileW(&name, 0, share, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None).ok()?);
+            let query = STORAGE_PROPERTY_QUERY { PropertyId: StorageDeviceProperty, QueryType: PropertyStandardQuery, ..Default::default() };
+            DeviceIoControl(
+                drive.0,
+                IOCTL_STORAGE_QUERY_PROPERTY,
+                Some(&query as *const _ as *const _),
+                size_of::<STORAGE_PROPERTY_QUERY>() as u32,
+                Some(answer.as_mut_ptr() as *mut _),
+                size as u32,
+                Some(&mut got),
+                None,
+            )
+            .ok()?;
+        }
+        let got = (got as usize).min(size);
+        if got < size_of::<STORAGE_DEVICE_DESCRIPTOR>() {
+            return None;
+        }
+        let about = unsafe { &*(answer.as_ptr() as *const STORAGE_DEVICE_DESCRIPTOR) };
+        if about.BusType != BusTypeUsb {
+            return None;
+        }
+        let bytes = unsafe { std::slice::from_raw_parts(answer.as_ptr() as *const u8, got) };
+        let text = |offset: u32| match offset as usize {
+            0 => String::new(),
+            start => {
+                let rest = bytes.get(start..).unwrap_or_default();
+                let end = rest.iter().position(|b| *b == 0).unwrap_or(rest.len());
+                String::from_utf8_lossy(&rest[..end]).trim().to_string()
+            }
+        };
+        Some([about.VendorIdOffset, about.ProductIdOffset, about.SerialNumberOffset].map(text).join("|"))
+    }
+
+    /// The name of the stick, or nothing if there is no readable disk in it.
+    fn label(root: &str) -> Option<String> {
+        let mut name = [0u16; 261];
+        unsafe { GetVolumeInformationW(&HSTRING::from(root), Some(&mut name), None, None, None, None).ok()? };
+        let end = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+        Some(String::from_utf16_lossy(&name[..end]))
+    }
+
+    pub fn drives() -> Vec<Drive> {
+        // Without this, Windows may show its own "no disk" message for an empty card reader.
+        let mut before = THREAD_ERROR_MODE(0);
+        let changed = unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, Some(&mut before)) }.is_ok();
+        let letters = unsafe { GetLogicalDrives() };
+        let found = ('A'..='Z')
+            .enumerate()
+            .filter(|(bit, _)| letters & (1 << bit) != 0)
+            .filter_map(|(_, letter)| {
+                let root = format!("{letter}:\\");
+                let hardware = usb_hardware(letter)?;
+                let name = label(&root)?;
+                let label = if name.is_empty() { format!("USB stick ({letter}:)") } else { format!("{name} ({letter}:)") };
+                Some(Drive { root: PathBuf::from(root), label, hardware })
+            })
+            .collect();
+        if changed {
+            let _ = unsafe { SetThreadErrorMode(before, None) };
+        }
+        found
+    }
+}

@@ -18,6 +18,7 @@ export interface VaultStatus {
   vault_id: string | null;
   hello_available: boolean;
   hello_enabled: boolean;
+  hello_needs_stick?: boolean;
   hello_requires_master_password: boolean;
   data_dir: string;
   test_version_banner: boolean;
@@ -289,6 +290,13 @@ export interface HelloStatus {
   available: boolean;
   enabled: boolean;
   message: string;
+  stick?: boolean;
+  stick_behind?: boolean;
+}
+
+export interface StickChoice {
+  root: string;
+  label: string;
 }
 
 export type SidebarView =

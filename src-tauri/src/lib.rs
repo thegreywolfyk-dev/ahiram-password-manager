@@ -25,6 +25,7 @@ pub mod paths;
 pub mod reports;
 pub mod session;
 pub mod sites;
+pub mod stick;
 pub mod totp;
 pub mod vault;
 pub mod watchtower;
@@ -152,6 +153,8 @@ pub fn run() {
             commands::hello_turn_on,
             commands::hello_turn_off,
             commands::hello_unlock,
+            commands::stick_list,
+            commands::stick_plugged_in,
             commands::touch_activity,
             commands::stored_secret_key_available,
             commands::list_items,

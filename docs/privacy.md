@@ -34,6 +34,11 @@ Files you make yourself, such as a plain CSV export or the Emergency Kit, can be
 Off until you turn it on. Windows checks your face, fingerprint or PIN on your PC. Ahiram never receives them, only an answer from
 the PC's security chip that opens the vault.
 
+## USB stick
+
+If you choose to use one as a key, Ahiram writes a small random code to it, and nothing about you. It reads the stick's maker and
+serial number for this and stores neither.
+
 ## AI assistants
 
 This is off until you turn it on. An AI app that you connect can then ask Ahiram to sign in, make an account or fill in a card.

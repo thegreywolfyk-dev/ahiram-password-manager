@@ -33,6 +33,7 @@ use crate::paths::{
     self, clear_saved_emergency_kit_path, cloud_sync_warning, local_settings_path,
     read_saved_emergency_kit_path, vault_db_path,
 };
+use crate::stick::StickSecret;
 use crate::totp;
 use crate::watchtower;
 
@@ -164,6 +165,7 @@ impl VaultService {
             vault_id,
             hello_available: false, // asking Windows takes time, see `hello_status`
             hello_enabled,
+            hello_needs_stick: hello_enabled && hello::stick_id(&self.data_dir).is_some(),
             hello_requires_master_password: hello_enabled && self.master_password_due(),
             data_dir: self.data_dir.display().to_string(),
             test_version_banner: TEST_VERSION_BANNER,
@@ -267,7 +269,7 @@ impl VaultService {
     /// Needs the Master Password, so that nobody at an open vault can add a way in for later.
     pub fn begin_hello_setup(&self, master_password: &str) -> AppResult<hello::Ticket> {
         self.verify_master_password(master_password)?;
-        Ok(hello::Ticket { key_name: hello::key_name(&self.data_dir), challenge: hello::new_challenge(), locks: self.locks })
+        Ok(hello::Ticket { key_name: hello::key_name(&self.data_dir), challenge: hello::new_challenge(), locks: self.locks, stick: Vec::new() })
     }
 
     pub fn finish_hello_setup(&mut self, ticket: &hello::Ticket, signature: &[u8]) -> AppResult<()> {
@@ -275,7 +277,7 @@ impl VaultService {
         self.not_locked_since(ticket)?;
         let mut header = header::read_header(&self.data_dir)?;
         let dek = self.dek.as_ref().ok_or(AppError::Locked)?;
-        hello::save(&self.data_dir, &header.vault_id, &ticket.challenge, signature, dek.key())?;
+        hello::save(&self.data_dir, &header.vault_id, &ticket.challenge, signature, ticket.stick.first(), dek.key())?;
         header.last_master_password_at = self.now();
         header::write_header_atomic(&self.data_dir, &header)?;
         self.touch();
@@ -287,15 +289,28 @@ impl VaultService {
         if self.master_password_due() {
             return Err(AppError::msg("Enter your Master Password this time. Ahiram asks for it every two weeks."));
         }
-        Ok(hello::Ticket { key_name: hello::key_name(&self.data_dir), challenge, locks: self.locks })
+        Ok(hello::Ticket { key_name: hello::key_name(&self.data_dir), challenge, locks: self.locks, stick: Vec::new() })
     }
 
     pub fn finish_hello_unlock(&mut self, ticket: &hello::Ticket, signature: &[u8]) -> AppResult<()> {
         self.not_locked_since(ticket)?;
         let header = header::read_header(&self.data_dir)?;
-        let dek = hello::open(&self.data_dir, &header.vault_id, signature)?;
+        let dek = hello::open(&self.data_dir, &header.vault_id, signature, &ticket.stick)?;
         check_verifier(&dek, &header.verifier_nonce()?, &header.verifier_ct()?)?;
         self.finish_unlock(dek, false)
+    }
+
+    /// Right after a stick opened the vault: the next secret for it. See `hello::renew_stick`.
+    pub fn renew_stick(&self, ticket: &hello::Ticket, signature: &[u8]) -> AppResult<Option<StickSecret>> {
+        self.require_unlocked()?;
+        self.not_locked_since(ticket)?;
+        let header = header::read_header(&self.data_dir)?;
+        hello::renew_stick(&self.data_dir, &header.vault_id, signature, &ticket.stick)
+    }
+
+    /// Also works when the vault was locked meanwhile, because it needs no key.
+    pub fn settle_stick(&self, fresh: &StickSecret) -> AppResult<()> {
+        hello::settle_stick(&self.data_dir, fresh)
     }
 
     pub fn turn_off_hello(&mut self) -> AppResult<()> {

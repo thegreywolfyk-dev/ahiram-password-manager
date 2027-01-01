@@ -29,7 +29,8 @@
 
 ## What it does
 
-- **Opens** with your Master Password, or with your face, fingerprint or Windows PIN if you turn that on
+- **Opens** with your Master Password, or with your face, fingerprint or Windows PIN if you turn that on.
+  A normal USB stick can be an extra lock
 - **Keeps** logins, payment cards, API keys, secure notes and backup codes in one encrypted file
 - **Sorts** logins into groups by itself, and lets you make your own
 - **Fills** logins and cards in Chrome, only on the site they were saved for

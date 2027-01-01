@@ -29,4 +29,5 @@ mod review_findings;
 mod security;
 mod smaller_things;
 mod windows_live;
+mod stick;
 mod window_fit;

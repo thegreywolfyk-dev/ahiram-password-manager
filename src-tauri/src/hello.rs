@@ -18,21 +18,43 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::crypto::{self, VaultKey};
 use crate::error::{AppError, AppResult};
 use crate::paths::hello_path;
+use crate::stick::{self, StickSecret};
 use crate::{dpapi, header};
 
 /// After this many days the Master Password is needed once.
 pub const MASTER_PASSWORD_DAYS: i64 = 14;
 const VERSION: u32 = 1;
+/// An older Ahiram that knows nothing about sticks must refuse the file, and not guess.
+const VERSION_WITH_STICK: u32 = 2;
 const KEY_LABEL: &[u8] = b"ahiram-hello-key-v1";
+const STICK_KEY_LABEL: &[u8] = b"ahiram-hello-stick-key-v1";
 
 /// What is kept on disk, and that only encrypted for this Windows user (DPAPI).
 #[derive(Serialize, Deserialize)]
 struct HelloFile {
     version: u32,
     challenge_hex: String,
+    #[serde(flatten)]
+    now: Wrapped,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stick: Option<StickPart>,
+}
+
+/// The vault key, wrapped with what the chip signs and, if there is one, the secret on the stick.
+#[derive(Clone, Serialize, Deserialize)]
+struct Wrapped {
     salt_hex: String,
     nonce_hex: String,
     wrapped_dek_hex: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct StickPart {
+    id: String,
+    /// How often the secret was replaced. A stick that is behind holds an old copy.
+    count: u64,
+    /// The next secret, until it is certain that the stick has it. Both work until then.
+    next: Option<Wrapped>,
 }
 
 /// What has to be signed, and how often the vault had been locked when that was asked.
@@ -40,6 +62,8 @@ pub struct Ticket {
     pub key_name: String,
     pub challenge: Vec<u8>,
     pub(crate) locks: u64,
+    /// When setting up, the new secret. When opening, all that the plugged-in sticks have for this vault.
+    pub stick: Vec<StickSecret>,
 }
 
 /// The name of this vault's key in Windows. It depends on the folder, so a test vault can't replace the real one's key.
@@ -62,14 +86,20 @@ pub fn password_due(last_master_password_at: i64, now: i64) -> bool {
 }
 
 /// The one-step key derivation of NIST SP 800-56C, with HMAC-SHA256.
-fn key_from_signature(signature: &[u8], salt: &[u8]) -> AppResult<VaultKey> {
+fn key_from_signature(signature: &[u8], stick: Option<&StickSecret>, salt: &[u8]) -> AppResult<VaultKey> {
     if signature.len() < 32 {
         return Err(AppError::msg("Windows Hello gave no usable answer"));
     }
     let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(salt).map_err(|_| AppError::msg("Invalid key length"))?;
     mac.update(&1u32.to_be_bytes());
     mac.update(signature);
-    mac.update(KEY_LABEL);
+    match stick {
+        Some(stick) => {
+            mac.update(&stick.key_part());
+            mac.update(STICK_KEY_LABEL);
+        }
+        None => mac.update(KEY_LABEL),
+    }
     let mut out = mac.finalize().into_bytes();
     let key = VaultKey::from_slice(&out);
     out.as_mut_slice().zeroize();
@@ -81,18 +111,24 @@ fn bound_to(vault_id: &str, challenge: &[u8]) -> Vec<u8> {
     [b"ahiram-hello-wrap-v1".as_slice(), challenge, vault_id.as_bytes()].concat()
 }
 
-pub fn save(data_dir: &Path, vault_id: &str, challenge: &[u8], signature: &[u8], dek: &VaultKey) -> AppResult<()> {
+fn wrap(vault_id: &str, challenge: &[u8], signature: &[u8], stick: Option<&StickSecret>, dek: &VaultKey) -> AppResult<Wrapped> {
     let salt = crypto::random_bytes(32);
-    let key = key_from_signature(signature, &salt)?;
+    let key = key_from_signature(signature, stick, &salt)?;
     let (nonce, wrapped) = crypto::encrypt(&key, &dek.0, &bound_to(vault_id, challenge))?;
-    let file = HelloFile {
-        version: VERSION,
+    Ok(Wrapped { salt_hex: hex::encode(salt), nonce_hex: hex::encode(nonce), wrapped_dek_hex: hex::encode(wrapped) })
+}
+
+fn store(data_dir: &Path, file: &HelloFile) -> AppResult<()> {
+    header::write_file_durable(&hello_path(data_dir), &dpapi::protect(&serde_json::to_vec(file)?)?)
+}
+
+pub fn save(data_dir: &Path, vault_id: &str, challenge: &[u8], signature: &[u8], stick: Option<&StickSecret>, dek: &VaultKey) -> AppResult<()> {
+    store(data_dir, &HelloFile {
+        version: if stick.is_some() { VERSION_WITH_STICK } else { VERSION },
         challenge_hex: hex::encode(challenge),
-        salt_hex: hex::encode(salt),
-        nonce_hex: hex::encode(nonce),
-        wrapped_dek_hex: hex::encode(wrapped),
-    };
-    header::write_file_durable(&hello_path(data_dir), &dpapi::protect(&serde_json::to_vec(&file)?)?)
+        now: wrap(vault_id, challenge, signature, stick, dek)?,
+        stick: stick.map(|s| StickPart { id: s.id.clone(), count: s.count, next: None }),
+    })
 }
 
 fn damaged() -> AppError {
@@ -103,7 +139,7 @@ fn load(data_dir: &Path) -> AppResult<HelloFile> {
     let blob = fs::read(hello_path(data_dir)).map_err(|_| AppError::msg("Windows Hello is not turned on for this vault"))?;
     let plain = dpapi::unprotect(&blob).map_err(|_| damaged())?;
     let file: HelloFile = serde_json::from_slice(&plain).map_err(|_| damaged())?;
-    if file.version != VERSION {
+    if file.version != if file.stick.is_some() { VERSION_WITH_STICK } else { VERSION } {
         return Err(damaged());
     }
     Ok(file)
@@ -113,15 +149,93 @@ pub fn challenge(data_dir: &Path) -> AppResult<Vec<u8>> {
     hex::decode(load(data_dir)?.challenge_hex).map_err(|_| damaged())
 }
 
-pub fn open(data_dir: &Path, vault_id: &str, signature: &[u8]) -> AppResult<VaultKey> {
-    let file = load(data_dir)?;
+/// Which stick this vault asks for, if it asks for one.
+pub fn stick_id(data_dir: &Path) -> Option<String> {
+    load(data_dir).ok()?.stick.map(|stick| stick.id)
+}
+
+/// The stick was pulled out before it got its new secret, so the one before it still works too.
+pub fn stick_is_behind(data_dir: &Path) -> bool {
+    load(data_dir).ok().and_then(|file| file.stick).is_some_and(|stick| stick.next.is_some())
+}
+
+/// Adds what the plugged-in sticks have for this vault. Done before Windows asks, so that nobody types a PIN for nothing.
+pub fn find_stick(ticket: &mut Ticket, id: Option<&str>, drives: &[stick::Drive]) -> AppResult<()> {
+    if let Some(id) = id {
+        ticket.stick = stick::read(drives, id);
+        if ticket.stick.is_empty() {
+            return Err(AppError::msg("Plug in your USB stick, or use your Master Password."));
+        }
+    }
+    Ok(())
+}
+
+fn unwrap(wrapped: &Wrapped, bound: &[u8], signature: &[u8], stick: Option<&StickSecret>) -> AppResult<Option<VaultKey>> {
     let part = |text: &str| hex::decode(text).map_err(|_| damaged());
-    let key = key_from_signature(signature, &part(&file.salt_hex)?)?;
-    let bound = bound_to(vault_id, &part(&file.challenge_hex)?);
-    let plain = crypto::decrypt(&key, &part(&file.nonce_hex)?, &part(&file.wrapped_dek_hex)?, &bound)
-        .map(Zeroizing::new)
-        .map_err(|_| AppError::msg("Windows Hello couldn't open this vault. Use your Master Password, then turn Windows Hello off and on again in Settings."))?;
-    VaultKey::from_slice(&plain)
+    let key = key_from_signature(signature, stick, &part(&wrapped.salt_hex)?)?;
+    match crypto::decrypt(&key, &part(&wrapped.nonce_hex)?, &part(&wrapped.wrapped_dek_hex)?, bound).map(Zeroizing::new) {
+        Ok(plain) => VaultKey::from_slice(&plain).map(Some),
+        Err(_) => Ok(None),
+    }
+}
+
+pub fn open(data_dir: &Path, vault_id: &str, signature: &[u8], sticks: &[StickSecret]) -> AppResult<VaultKey> {
+    let file = load(data_dir)?;
+    let bound = bound_to(vault_id, &hex::decode(&file.challenge_hex).map_err(|_| damaged())?);
+    let Some(part) = &file.stick else {
+        return unwrap(&file.now, &bound, signature, None)?.ok_or_else(|| {
+            AppError::msg("Windows Hello couldn't open this vault. Use your Master Password, then turn Windows Hello off and on again in Settings.")
+        });
+    };
+    if let Some((_, _, dek)) = match_stick(&file.now, part, &bound, signature, sticks)? {
+        return Ok(dek);
+    }
+    let newest = sticks.iter().filter(|s| s.id == part.id).map(|s| s.count).max();
+    Err(AppError::msg(match newest {
+        None => "Plug in your USB stick, or use your Master Password.",
+        Some(count) if count < part.count => {
+            "This USB stick holds an old code. Someone may have used a copy of it, unless you put old files back on it yourself. Use your Master Password, then turn Windows Hello off in Settings and set the stick up again."
+        }
+        Some(_) => "This USB stick doesn't open the vault. It may be a copy. Use your Master Password, then set the stick up again in Settings.",
+    }))
+}
+
+/// The secret that works, what it unwrapped, and the vault key.
+fn match_stick<'a>(now: &'a Wrapped, part: &'a StickPart, bound: &[u8], signature: &[u8], sticks: &'a [StickSecret]) -> AppResult<Option<(&'a StickSecret, &'a Wrapped, VaultKey)>> {
+    for stick in sticks.iter().filter(|s| s.id == part.id) {
+        for wrapped in part.next.iter().chain([now]) {
+            if let Some(dek) = unwrap(wrapped, bound, signature, Some(stick))? {
+                return Ok(Some((stick, wrapped, dek)));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// After the vault was opened with a stick: prepares a new secret for it. The old one keeps working until `settle_stick`,
+/// so pulling the stick out at any moment is fine. Write the answer to the stick without holding the vault.
+pub fn renew_stick(data_dir: &Path, vault_id: &str, signature: &[u8], sticks: &[StickSecret]) -> AppResult<Option<StickSecret>> {
+    let file = load(data_dir)?;
+    let Some(part) = &file.stick else { return Ok(None) };
+    let challenge = hex::decode(&file.challenge_hex).map_err(|_| damaged())?;
+    let Some((used, wrapped, dek)) = match_stick(&file.now, part, &bound_to(vault_id, &challenge), signature, sticks)? else {
+        return Ok(None);
+    };
+    let fresh = used.following();
+    let next = Some(wrap(vault_id, &challenge, signature, Some(&fresh), &dek)?);
+    let stick = Some(StickPart { id: part.id.clone(), count: used.count, next });
+    store(data_dir, &HelloFile { version: file.version, challenge_hex: file.challenge_hex.clone(), now: wrapped.clone(), stick })?;
+    Ok(Some(fresh))
+}
+
+/// The stick has its new secret, so the old one stops working, and every copy of it too.
+pub fn settle_stick(data_dir: &Path, fresh: &StickSecret) -> AppResult<()> {
+    let mut file = load(data_dir)?;
+    let Some(part) = file.stick.as_mut().filter(|p| p.id == fresh.id && p.count.wrapping_add(1) == fresh.count) else { return Ok(()) };
+    let Some(next) = part.next.take() else { return Ok(()) };
+    part.count = fresh.count;
+    file.now = next;
+    store(data_dir, &file)
 }
 
 /// Turns it off: the file goes first, then the key in Windows, so that an old copy of the file is useless too.
