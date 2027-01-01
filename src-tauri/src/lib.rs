@@ -13,6 +13,7 @@ pub mod export;
 pub mod files;
 pub mod generator;
 pub mod header;
+pub mod hello;
 pub mod dpapi;
 pub mod import;
 pub mod migrate;
@@ -147,6 +148,10 @@ pub fn run() {
             commands::create_vault,
             commands::unlock_vault,
             commands::lock_vault,
+            commands::hello_status,
+            commands::hello_turn_on,
+            commands::hello_turn_off,
+            commands::hello_unlock,
             commands::touch_activity,
             commands::stored_secret_key_available,
             commands::list_items,

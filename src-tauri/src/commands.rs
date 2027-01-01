@@ -13,6 +13,7 @@ use crate::browser::{Browser, ChromeStatus};
 use crate::assistant::Kind;
 use crate::error::{AppError, AppResult};
 use crate::generator;
+use crate::hello;
 use crate::models::*;
 use crate::vault::{delete_plaintext_csv, SharedVault};
 
@@ -38,6 +39,39 @@ pub fn unlock_vault(state: State<AppState>, master_password: String, secret_key:
     let mut vault = state.vault.lock();
     vault.unlock(&master_password, secret_key.as_ref().map(|value| value.as_str()))?;
     vault.status()
+}
+
+/// Whether this PC can open the vault with a face, fingerprint or PIN, and whether that is on.
+#[tauri::command(async)]
+pub fn hello_status(state: State<AppState>) -> AppResult<HelloStatus> {
+    let enabled = hello::is_on(&state.vault.lock().data_dir);
+    let ready = hello::check_pc();
+    Ok(HelloStatus { available: ready.is_ok(), enabled, message: ready.err().map(|err| err.to_string()).unwrap_or_default() })
+}
+
+// The next two wait for the person, so they must not hold the vault meanwhile: it still has to lock by itself.
+#[tauri::command(async)]
+pub fn hello_turn_on(state: State<AppState>, master_password: String) -> AppResult<()> {
+    let master_password = Zeroizing::new(master_password);
+    hello::check_pc()?;
+    let ticket = state.vault.lock().begin_hello_setup(&master_password)?;
+    hello::create_key(&ticket.key_name)?;
+    let signature = hello::sign(&ticket.key_name, &ticket.challenge)?;
+    state.vault.lock().finish_hello_setup(&ticket, &signature)
+}
+
+#[tauri::command(async)]
+pub fn hello_unlock(state: State<AppState>) -> AppResult<VaultStatus> {
+    let ticket = state.vault.lock().begin_hello_unlock()?;
+    let signature = hello::sign(&ticket.key_name, &ticket.challenge)?;
+    let mut vault = state.vault.lock();
+    vault.finish_hello_unlock(&ticket, &signature)?;
+    vault.status()
+}
+
+#[tauri::command]
+pub fn hello_turn_off(state: State<AppState>) -> AppResult<()> {
+    state.vault.lock().turn_off_hello()
 }
 
 #[tauri::command]

@@ -57,6 +57,12 @@ pub fn secret_key_path(dir: &Path) -> PathBuf {
     dir.join("secret_key.dpapi")
 }
 
+/// What opens the vault with Windows Hello. See `hello.rs`.
+pub fn hello_path(dir: &Path) -> PathBuf {
+    dir.join("hello.key")
+}
+
+/// From an early version, where no Hello was needed to read it. Only ever deleted.
 pub fn hello_key_path(dir: &Path) -> PathBuf {
     dir.join("hello_dek.dpapi")
 }

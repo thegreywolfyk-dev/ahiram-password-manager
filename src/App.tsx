@@ -19,6 +19,7 @@ import {
   type CreateVaultResult,
   type DuplicatePolicy,
   type GeneratorOptions,
+  type HelloStatus,
   type ImportPreview,
   type ItemDetailView,
   type ItemEditView,
@@ -355,12 +356,14 @@ function UnlockScreen({ status, restoreError, onUnlocked }: { status: VaultStatu
   }
 
   const showSecret = needSecret || differentSecret;
+  const withHello = status.hello_enabled && !status.hello_requires_master_password;
 
-  async function unlock() {
+  async function unlock(hello = false) {
     setBusy(true);
     setError("");
     try {
-      await api.unlock(password, showSecret ? secretKey : undefined);
+      if (hello) await api.helloUnlock();
+      else await api.unlock(password, showSecret ? secretKey : undefined);
       await onUnlocked();
     } catch (e) {
       setError(String(e));
@@ -386,7 +389,9 @@ function UnlockScreen({ status, restoreError, onUnlocked }: { status: VaultStatu
         {status.restore_recovery_notice && <div className="notice">{status.restore_recovery_notice}</div>}
         {restoreError && <div className="error">{restoreError}</div>}
         {error && <div className="error">{error}</div>}
-        <button disabled={busy} onClick={unlock}>{busy ? "Unlocking…" : "Unlock"}</button>
+        {status.hello_enabled && !withHello && <p className="muted">Ahiram asks for your Master Password every two weeks, so that you don't forget it. After that, Windows Hello works again.</p>}
+        <button disabled={busy} onClick={() => unlock()}>{busy ? "Unlocking…" : "Unlock"}</button>
+        {withHello && <button className="ghost" type="button" disabled={busy} onClick={() => unlock(true)}>Use face, fingerprint or PIN</button>}
         <button className="ghost" type="button" onClick={() => setRestoring(true)}>Restore from backup</button>
         <button className="quiet" type="button" onClick={() => api.quit()}>Quit Ahiram</button>
       </div>
@@ -1472,6 +1477,7 @@ function SettingsPane({
   const [health, setHealth] = useState<BackupHealth | null>(null);
   const [totpWarning, setTotpWarning] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [passwordChanges, setPasswordChanges] = useState(0);
 
   const reload = useCallback(async () => {
     const fresh = await api.getSettings();
@@ -1608,9 +1614,10 @@ function SettingsPane({
       )}
       </div>
 
+      <HelloSettings key={`hello-${passwordChanges}`} notify={notify} />
       {isTauri() && <ChromeSettings notify={notify} />}
       <EmergencyKitSettings notify={notify} />
-      <PasswordChangeForm notify={notify} />
+      <PasswordChangeForm notify={notify} onChanged={() => setPasswordChanges((n) => n + 1)} />
 
       <div className="card">
         <h3>About this vault</h3>
@@ -1627,6 +1634,56 @@ function FolderField({ label, value, placeholder, onChange }: { label: string; v
     <div className="row fill bottom">
       <label>{label}<input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} /></label>
       <button className="ghost" type="button" aria-label={`Choose ${label.toLowerCase()}`} onClick={async () => { const folder = await open({ directory: true, title: label }); if (folder) onChange(folder); }}>Choose…</button>
+    </div>
+  );
+}
+
+function HelloSettings({ notify }: { notify: (m: string) => void }) {
+  const [hello, setHello] = useState<HelloStatus | null>(null);
+  const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const reload = useCallback(() => api.helloStatus().then(setHello), []);
+  useEffect(() => { reload().catch((e) => setError(String(e))); }, [reload]);
+
+  async function run(step: () => Promise<void>, done: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await step();
+      setPassword("");
+      setShow(false);
+      await reload();
+      notify(done);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h3>Face, fingerprint or PIN</h3>
+      {hello?.enabled ? (
+        <>
+          <p className="muted">Windows Hello is on for this vault. Your Master Password always works too, and Ahiram asks for it every two weeks.</p>
+          <div className="row"><button className="ghost" disabled={busy} onClick={() => run(api.helloTurnOff, "Windows Hello is off for this vault")}>Turn off Windows Hello</button></div>
+        </>
+      ) : hello?.available ? (
+        <>
+          <p className="muted">Open Ahiram with Windows Hello. Windows checks your face or fingerprint on this PC and never shows it to Ahiram. The key stays in this PC's security chip.</p>
+          <div className="notice">Windows always accepts your Windows PIN too. Anyone who knows it, or whose face or fingerprint is saved in your Windows account, could then open this vault.</div>
+          <PasswordField label="Master Password to turn this on" value={password} onChange={setPassword} show={show} onShow={setShow} />
+          <div className="row"><button disabled={busy || !password} onClick={() => run(() => api.helloTurnOn(password), "Windows Hello is on for this vault")}>{busy ? "Waiting for Windows…" : "Turn on Windows Hello"}</button></div>
+          <p className="muted">Windows asks twice: once to make the key and once to try it.</p>
+        </>
+      ) : (
+        <p className="muted">{hello ? hello.message : "Checking this PC…"}</p>
+      )}
+      {error && <div className="error">{error}</div>}
     </div>
   );
 }
@@ -1781,7 +1838,7 @@ function EmergencyKitSettings({ notify }: { notify: (m: string) => void }) {
   );
 }
 
-function PasswordChangeForm({ notify }: { notify: (m: string) => void }) {
+function PasswordChangeForm({ notify, onChanged }: { notify: (m: string) => void; onChanged: () => void }) {
   const [show, setShow] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -1823,6 +1880,7 @@ function PasswordChangeForm({ notify }: { notify: (m: string) => void }) {
       setConfirm("");
       setShow(false);
       setRotateVaultKey(false);
+      onChanged();
       notify(rotateVaultKey
         ? "Master Password changed and the vault key was replaced. Old backups still need the old password and old vault key."
         : "Master Password changed. The vault key was re-wrapped; items were not rewritten.");
@@ -1848,6 +1906,7 @@ function PasswordChangeForm({ notify }: { notify: (m: string) => void }) {
         <button onClick={submit}>Change Master Password</button>
         <button className="ghost" type="button" onClick={fillDiceware}>Generate 6-word passphrase</button>
       </div>
+      <p className="muted">A new Master Password turns Windows Hello off. You can turn it on again afterwards.</p>
       <p className="muted">Backups made before a Master Password change still open with the OLD Master Password.</p>
       <div className="row"><button className="ghost" onClick={() => api.refreshBackupsAfterPasswordChange().then(() => notify("Fresh backup created and old backups deleted")).catch((e) => setError(String(e)))}>
         Create fresh backup and delete old ones

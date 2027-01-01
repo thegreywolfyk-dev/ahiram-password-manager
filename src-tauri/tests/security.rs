@@ -459,13 +459,14 @@ fn item_detail_view_does_not_include_secret_values() {
 }
 
 #[test]
-fn windows_hello_unlock_is_removed() {
+fn windows_hello_starts_off() {
     let dir = tempfile::tempdir().unwrap();
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
     vault.create_vault("Copper-Meadow-Lantern-91-TEST").unwrap();
     let status = vault.status().unwrap();
     assert!(!status.hello_available);
     assert!(!status.hello_enabled);
+    assert!(!dir.path().join("hello.key").exists());
     assert!(!dir.path().join("hello_dek.dpapi").exists());
 }
 

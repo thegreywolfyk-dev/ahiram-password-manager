@@ -1,7 +1,10 @@
 # Changes
 
-## Unreleased
+## 0.4.0, January 2027
 
+- **Open Ahiram with your face, fingerprint or Windows PIN**, through Windows Hello. It's off until you turn it on in
+  **Settings / Backup**, and it needs a PC with a security chip (TPM 2.0). The Master Password always keeps working.
+  [How it is protected](docs/security-design.md#face-fingerprint-or-windows-pin).
 - Chrome: the toolbar button tells people who don't have the Ahiram app yet where to get it.
 - Chrome: everything is ready for a second copy of the extension, from the Chrome Web Store.
 - A [privacy policy](docs/privacy.md).

@@ -21,6 +21,24 @@ both. A Master Password needs at least 12 characters and the top score of the zx
 
 Ahiram has no cryptography of its own. It uses the `argon2` and `aes-gcm` crates and SQLCipher.
 
+## Face, fingerprint or Windows PIN
+
+This is off until you turn it on with your Master Password. The Master Password keeps working always.
+
+- Windows Hello checks your face or fingerprint. Ahiram never sees them, and nothing about them leaves the PC.
+- A bare "yes" from Windows would be easy to fake, so Ahiram doesn't use one. Windows makes a private key and uses it only after
+  Hello says yes. Its signature over a random challenge becomes the key (HMAC-SHA256) that unwraps the vault key
+  (AES-256-GCM). The file `hello.key` holds the challenge and the wrapped key, and is encrypted with DPAPI too. Reading it, as
+  you or from a stolen disk, isn't enough.
+- It needs a security chip (TPM 2.0), because without one a stolen disk would allow guessing the PIN without limit. Ahiram checks
+  that the PC has the chip. Windows decides where it puts the key, and its documentation says it uses the chip when there is one.
+- The Master Password is asked for every 14 days. That is a reminder, so that you don't forget it, not a defence.
+- A new Master Password, restoring a backup or turning it off deletes the file and the key. Backups never contain them.
+- An answer doesn't count if the PC slept or was locked while Windows was asking.
+
+Windows lets you use the PIN instead of your face. So **anyone who knows your Windows PIN, or has a face or fingerprint saved in
+your Windows account, could open the vault** on your PC. If others know that PIN, leave this off.
+
 ## The program itself
 
 The installer puts Ahiram into `Program Files`. Windows lets only administrators change files there, so a program that runs as
@@ -73,6 +91,8 @@ a public proof of that, which `gh attestation verify` checks. The installer has 
 - **An AI that can see or control your browser.** Ahiram never tells it a password or card, but types them into the page, and
   it could read them there. The dots stop one that only looks at the screen, not one that reads the page's code or can run
   scripts in it. New passwords and cards stay in the form until you or the assistant send it.
+- **A fake question.** With Windows Hello on, a program running as you can also make Windows ask for your face. If you say yes to a
+  question you didn't start, that program could open the vault.
 - **A keylogger**, or someone who has both the Master Password and the Secret Key.
 - **Files you export.** A plain CSV export, a CSV you import and the Emergency Kit are readable until you delete them, and
   deleting on an SSD may leave traces.
@@ -86,4 +106,5 @@ a public proof of that, which `gh attestation verify` checks. The installer has 
 `src-tauri/tests` covers, among others: wrong and weak passwords, changed files, secrets readable on disk, interrupted password
 changes and restores, sites that look alike, and requests nobody approved. All test data is made up.
 
-Not tested yet: locking on real sleep, and a real payment page.
+Not tested yet: locking on real sleep, a real payment page, and Windows Hello with a real face, fingerprint and security chip.
+The tests use a made-up signature for that.

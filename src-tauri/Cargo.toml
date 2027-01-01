@@ -1,6 +1,6 @@
 [package]
 name = "ahiram"
-version = "0.3.0"
+version = "0.4.0"
 description = "Ahiram — offline-first personal password manager"
 authors = ["Ahiram"]
 license = "GPL-3.0-only"
@@ -72,9 +72,12 @@ windows = { version = "=0.58.0", features = [
   "Win32_System_Registry",
   "Win32_System_Threading",
   "Win32_Graphics_Gdi",
+  "Win32_System_TpmBaseServices",
+  "Security_Credentials",
+  "Storage_Streams",
   "Win32_UI_Shell",
-  "Security_Credentials_UI",
   "Foundation",
+  "Foundation_Collections",
 ] }
 
 # The versions that Tauri uses, to give its windows a web engine that keeps crash reports to itself.

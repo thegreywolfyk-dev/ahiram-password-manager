@@ -29,6 +29,11 @@ folders you choose. [How that works](security-design.md).
 
 Files you make yourself, such as a plain CSV export or the Emergency Kit, can be read by anyone who gets them.
 
+## Face and fingerprint
+
+Off until you turn it on. Windows checks your face, fingerprint or PIN on your PC. Ahiram never receives them, only an answer from
+the PC's security chip that opens the vault.
+
 ## AI assistants
 
 This is off until you turn it on. An AI app that you connect can then ask Ahiram to sign in, make an account or fill in a card.

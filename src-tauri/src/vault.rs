@@ -23,6 +23,7 @@ use crate::header::{
     self, VaultHeader, VAULT_FORMAT_VERSION,
 };
 use crate::dpapi;
+use crate::hello;
 use crate::import::{self, duplicate_key, ParsedImport};
 use crate::memprotect::LockedDek;
 use crate::models::*;
@@ -156,13 +157,14 @@ impl VaultService {
         } else {
             None
         };
+        let hello_enabled = initialized && hello::is_on(&self.data_dir);
         Ok(VaultStatus {
             initialized,
             locked: self.require_unlocked().is_err(),
             vault_id,
-            hello_available: false,
-            hello_enabled: false,
-            hello_requires_master_password: false,
+            hello_available: false, // asking Windows takes time, see `hello_status`
+            hello_enabled,
+            hello_requires_master_password: hello_enabled && self.master_password_due(),
             data_dir: self.data_dir.display().to_string(),
             test_version_banner: TEST_VERSION_BANNER,
             test_version_banner_text: TEST_VERSION_BANNER_TEXT.into(),
@@ -179,6 +181,7 @@ impl VaultService {
         if header::vault_artifacts_exist(&self.data_dir) {
             return Err(AppError::VaultExists);
         }
+        hello::forget(&self.data_dir)?; // left over from a vault that is gone
         let secret_key = generate_secret_key();
         let normalized = normalize_secret_key(&secret_key)?;
         let vault_id = vault_id_from_secret_key(&normalized);
@@ -253,6 +256,57 @@ impl VaultService {
         if let Some(value) = provided {
             let normalized = normalize_secret_key(&value)?;
             dpapi::store_secret_key(&self.data_dir, &format_secret_key(&normalized))?;
+        }
+        Ok(())
+    }
+
+    fn master_password_due(&self) -> bool {
+        header::read_header(&self.data_dir).map_or(true, |header| hello::password_due(header.last_master_password_at, self.now()))
+    }
+
+    /// Needs the Master Password, so that nobody at an open vault can add a way in for later.
+    pub fn begin_hello_setup(&self, master_password: &str) -> AppResult<hello::Ticket> {
+        self.verify_master_password(master_password)?;
+        Ok(hello::Ticket { key_name: hello::key_name(&self.data_dir), challenge: hello::new_challenge(), locks: self.locks })
+    }
+
+    pub fn finish_hello_setup(&mut self, ticket: &hello::Ticket, signature: &[u8]) -> AppResult<()> {
+        self.require_unlocked()?;
+        self.not_locked_since(ticket)?;
+        let mut header = header::read_header(&self.data_dir)?;
+        let dek = self.dek.as_ref().ok_or(AppError::Locked)?;
+        hello::save(&self.data_dir, &header.vault_id, &ticket.challenge, signature, dek.key())?;
+        header.last_master_password_at = self.now();
+        header::write_header_atomic(&self.data_dir, &header)?;
+        self.touch();
+        Ok(())
+    }
+
+    pub fn begin_hello_unlock(&self) -> AppResult<hello::Ticket> {
+        let challenge = hello::challenge(&self.data_dir)?;
+        if self.master_password_due() {
+            return Err(AppError::msg("Enter your Master Password this time. Ahiram asks for it every two weeks."));
+        }
+        Ok(hello::Ticket { key_name: hello::key_name(&self.data_dir), challenge, locks: self.locks })
+    }
+
+    pub fn finish_hello_unlock(&mut self, ticket: &hello::Ticket, signature: &[u8]) -> AppResult<()> {
+        self.not_locked_since(ticket)?;
+        let header = header::read_header(&self.data_dir)?;
+        let dek = hello::open(&self.data_dir, &header.vault_id, signature)?;
+        check_verifier(&dek, &header.verifier_nonce()?, &header.verifier_ct()?)?;
+        self.finish_unlock(dek, false)
+    }
+
+    pub fn turn_off_hello(&mut self) -> AppResult<()> {
+        self.require_unlocked()?;
+        hello::forget(&self.data_dir)
+    }
+
+    /// Windows can take minutes to answer. If the PC slept or was locked meanwhile, the answer no longer counts.
+    fn not_locked_since(&self, ticket: &hello::Ticket) -> AppResult<()> {
+        if self.locks != ticket.locks {
+            return Err(AppError::msg("Ahiram was locked in the meantime. Try again."));
         }
         Ok(())
     }
@@ -494,6 +548,9 @@ impl VaultService {
         header.verifier_ct_hex = hex::encode(verifier_ct);
         header.last_master_password_at = now_secs();
 
+        // A new Master Password closes every other way in, and does so first: if this fails, nothing has changed yet.
+        // Windows Hello can be turned on again.
+        hello::forget(&self.data_dir)?;
         if rotate_vault_key {
             return self.rotate_vault_key(&header, new_dek, interrupt);
         }
@@ -1301,6 +1358,8 @@ impl VaultService {
                 interrupt,
             )?
         };
+        // The restored vault may have another key, which the old file can't open anyway.
+        let _ = hello::forget(&self.data_dir);
         self.unlock(master_password, Some(secret_key))?;
         Ok(safety)
     }

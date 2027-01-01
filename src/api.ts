@@ -11,6 +11,7 @@ import type {
   EmergencyKitView,
   ExportResult,
   FolderView,
+  HelloStatus,
   DuplicatePolicy,
   GeneratorOptions,
   ImportCommitResult,
@@ -41,6 +42,10 @@ const native = {
   unlock: (masterPassword: string, secretKey?: string) =>
     invoke<VaultStatus>("unlock_vault", { masterPassword, secretKey: secretKey || null }),
   lock: () => invoke<void>("lock_vault"),
+  helloStatus: () => invoke<HelloStatus>("hello_status"),
+  helloTurnOn: (masterPassword: string) => invoke<void>("hello_turn_on", { masterPassword }),
+  helloTurnOff: () => invoke<void>("hello_turn_off"),
+  helloUnlock: () => invoke<VaultStatus>("hello_unlock"),
   touch: () => invoke<void>("touch_activity"),
   storedSecretKeyAvailable: () => invoke<boolean>("stored_secret_key_available"),
   listItems: (opts: {

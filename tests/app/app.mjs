@@ -27,7 +27,7 @@ const HELP = `window.T={
  text:()=>document.body.innerText, has:async(t,ms=8000)=>{const e=Date.now()+ms;while(Date.now()<e){if(document.body.innerText.includes(t))return true;await new Promise(r=>setTimeout(r,100))}return false},
  inv:(c,a)=>window.__TAURI_INTERNALS__.invoke(c,a), err:async(c,a)=>{try{await T.inv(c,a);return ''}catch(e){return String(e.message||e)}}};`;
 async function start() {
-  app = spawn(EXE, [], { env: { ...process.env, AHIRAM_DATA_DIR: DIR, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333 --remote-allow-origins=*", WEBVIEW2_USER_DATA_FOLDER: path.join(SHOTS, "..", "webview") }, stdio: "ignore" });
+  app = spawn(EXE, [], { env: { ...process.env, AHIRAM_DATA_DIR: DIR, AHIRAM_PRETEND_HELLO: "1", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333 --remote-allow-origins=*", WEBVIEW2_USER_DATA_FOLDER: path.join(SHOTS, "..", "webview") }, stdio: "ignore" });
   let page;
   for (let i = 0; i < 100 && !page; i++) { await sleep(300); try { page = (await (await fetch("http://127.0.0.1:9333/json")).json()).find((p) => p.type === "page"); } catch {} }
   if (!page) throw new Error("the window never opened");
@@ -125,9 +125,18 @@ try {
   await js("await T.set('Master Password','Wrong-Password-TRIAL');await T.click('Unlock')"); await sleep(2500);
   check("wrong Master Password refused", await js("return T.text().includes('Unlock vault')&&!!document.querySelector('.error')"), await js("return document.querySelector('.error')?.innerText"));
   await js(`await T.set('Master Password','${PW}');await T.click('Unlock')`); check("right Master Password unlocks", await js("return T.has('All Items',15000)"));
+  // Windows Hello, with a pretend answer because a build machine has no face
+  await js("await T.click('Settings / Backup');await T.has('Turn on Windows Hello')"); await shot("14-hello");
+  await js("await T.set('Master Password to turn this on','Wrong-Password-TRIAL');await T.click('Turn on Windows Hello')");
+  check("Hello needs the right Master Password", await js("return T.has('Wrong Master Password')"));
+  await js(`await T.set('Master Password to turn this on','${PW}');await T.click('Turn on Windows Hello')`);
+  check("Hello can be turned on", await js("return T.has('Windows Hello is on for this vault',15000)"));
+  await js("await T.click('Lock');await T.has('Unlock vault')"); await shot("15-hello-locked");
+  await js("await T.click('Use face, fingerprint or PIN')"); check("Hello opens the vault", await js("return T.has('All Items',15000)"));
   // Restore the backup
   await js(`await T.inv('restore_from_backup',{path:${safe(backup.path)},masterPassword:'${PW}',secretKey:'${key}'})`);
   check("restore brings the deleted item back", (await js("return (await T.inv('list_items',{query:'Trial login 2',category:null,tag:null,favoritesOnly:false})).length")) === 1);
+  check("a restore turns Hello off", !(await js("return (await T.inv('vault_status')).hello_enabled")));
   // Password change with a new vault key, then a sudden stop
   await js(`await T.inv('change_master_password',{currentPassword:'${PW}',newPassword:'${PW2}',secretKey:null,rotateVaultKey:true})`);
   check("item survives the key change", (await js(`return T.inv('reveal_secret',{id:'${mine.id}',field:'password'})`)) === pw1);
