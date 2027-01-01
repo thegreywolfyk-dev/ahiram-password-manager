@@ -161,6 +161,11 @@ try {
   await js("await T.click('Lock');await T.has('Unlock vault')"); await sleep(2500);
   check("after Lock it stays locked with the stick still in", await js("return T.text().includes('Unlock vault')"));
   await js("await T.click('Use USB stick')"); check("the button opens it with the stick already in", await js("return T.has('All Items',15000)"));
+  // Pressing the button before Ahiram noticed the plug-in must not make a later lock open again.
+  await move(STICK, STICK + "-out"); await js("await T.has('Unlock vault',3000)"); await sleep(1500); await move(STICK + "-out", STICK);
+  await js("document.querySelectorAll('button').forEach(b=>b.textContent.trim()==='Use USB stick'&&b.click());await T.has('All Items',15000);await new Promise(r=>setTimeout(r,1500));await T.click('Lock');await T.has('Unlock vault')"); await sleep(2500);
+  check("it also stays locked when the button was faster", await js("return T.text().includes('Unlock vault')"));
+  await js("await T.click('Use USB stick');await T.has('All Items',15000)");
   // Restore the backup
   await js(`await T.inv('restore_from_backup',{path:${safe(backup.path)},masterPassword:'${PW}',secretKey:'${key}'})`);
   check("restore brings the deleted item back", (await js("return (await T.inv('list_items',{query:'Trial login 2',category:null,tag:null,favoritesOnly:false})).length")) === 1);

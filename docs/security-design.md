@@ -60,7 +60,7 @@ stick with you, and don't leave it plugged in. Windows Hello is safer there, bec
 - If a copy was used before you, your own stick is the one that is refused, and Ahiram tells you that there may be a copy.
 - Ahiram looks about three times a second whether the stick is still there. Pulling it out also ends away time.
 - Only a stick that was out before counts as plugged in, and never while Windows is locked or just woke up. If it was in all along,
-  press "Use USB stick". Otherwise a lock would open again by itself.
+  press "Use USB stick". Otherwise a lock would open again by itself. Ahiram shows its window when a stick opens it.
 - The Master Password is asked for every 14 days. A new one, or restoring a backup, turns the stick off.
 - Lost it? Open the vault with your Master Password and turn the stick off in Settings. It then opens nothing.
 

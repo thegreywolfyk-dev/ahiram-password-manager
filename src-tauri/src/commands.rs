@@ -708,6 +708,8 @@ pub fn spawn_stick_watch(app: AppHandle, vault: Arc<SharedVault>) {
 
             let opened_with = vault.lock().opened_with();
             if let Some((locks, stick)) = opened_with {
+                // It may have been opened before the plug-in was noticed. After a lock that would look new.
+                plugs.forget();
                 // Asked twice, so that one hiccup of a stick doesn't lock.
                 if stick.is_still_there() {
                     continue;
@@ -734,7 +736,8 @@ pub fn spawn_stick_watch(app: AppHandle, vault: Arc<SharedVault>) {
                 continue;
             };
             let new = plugs.seen(!stick::read(&stick::drives(), &id).is_empty());
-            if new && app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true)) {
+            if new {
+                show_main_window(&app); // so that it never opens out of sight
                 let _ = app.emit("stick-plugged-in", ());
             }
         }
@@ -778,6 +781,9 @@ mod tests {
         plugs.seen(false);
         plugs.forget();
         assert!(!plugs.seen(true), "the vault was open in between");
+        plugs.seen(false);
+        plugs.forget();
+        assert!(!plugs.seen(true), "opened with the button before the plug-in was noticed, then locked");
         plugs.seen(false);
         plugs.ignore_for_now();
         assert!(!plugs.seen(true), "the PC just woke up");
