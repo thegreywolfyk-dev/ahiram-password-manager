@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.4.0, January 2027
 
 - **Open Ahiram with your face, fingerprint or Windows PIN**, through Windows Hello. It's off until you turn it on in
   **Settings / Backup**, and it needs a PC with a security chip (TPM 2.0). The Master Password always keeps working.
