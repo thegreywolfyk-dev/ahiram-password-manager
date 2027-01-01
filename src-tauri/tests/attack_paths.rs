@@ -75,3 +75,29 @@ fn nothing_outside_the_vault_says_where_the_emergency_kit_is() {
     vault.delete_emergency_kit_files().unwrap();
     assert!(!kit.exists() && vault.emergency_kit_path().as_os_str().is_empty());
 }
+
+#[test]
+fn deleting_old_backups_also_deletes_the_vault_copies_a_restore_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = VaultService::for_tests(dir.path().to_path_buf());
+    let created = vault.create_vault(MASTER).unwrap();
+    let backup = vault.create_backup(None).unwrap();
+    let kept = vault.restore_from_backup(backup.path.as_ref(), MASTER, &created.secret_key).unwrap().unwrap();
+    assert!(kept.join("vault.db").exists());
+
+    // These are not copies of this vault, so nobody asked to delete them.
+    let other = dir.path().join("replaced-vault-5");
+    fs::create_dir(&other).unwrap();
+    let mut header: Value = serde_json::from_slice(&fs::read(kept.join("vault.header")).unwrap()).unwrap();
+    header["vault_id"] = json!("A3-OTHER2");
+    fs::write(other.join("vault.header"), header.to_string()).unwrap();
+    let mine = dir.path().join("replaced-vault-mine");
+    fs::create_dir(&mine).unwrap();
+    fs::copy(kept.join("vault.header"), mine.join("vault.header")).unwrap();
+
+    vault.change_master_password(MASTER, "Silver-Harbor-Pencil-47-TEST", None).unwrap();
+    vault.refresh_backups_after_password_change().unwrap();
+    assert!(!kept.exists(), "it would still open with the old password");
+    assert!(other.exists() && mine.exists());
+    assert_eq!(vault.list_backups().unwrap().len(), 1);
+}

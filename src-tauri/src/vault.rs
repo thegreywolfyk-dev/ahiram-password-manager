@@ -1193,6 +1193,8 @@ impl VaultService {
         if !backup::paths_equal(&default_dir, &primary) {
             let _ = backup::delete_backups_except(&default_dir, Some(&keep));
         }
+        backup::delete_replaced_copies(&self.data_dir, &header::read_header(&self.data_dir)?.vault_id)
+            .map_err(|err| AppError::msg(format!("A fresh backup was made, but an old copy of the vault could not be deleted. {err}")))?;
         if !self.settings.backup_secondary_dir.trim().is_empty() {
             let secondary = PathBuf::from(self.settings.backup_secondary_dir.trim());
             if !secondary.exists() {

@@ -5,6 +5,7 @@
 - **Use a normal USB stick as a key.** Plug it in, give your Windows PIN, and Ahiram opens. Without the stick, the PIN opens
   nothing. The stick gets a new code every time, so an old copy of it stops working. Off until you choose a stick in
   **Settings / Backup**. [What it can and can't do](docs/security-design.md#usb-stick).
+- **Create fresh backup and delete old ones** now also deletes the copies of this vault that Ahiram kept when you restored a backup.
 
 ## 0.4.0, January 2027
 

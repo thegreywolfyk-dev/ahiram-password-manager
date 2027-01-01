@@ -24,6 +24,7 @@ const MONTH: i64 = 30 * DAY;
 const DAILY_KEEP: usize = 14;
 const MONTHLY_KEEP: usize = 6;
 const BACKUP_PREFIX: &str = "strongbox-backup-";
+const REPLACED_PREFIX: &str = "replaced-vault-";
 
 pub fn timestamp_name() -> String {
     timestamp_name_at(now_secs())
@@ -429,7 +430,7 @@ fn open_staged_vault(staging: &Path, master_password: &str, secret_key: &str) ->
 
 fn keep_safety_copy(data_dir: &Path) -> AppResult<PathBuf> {
     let stamp = timestamp_secs();
-    let dest = data_dir.join(format!("replaced-vault-{stamp}"));
+    let dest = data_dir.join(format!("{REPLACED_PREFIX}{stamp}"));
     fs::create_dir_all(&dest)?;
     for name in [
         "vault.db",
@@ -522,6 +523,26 @@ pub fn delete_backups_except(dir: &Path, keep_path: Option<&Path>) -> AppResult<
         let _ = fs::remove_file(path.with_extension("header"));
         let _ = fs::remove_file(path.with_extension("meta"));
         n += 1;
+    }
+    Ok(n)
+}
+
+/// A restore keeps the vault it replaced. Such a copy still opens with the password of that time, so it goes together
+/// with the old backups. Only copies of this same vault: another vault may have no other copy.
+pub fn delete_replaced_copies(data_dir: &Path, vault_id: &str) -> AppResult<usize> {
+    let mut n = 0;
+    for entry in fs::read_dir(data_dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let ours = name.to_str().and_then(|n| n.strip_prefix(REPLACED_PREFIX)).is_some_and(|stamp| stamp.parse::<u64>().is_ok());
+        if !ours || !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let header = fs::read(vault_header_path(&entry.path())).ok().and_then(|b| serde_json::from_slice::<VaultHeader>(&b).ok());
+        if header.is_some_and(|header| header.vault_id == vault_id) {
+            fs::remove_dir_all(entry.path())?;
+            n += 1;
+        }
     }
     Ok(n)
 }
