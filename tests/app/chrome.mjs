@@ -66,8 +66,10 @@ async function js(expression) {
 const reload = async () => { await js("window.old=1;setTimeout(()=>location.reload(),0)"); await until(() => js("return !window.old&&!!document.querySelector('.app-frame')&&!document.body.innerText.includes('Opening Ahiram')"), 20000); await sleep(400); };
 async function appShot(name) { const r = await send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(path.join(WORK, name + ".png"), Buffer.from(r.result.data, "base64")); }
 async function startApp() {
-  app = spawn(EXE, [], { env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333 --remote-allow-origins=*", WEBVIEW2_USER_DATA_FOLDER: path.join(WORK, "webview") }, stdio: "ignore" });
-  const mine = app; app.on("exit", (code, sig) => { if (app === mine) { console.log(`APP ENDED  code ${code} signal ${sig} at ${new Date().toLocaleTimeString()}`); setTimeout(() => { if (app === mine) { console.log("STOPPED  the app is gone, so the test cannot go on"); try { chrome?.kill(); server.close(); } catch {} process.exit(1); } }, 3000); } });
+  const words = fs.openSync(path.join(WORK, "app-errors.txt"), "w");
+  app = spawn(EXE, [], { env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333 --remote-allow-origins=*", WEBVIEW2_USER_DATA_FOLDER: path.join(WORK, "webview") }, stdio: ["ignore", "ignore", words] });
+  fs.closeSync(words);
+  const mine = app; app.on("exit", (code, sig) => { if (app === mine) { console.log(`APP ENDED  code ${code} signal ${sig} at ${new Date().toLocaleTimeString()}`); console.log(fs.readFileSync(path.join(WORK, "app-errors.txt"), "utf8").slice(-3000)); setTimeout(() => { if (app === mine) { console.log("STOPPED  the app is gone, so the test cannot go on"); try { chrome?.kill(); server.close(); } catch {} process.exit(1); } }, 3000); } });
   const target = await until(async () => (await (await fetch("http://127.0.0.1:9333/json")).json()).find((p) => p.type === "page"), 40000);
   ws = new WebSocket(target.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { const done = wait.get(d.id); if (typeof done === "function") done(d); wait.delete(d.id); } };

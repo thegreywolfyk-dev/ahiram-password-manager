@@ -48,6 +48,8 @@ impl WebEngine {
         use webview2_com::{CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler};
         use windows_core::{HSTRING, PCWSTR};
 
+        // The web engine needs this thread set up first. The window does the same, but only later. A second time is harmless.
+        unsafe { windows::Win32::System::Ole::OleInitialize(None) }?;
         std::fs::create_dir_all(folder)?;
         // Reports that an earlier version left behind.
         if let Ok(old) = std::fs::read_dir(folder.join("EBWebView").join("Crashpad").join("reports")) {
