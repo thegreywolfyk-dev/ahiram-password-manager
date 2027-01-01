@@ -36,6 +36,9 @@ const MAX_MESSAGE: usize = 1024 * 1024;
 const CODE_LETTERS: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTVWXYZ";
 const CODE_LIFE: Duration = Duration::from_secs(10 * 60);
 const CODE_TRIES: u8 = 5;
+/// Nobody signs in to this many different accounts in an hour, but a program that empties the vault would.
+const MANY: usize = 30;
+const MANY_IN: Duration = Duration::from_secs(60 * 60);
 
 struct Pairing {
     code: String,
@@ -65,7 +68,37 @@ pub struct Browser {
     vault: Arc<SharedVault>,
     pairing: Mutex<Option<Pairing>>,
     tell: Box<dyn Fn(Tell) + Send + Sync>,
+    given: Mutex<Given>,
     pub desk: Desk,
+}
+
+/// Which logins and cards Chrome got lately, to notice when something takes them all.
+#[derive(Default)]
+struct Given {
+    items: Vec<(String, Instant)>,
+    /// The vault's lock count when Chrome was stopped. Unlocking again with the Master Password ends that.
+    stopped: Option<u64>,
+}
+
+impl Given {
+    /// Whether this one may still go out, and whether the person should be told that it stopped just now.
+    fn allow(&mut self, id: &str, locks: u64) -> (bool, bool) {
+        if self.stopped.is_some_and(|at| at != locks) {
+            *self = Given::default();
+        }
+        if self.stopped.is_some() {
+            return (false, false);
+        }
+        self.items.retain(|(_, at)| at.elapsed() < MANY_IN);
+        if !self.items.iter().any(|(item, _)| item == id) {
+            if self.items.len() >= MANY {
+                self.stopped = Some(locks);
+                return (false, true);
+            }
+            self.items.push((id.into(), Instant::now()));
+        }
+        (true, false)
+    }
 }
 
 fn hash(token: &str) -> String {
@@ -97,7 +130,7 @@ fn names(items: &[VaultItem]) -> Value {
 
 impl Browser {
     pub fn new(vault: Arc<SharedVault>, tell: impl Fn(Tell) + Send + Sync + 'static) -> Self {
-        Self { vault, pairing: Mutex::new(None), tell: Box::new(tell), desk: Desk::default() }
+        Self { vault, pairing: Mutex::new(None), tell: Box::new(tell), given: Mutex::default(), desk: Desk::default() }
     }
 
     pub fn status(&self) -> AppResult<ChromeStatus> {
@@ -178,6 +211,18 @@ impl Browser {
             return Ok(json!({ "error": "not_paired" }));
         }
         let url = text(message, "url");
+        if matches!(command, "fill" | "fill_card") {
+            // Checked first, so that only real ones count.
+            let id = vault.get_item(text(message, "item"))?.id;
+            let (allowed, just_stopped) = self.given.lock().allow(&id, vault.locks);
+            if !allowed {
+                drop(vault);
+                if just_stopped {
+                    (self.tell)(Tell::Notice("Chrome asked for very many logins, so Ahiram stopped giving them.".into()));
+                }
+                return Err(AppError::msg("Chrome asked for very many logins, so Ahiram stopped. Lock Ahiram and unlock it to go on."));
+            }
+        }
         match command {
             "status" => Ok(json!({})),
             "list" => Ok(json!({ "items": names(&logins(&vault, url)?) })),
