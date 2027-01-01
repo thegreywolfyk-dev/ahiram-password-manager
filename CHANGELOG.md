@@ -8,6 +8,14 @@
 - Chrome: the toolbar button tells people who don't have the Ahiram app yet where to get it.
 - Chrome: everything is ready for a second copy of the extension, from the Chrome Web Store.
 - A [privacy policy](docs/privacy.md).
+- Chrome: safer against pages that try to trick you or the extension. A click counts only after the Ahiram box has stood still
+  for a moment, and nothing is filled into pages in a sandbox, boxes outside the page, or forms sent without encryption.
+- Chrome: the browser itself now keeps the extension's own pages off the internet.
+- Chrome: after 30 different logins or cards in an hour, Ahiram stops giving more until you lock and unlock it.
+- **AI assistants:** a password filled for an assistant stays dots, also when "Show password" is pressed, and it leaves the page
+  after a minute if the sign-in doesn't go through. Card numbers show as dots too.
+- Crash reports of Ahiram are no longer offered to Microsoft, because they can hold a piece of memory.
+- The place of your Emergency Kit is now kept inside the encrypted vault.
 
 ## 0.3.0, December 2026
 

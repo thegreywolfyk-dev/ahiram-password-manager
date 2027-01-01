@@ -477,10 +477,13 @@ pub fn open_emergency_kit(state: State<AppState>, master_password: Option<String
     }
     #[cfg(windows)]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &pdf.display().to_string()])
-            .spawn()
-            .map_err(|e| AppError::msg(format!("Could not open Emergency Kit: {e}")))?;
+        // Straight to Windows, not through a command line, where some signs in a folder name mean something else.
+        use windows::core::{w, HSTRING, PCWSTR};
+        use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let opened = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(pdf.as_path()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+        if opened.0 as usize <= 32 {
+            return Err(AppError::msg("Could not open the Emergency Kit."));
+        }
     }
     Ok(pdf.display().to_string())
 }

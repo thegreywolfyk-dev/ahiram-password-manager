@@ -162,7 +162,10 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   const popup = sender.url === chrome.runtime.getURL("popup.html");
   // The address comes from Chrome, never from the page, so a page can't pretend to be another site.
   if (!popup && !sender.tab) return false;
-  const work = popup ? fromPopup(message) : fromPage(message, sender.tab.id, new URL(sender.url).origin, sender.frameId, sender.tab.active);
+  // A page that a site shows in a sandbox has the site's address but isn't trusted by it, so it gets nothing.
+  const origin = new URL(sender.url).origin;
+  if (!popup && sender.origin !== origin) { reply({ error: "Unknown request" }); return false; }
+  const work = popup ? fromPopup(message) : fromPage(message, sender.tab.id, origin, sender.frameId, sender.tab.active);
   work.then(reply, (e) => reply({ error: String(e?.message || e) }));
   return true;
 });

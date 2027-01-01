@@ -55,6 +55,7 @@ Limited Use requirements.
 - GitHub hosts the download, the code and the discussions. When you use its website,
   [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) applies.
 - Ahiram's window uses Microsoft Edge WebView2, a part of Windows. If it is missing, the installer gets it from Microsoft.
+  Ahiram tells it, and Windows, not to send crash reports of Ahiram. Windows has its own diagnostic settings for everything else.
 
 ## Deleting your data
 

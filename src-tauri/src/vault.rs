@@ -31,7 +31,7 @@ use crate::osinfo;
 use crate::password_strength;
 use crate::paths::{
     self, clear_saved_emergency_kit_path, cloud_sync_warning, local_settings_path,
-    read_saved_emergency_kit_path, vault_db_path, write_saved_emergency_kit_path,
+    read_saved_emergency_kit_path, vault_db_path,
 };
 use crate::totp;
 use crate::watchtower;
@@ -52,6 +52,9 @@ pub enum RotationInterrupt {
     FailAfterRekeyDbReplaced,
 }
 
+/// Where the Emergency Kit was saved, inside the encrypted vault.
+const KIT_PATH: &str = "emergency_kit_path";
+
 pub struct PendingImport {
     pub parsed: ParsedImport,
     pub source_path: Option<PathBuf>,
@@ -66,7 +69,6 @@ pub struct VaultService {
     pending_imports: HashMap<String, PendingImport>,
     last_activity: i64,
     kdf_override: Option<KdfParams>,
-    kit_path: PathBuf,
     boot_id_override: Option<i64>,
     now_override: Option<i64>,
     restore_recovery_notice: Option<String>,
@@ -83,7 +85,6 @@ impl VaultService {
         // A failed recovery must be shown. The user needs to know why the vault may not open.
         let restore_recovery_notice = backup::recover_interrupted_restore(&data_dir).unwrap_or_else(|err| Some(err.to_string()));
         let _ = header::recover_header(&data_dir);
-        let kit_path = read_saved_emergency_kit_path(&data_dir).unwrap_or_default();
         let settings = load_local_settings(&data_dir);
         Self {
             data_dir,
@@ -94,7 +95,6 @@ impl VaultService {
             pending_imports: HashMap::new(),
             last_activity: now_secs(),
             kdf_override: None,
-            kit_path,
             boot_id_override: None,
             now_override: None,
             restore_recovery_notice,
@@ -329,6 +329,7 @@ impl VaultService {
         if let Some(conn) = self.conn.as_ref() {
             let _ = db::purge_expired_trash(conn, self.now());
         }
+        self.take_in_kit_path();
         self.reload_summaries()?;
         if full_master_password {
             let mut header = header::read_header(&self.data_dir)?;
@@ -1388,7 +1389,7 @@ impl VaultService {
             vault_id: header.vault_id,
             secret_key,
             created_at: format_unix(header.created_at),
-            saved_path: read_saved_emergency_kit_path(&self.data_dir).map(|p| p.display().to_string()),
+            saved_path: self.value(KIT_PATH)?,
         })
     }
 
@@ -1426,8 +1427,7 @@ impl VaultService {
             &format_unix(header.created_at),
             &self.data_dir.display().to_string(),
         )?;
-        write_saved_emergency_kit_path(&self.data_dir, &kit_path)?;
-        self.kit_path = kit_path.clone();
+        self.set_value(KIT_PATH, Some(&kit_path.display().to_string()))?;
         Ok(EmergencyKitSaveResult {
             path: kit_path.display().to_string(),
             warning: cloud_sync_warning(&kit_path),
@@ -1435,20 +1435,27 @@ impl VaultService {
     }
 
     pub fn delete_emergency_kit_files(&mut self) -> AppResult<()> {
-        if let Some(pdf) = read_saved_emergency_kit_path(&self.data_dir) {
+        if let Some(pdf) = self.value(KIT_PATH)?.map(PathBuf::from) {
             if pdf.exists() {
                 fs::remove_file(&pdf)?;
             }
-        } else if self.kit_path.exists() {
-            fs::remove_file(&self.kit_path)?;
         }
-        clear_saved_emergency_kit_path(&self.data_dir)?;
-        self.kit_path = PathBuf::new();
-        Ok(())
+        self.set_value(KIT_PATH, None)
     }
 
     pub fn emergency_kit_path(&self) -> PathBuf {
-        read_saved_emergency_kit_path(&self.data_dir).unwrap_or_else(|| self.kit_path.clone())
+        self.value(KIT_PATH).ok().flatten().map(PathBuf::from).unwrap_or_default()
+    }
+
+    /// Earlier versions kept the place of the Emergency Kit in a file anyone with the disk could read.
+    /// The kit holds the Secret Key, so where it is belongs inside the vault.
+    fn take_in_kit_path(&mut self) {
+        if let Some(path) = read_saved_emergency_kit_path(&self.data_dir) {
+            if self.set_value(KIT_PATH, Some(&path.display().to_string())).is_err() {
+                return; // the file stays, and the next unlock tries again
+            }
+        }
+        let _ = clear_saved_emergency_kit_path(&self.data_dir);
     }
 
     pub fn stored_secret_key_available(&self) -> bool {

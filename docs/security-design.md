@@ -11,6 +11,11 @@ This describes the design. It isn't an audit, and no outside professional has do
 The vault is in `%LocalAppData%\StrongboxData`. The folder, the backup files and a few labels inside the encryption keep the
 app's first name, Strongbox, so that older vaults keep opening.
 
+Beside the vault are a few small files that aren't encrypted, because Ahiram needs them before you unlock: the settings (such as
+the lock time and the backup folders), the dates and state of backups, and the link for Chrome. `vault.header` holds the vault's
+ID, which is the first six characters of the Secret Key; the other 26 are the secret part. No title, address, username, password
+or card is in any of them.
+
 The Secret Key is kept on the PC with Windows DPAPI, so on that PC you type only the Master Password. On a new PC you need
 both. A Master Password needs at least 12 characters and the top score of the zxcvbn estimator.
 
@@ -46,6 +51,7 @@ a public proof of that, which `gh attestation verify` checks. The installer has 
 - A secret reaches the screen only when you press Reveal. Copying happens in Rust, not in the page.
 - The clipboard is cleared after a time, if it still holds that secret, and Windows clipboard history leaves it out.
 - Secret text and keys are wiped from memory after use where Ahiram controls the memory.
+- The window can open only its own pages. Crash reports of the app and its web engine aren't sent to Microsoft.
 - Windows is asked to keep the window out of screenshots and recordings.
 
 ## Chrome extension
@@ -56,6 +62,10 @@ a public proof of that, which `gh attestation verify` checks. The installer has 
 - The **app**, not the extension, decides which site a login belongs to, using the Public Suffix List.
 - Only logins and payment cards can be asked for. There is no command for notes, API keys or backup codes.
 - It keeps no passwords itself, and nothing is filled until you pick it or approve it.
+- A click counts only when a person made it and the Ahiram box was in sight, uncovered and still for half a second.
+- It fills nothing into a page in a sandbox, a card box outside the page, or a form that is sent without encryption.
+- After 30 different logins or cards in an hour the app gives no more until you lock and unlock it.
+- Chrome's own rules stop the extension's background part and popup from reaching the internet.
 
 ## AI assistants
 
@@ -64,6 +74,8 @@ a public proof of that, which `gh attestation verify` checks. The installer has 
 - That yes is given in the Ahiram window. You can choose to give it in the AI app instead.
 - The answer is only that it worked or didn't. Usernames, passwords and card numbers are not in it. A form shown inside the
   AI app does list account names, shortened, so that you can choose.
+- A password filled for an assistant stays dots, also after "Show password", and a sign-in that hasn't gone through after a
+  minute loses its password again. Card numbers and codes show as dots.
 - It never presses Pay and never sends a sign-up form.
 - Ahiram writes each request that reached you in an activity list the assistant can't change.
 - **Away time** lets requests you approve in the AI app work while the PC is locked. It's off by default and ends by itself.
@@ -77,7 +89,8 @@ a public proof of that, which `gh attestation verify` checks. The installer has 
 - **Your AI app.** If you choose to approve inside it, its settings, or a program that pretends to be it, could answer for you.
   After a sign-in, the assistant can do what that account can do.
 - **An AI that can see or control your browser.** Ahiram never tells it a password or card, but types them into the page, and
-  it could read them there. New passwords and cards stay in the form until you or the assistant send it.
+  it could read them there. The dots stop one that only looks at the screen, not one that reads the page's code or can run
+  scripts in it. New passwords and cards stay in the form until you or the assistant send it.
 - **A fake question.** With Windows Hello on, a program running as you can also make Windows ask for your face. If you say yes to a
   question you didn't start, that program could open the vault.
 - **A keylogger**, or someone who has both the Master Password and the Secret Key.

@@ -22,6 +22,7 @@ pub mod models;
 pub mod osinfo;
 pub mod password_strength;
 pub mod paths;
+pub mod reports;
 pub mod session;
 pub mod sites;
 pub mod totp;
@@ -44,6 +45,7 @@ use crate::vault::open_default;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    crate::reports::keep_private();
     tauri::Builder::default()
         // Must stay first. A second copy of the app exits here, before it can touch the vault.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -70,6 +72,7 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            open_main_window(app)?;
             let vault_for_setup = app.state::<AppState>().vault.clone();
             spawn_autolock(app.handle().clone(), vault_for_setup.clone());
             let vault_for_power = vault_for_setup.clone();
@@ -220,6 +223,28 @@ pub fn run() {
         });
 }
 
+/// The window stays on Ahiram's own pages, so nothing in it can carry data to an address on the internet.
+pub fn own_page(url: &url::Url) -> bool {
+    match url.scheme() {
+        "http" | "https" => matches!(url.host_str(), Some("tauri.localhost")) || (cfg!(debug_assertions) && url.host_str() == Some("localhost")),
+        scheme => matches!(scheme, "tauri" | "about"),
+    }
+}
+
+fn open_main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let config = app.config().app.windows.iter().find(|w| w.label == "main").ok_or("The window has no settings")?.clone();
+    #[allow(unused_mut)]
+    let mut window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.on_navigation(own_page);
+    #[cfg(windows)]
+    {
+        let engine = crate::reports::WebEngine::start(&app.path().app_local_data_dir()?)?;
+        window = window.with_environment(engine.environment());
+        app.manage(engine);
+    }
+    window.build()?;
+    Ok(())
+}
+
 /// A small note in the corner of the screen, for a few seconds. It is a window of our own, not a Windows
 /// notification, and the app doesn't answer it (see invoke_handler).
 fn show_notice(app: &tauri::AppHandle, words: &str) {
@@ -236,7 +261,8 @@ fn show_notice(app: &tauri::AppHandle, words: &str) {
             (right - width - 16.0, bottom - height - 16.0)
         });
         let (x, y) = corner.unwrap_or((40.0, 40.0));
-        let made = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(format!("index.html#notice={page}").into()))
+        #[allow(unused_mut)]
+        let mut note = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(format!("index.html#notice={page}").into()))
             .title("Ahiram")
             .decorations(false)
             .resizable(false)
@@ -245,8 +271,12 @@ fn show_notice(app: &tauri::AppHandle, words: &str) {
             .focused(false)
             .inner_size(width, height)
             .position(x, y)
-            .build();
-        if let Ok(window) = made {
+            .on_navigation(own_page);
+        #[cfg(windows)]
+        if let Some(engine) = app.try_state::<crate::reports::WebEngine>() {
+            note = note.with_environment(engine.environment());
+        }
+        if let Ok(window) = note.build() {
             std::thread::sleep(std::time::Duration::from_secs(8));
             let _ = window.destroy();
         }
@@ -275,5 +305,17 @@ fn fit_main_window_to_work_area(app: &tauri::AppHandle) {
     if (width - logical_width).abs() > 0.5 || (height - logical_height).abs() > 0.5 {
         let _ = window.set_size(LogicalSize::new(width, height));
         let _ = window.center();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_window_never_leaves_its_own_pages() {
+        let own = |address: &str| super::own_page(&url::Url::parse(address).unwrap());
+        assert!(own("http://tauri.localhost/index.html#notice=x") && own("about:blank"));
+        for other in ["https://example.com/?secret=x", "http://tauri.localhost.evil.test", "file:///C:/x.html", "data:text/html,x"] {
+            assert!(!own(other), "{other}");
+        }
     }
 }
