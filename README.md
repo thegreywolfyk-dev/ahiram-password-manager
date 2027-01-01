@@ -69,7 +69,7 @@ Both end with [the first start](#first-start).
 2. Check that you got the right file. Open PowerShell and run this, with the name of the file you downloaded:
 
    ```powershell
-   Get-FileHash "$HOME\Downloads\Ahiram_0.4.0_x64-setup.exe"
+   Get-FileHash "$HOME\Downloads\Ahiram_0.5.0_x64-setup.exe"
    ```
 
    The long code must be the same as the SHA-256 on the download page. If it isn't, delete the file.
@@ -86,7 +86,7 @@ If you use the [GitHub CLI](https://cli.github.com/), you can also prove that Gi
 (also from version 0.3.0):
 
 ```powershell
-gh attestation verify "$HOME\Downloads\Ahiram_0.4.0_x64-setup.exe" --repo thegreywolfyk-dev/ahiram-password-manager --source-ref refs/heads/main
+gh attestation verify "$HOME\Downloads\Ahiram_0.5.0_x64-setup.exe" --repo thegreywolfyk-dev/ahiram-password-manager --source-ref refs/heads/main
 ```
 
 ## Install with an AI assistant

@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.5.0, January 2027
 
 - **Use a normal USB stick as a key.** Plug it in, give your Windows PIN, and Ahiram opens. Without the stick, the PIN opens
   nothing. The stick gets a new code every time, so an old copy of it stops working. Off until you choose a stick in
