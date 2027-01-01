@@ -1,6 +1,6 @@
 # Privacy policy
 
-For the Ahiram app for Windows and the Ahiram extension for Chrome. Last changed: 23 December 2026.
+For the Ahiram app for Windows and the Ahiram extension for Chrome. Last changed: 1 January 2027.
 
 **In short: everything stays on your PC. Nobody behind Ahiram receives any of your data.** There is no account, no server, no
 analytics, no advertising and no tracking.
@@ -50,6 +50,7 @@ Limited Use requirements.
 - GitHub hosts the download, the code and the discussions. When you use its website,
   [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) applies.
 - Ahiram's window uses Microsoft Edge WebView2, a part of Windows. If it is missing, the installer gets it from Microsoft.
+  Ahiram tells it, and Windows, not to send crash reports of Ahiram. Windows has its own diagnostic settings for everything else.
 
 ## Deleting your data
 

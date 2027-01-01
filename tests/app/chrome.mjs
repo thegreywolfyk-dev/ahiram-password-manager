@@ -40,6 +40,9 @@ const PAGES = {
   "/splitpay": `<h1>Checkout</h1><iframe src="https://js.payco.test/box" width=500 height=120></iframe><iframe src="https://js.payco.test/box" width=500 height=120></iframe>`,
   "/onepay": `<h1>Checkout</h1><iframe src="https://js.payco.test/box" width=500 height=120></iframe>`,
   "/ownpay": `<h1>Pay</h1><form><input name=ccname placeholder="Name on card"><input name=card_number placeholder="Card number"><select name=exp_month><option value="">MM<option>8<option>9</select><select name=exp_year><option value="">YYYY<option>2028<option>2029</select><input type=password name=cvv placeholder=CVV></form>`,
+  "/sandbox": `<h1>Sign in</h1><form><p><input name=email type=email><p><input name=password type=password></form>`,
+  "/open": `<h1>Sign in</h1><form action="http://accounts.example.com/login"><p><input name=email type=email><p><input name=password type=password></form>`,
+  "/bait": `<body style="margin:0"><button style="position:fixed;left:20px;top:70px;width:280px;height:120px" onclick="n.focus()">Click fast!</button><input id=n name=cardnumber autocomplete=cc-number style="position:fixed;left:8px;top:0;width:200px;height:12px">`,
   "/home": `<h1>Welcome</h1>`,
 };
 let accept = "Made-up-One-1!";
@@ -47,7 +50,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(WORK, "key.pe
   let body = ""; req.on("data", (d) => { body += d; }); req.on("end", () => {
     const at = req.url.split("?")[0];
     if (req.method === "POST") { const right = at !== "/login" || new URLSearchParams(body).get("password") === accept; res.writeHead(303, { location: right ? "/home" : "/login" }); return res.end(); }
-    res.writeHead(PAGES[at] ? 200 : 404, { "content-type": "text/html" }); res.end(page(PAGES[at] || "none"));
+    res.writeHead(PAGES[at] ? 200 : 404, { "content-type": "text/html", ...(at === "/sandbox" ? { "content-security-policy": "sandbox allow-scripts allow-forms" } : {}) }); res.end(page(PAGES[at] || "none"));
   });
 });
 await new Promise((r) => server.listen(8443, "127.0.0.1", r));
@@ -188,6 +191,15 @@ try {
   await go("https://accounts.example.com/login"); await clickOn("[name=password]"); await until(async () => (await box()).length);
   await ev("[...document.documentElement.children].pop().click();document.querySelector('[name=password]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))"); await sleep(600);
   check("a page can't click for you", (await val("[name=password]")) === "");
+
+  await go("https://accounts.example.com/sandbox"); await clickOn("[name=password]"); await sleep(1200);
+  check("a page in a sandbox gets nothing", (await box()).length === 0 && (await val("[name=password]")) === "", await boxText());
+  await go("https://accounts.example.com/open"); await clickOn("[name=password]"); await press("ada@example.com");
+  check("nothing is filled where it would be sent without encryption", (await val("[name=password]")) === "" && (await boxText()).includes("without encryption"), await boxText());
+  const quick = await put("card", CARD, CARD_SECRETS); await go("https://shop.test/bait"); for (let i = 0; i < 12; i++) await mouse(100, 140);
+  check("fast clicks can't pick a card", (await val("#n")) === ""); await sleep(1000); await press("Spare card"); await sleep(400);
+  check("a calm click still can", (await val("#n")) === "4242424242424242", await boxText()); await js(`await inv('delete_item',{id:'${quick}'})`);
+  await go("https://accounts.example.com/login");
 
   // A new login typed by hand
   await typeIn("[name=email]", "grace@example.com"); await typeIn("[name=password]", "Wrong-guess-9!"); await clickOn("button"); await sleep(2500);
@@ -347,6 +359,8 @@ try {
   const madeUp = await val("[name=password]"); const newOne = (await list("new2.test"))[0];
   check("the new account is filled in and saved, not sent", told3.includes("sign up on new2.test") && madeUp?.length === 20 && madeUp === (await val("[name=confirm]")) && (await val("[name=email]")) === "mine@example.com" && newOne && (await saved(newOne.id, "password")) === madeUp && (await ev("location.pathname")) === "/signup", told3);
   check("The assistant never saw the new password", !heard.includes(madeUp));
+  await ev("document.querySelector('[name=password]').type='text'"); await sleep(200);
+  check("a page can't show a password filled for the assistant", (await ev("document.querySelector('[name=password]').type")) === "password");
 
   check("the notice window can't use the app", noticeSaid.includes("Not from this window"), noticeSaid);
 

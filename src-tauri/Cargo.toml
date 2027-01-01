@@ -66,14 +66,20 @@ windows = { version = "=0.58.0", features = [
   "Win32_System_LibraryLoader",
   "Win32_Security",
   "Win32_Security_Authorization",
+  "Win32_System_ErrorReporting",
   "Win32_System_IO",
   "Win32_System_Pipes",
   "Win32_System_Registry",
   "Win32_System_Threading",
   "Win32_Graphics_Gdi",
+  "Win32_UI_Shell",
   "Security_Credentials_UI",
   "Foundation",
 ] }
+
+# The versions that Tauri uses, to give its windows a web engine that keeps crash reports to itself.
+webview2-com = "=0.39.1"
+windows-core = "=0.62.2"
 
 [dev-dependencies]
 tempfile = "=3.27.0"

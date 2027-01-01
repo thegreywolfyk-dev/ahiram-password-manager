@@ -3,6 +3,7 @@
 //! in their name. They share something with the whole program, so they run one at a time.
 
 mod browser_link;
+mod attack_paths;
 mod finding_13;
 mod finding_14;
 mod finding_15;

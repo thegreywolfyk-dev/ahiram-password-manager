@@ -1,5 +1,6 @@
 // Shows the Ahiram menu on sign-in boxes. It fills nothing until you click, and it never sees a password you didn't pick.
 (() => {
+  if (self.origin === "null") return; // shown in a sandbox: the site itself doesn't trust this page
   const send = (message) => chrome.runtime.sendMessage(message).catch(() => ({ error: "Reload this page to use Ahiram." }));
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -42,11 +43,23 @@
     return all.find((el) => isUsername(el) && /username|email/.test(auto(el))) || before.filter(isUsername).pop()
       || before.filter((el) => ["text", "email", "tel"].includes(el.type)).pop() || all.find(isUsername) || null;
   }
+  /** True when the form around a box would send it over the internet without encryption. */
+  function sentOpenly(el) {
+    const form = el.form;
+    if (!form) return false;
+    const places = [form, ...form.querySelectorAll("button, input[type=submit]")].map((e) => e.getAttribute(e === form ? "action" : "formaction"));
+    return places.some((place) => {
+      if (!place) return false;
+      try { const to = new URL(place, document.baseURI); return to.protocol === "http:" && !["localhost", "127.0.0.1"].includes(to.hostname); } catch { return false; }
+    });
+  }
+  const OPENLY = "Nothing was filled, because this page would send it without encryption.";
+
   let filling = false; // so that filling a box doesn't open the menu again
-  function type(el, value) {
+  function type(el, value, focus = true) {
     filling = true;
     // Frameworks watch the real setter and these events, so a plain "el.value =" would be forgotten.
-    el.focus();
+    if (focus) el.focus();
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
     el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -54,18 +67,24 @@
   }
 
   // ---- Cards ----
+  /** Boxes outside the page or too small to see are a trick to get more than the person meant to give. */
+  const onPage = (el) => { const at = el.getBoundingClientRect(); return at.height > 5 && at.right + scrollX > 0 && at.bottom + scrollY > 0; };
   /** Puts a card in the visible card boxes of this frame. */
-  function fillCard(card) {
+  function fillCard(card, forAssistant) {
     const [month = "", year = ""] = (card.expiry || "").match(/\d+/g) || [];
     const mm = month.padStart(2, "0"), yy = year.slice(-2), yyyy = `20${yy}`;
-    for (const el of [...document.querySelectorAll("input, select")].filter(visible)) {
+    for (const el of [...document.querySelectorAll("input, select")].filter((el) => visible(el) && onPage(el) && !sentOpenly(el))) {
       const long = /y{4}/i.test(words(el)) || el.maxLength === 4 || el.maxLength === 7;
       const values = { number: [card.number.replace(/\D/g, "")], name: [card.name], code: [card.code], month: [mm, String(Number(mm))], year: long ? [yyyy, yy] : [yy, yyyy], expiry: [`${mm}/${long ? yyyy : yy}`] }[cardPart(el)];
       if (!values?.[0] || (!yy && /month|year|expiry/.test(cardPart(el)))) continue;
       if (el instanceof HTMLSelectElement) {
         const option = [...el.options].find((o) => values.includes(o.value) || values.includes(o.text.trim()));
         if (option) type(el, option.value);
-      } else type(el, values[0]);
+      } else {
+        // Dots on the screen, so an assistant that looks at pictures of the page doesn't see the card.
+        if (forAssistant && ["number", "code"].includes(cardPart(el))) el.style.setProperty("-webkit-text-security", "disc", "important");
+        type(el, values[0]);
+      }
     }
   }
   const hasCard = () => [...document.querySelectorAll("input, select")].some((el) => cardPart(el) && visible(el));
@@ -118,23 +137,36 @@
     }
     return [];
   }
+  /** A password filled for the assistant stays dots, also when "Show password" is pressed: the assistant may have pressed it. */
+  function keepHidden(el) {
+    let turns = 0;
+    const watch = new MutationObserver(() => {
+      if (el.type === "password") return;
+      if (++turns > 5) { watch.disconnect(); type(el, "", false); return; } // the page insists, so take it away
+      el.type = "password";
+    });
+    watch.observe(el, { attributes: true, attributeFilter: ["type"] });
+  }
+  /** A sign-in that still isn't through after a minute doesn't leave its password in the page. */
+  const forgetLater = (el, value) => setTimeout(() => { if (visible(el) && el.value === value) type(el, "", false); }, 60000);
   const next = {};
   let busy = false;
   async function work(kind, boxes, password, username) {
     if (Date.now() < (next[kind] || 0)) return;
+    if ([password, ...boxes].some((el) => el && sentOpenly(el))) return;
     const reply = await send({ cmd: "job", kind, password: Boolean(password), path: window === top ? location.pathname : "", top: location.ancestorOrigins[location.ancestorOrigins.length - 1] || "" });
     // Locked, closed or turned off: ask less often. A filled card isn't filled twice.
     next[kind] = Date.now() + (reply.off || reply.error || reply.card || reply.signup ? 15000 : reply.idle ? 5000 : 1500);
     if (reply.login) {
       if (username && reply.login.username) type(username, reply.login.username);
-      if (password && reply.login.password) type(password, reply.login.password);
+      if (password && reply.login.password) { keepHidden(password); type(password, reply.login.password); forgetLater(password, reply.login.password); }
       await sendForm(password || username);
     }
     if (reply.signup) {
       if (username) type(username, reply.signup.username);
-      for (const el of boxes) type(el, reply.signup.password); // not sent: the rest of the form is still empty
+      for (const el of boxes) { keepHidden(el); type(el, reply.signup.password); } // not sent: the rest of the form is still empty
     }
-    if (reply.card) fillCard(reply.card);
+    if (reply.card) fillCard(reply.card, true);
   }
   setInterval(async () => {
     if (busy) return;
@@ -250,8 +282,16 @@
     root.append(style, card);
     document.documentElement.append(host);
     host.showPopover();
-    let clear = false;
-    const watch = new IntersectionObserver((seen) => { clear = seen[seen.length - 1].isVisible; }, { trackVisibility: true, delay: 100, threshold: [0, 0.5, 1] });
+    // A page could open this box, or move it, right under a finger that is already clicking. So a click counts only
+    // after the box has stood still and in sight for a moment, and a click that comes too early starts that moment again.
+    const STILL = 500;
+    let clear = false, since = 0, place = "";
+    const where = () => { const at = card.getBoundingClientRect(); return `${Math.round(at.left)} ${Math.round(at.top)}`; };
+    const watch = new IntersectionObserver((seen) => {
+      const now = seen[seen.length - 1].isVisible;
+      if ((now && !clear) || where() !== place) { since = performance.now(); place = where(); }
+      clear = now;
+    }, { trackVisibility: true, delay: 100, threshold: [0, 0.5, 1] });
     watch.observe(box);
     // On a busy PC the first answer can come too early and then never change, so keep asking.
     const again = setInterval(() => { watch.unobserve(box); watch.observe(box); }, 300);
@@ -259,6 +299,11 @@
     const guard = (act) => (event) => {
       if (!event.isTrusted) return;
       if (!clear) { self.say("Nothing was filled, because this page may be covering Ahiram. Wait a moment, then click again."); return; }
+      if (where() !== place || performance.now() - since < STILL) {
+        since = performance.now();
+        self.say("Nothing was filled yet. Look at this box first, then click again.");
+        return;
+      }
       act();
     };
     const self = {
@@ -360,6 +405,7 @@
     const { current } = passwords(scope);
     const target = current || (isPassword(field) ? field : null);
     const username = isUsername(field) ? field : usernameIn(scope);
+    if (sentOpenly(target || field)) { menu?.say(OPENLY); return; }
     if (!target) {
       // First of two pages: only the username is needed here.
       closeMenu();
