@@ -1955,7 +1955,7 @@ function PasswordChangeForm({ notify, onChanged }: { notify: (m: string) => void
         <button className="ghost" type="button" onClick={fillDiceware}>Generate 6-word passphrase</button>
       </div>
       <p className="muted">A new Master Password turns Windows Hello off. You can turn it on again afterwards.</p>
-      <p className="muted">Backups made before a Master Password change still open with the OLD Master Password.</p>
+      <p className="muted">Backups made before a Master Password change still open with the OLD Master Password. So do the copies that Ahiram keeps when you restore a backup. The button below deletes both.</p>
       <div className="row"><button className="ghost" onClick={() => api.refreshBackupsAfterPasswordChange().then(() => notify("Fresh backup created and old backups deleted")).catch((e) => setError(String(e)))}>
         Create fresh backup and delete old ones
       </button></div>
