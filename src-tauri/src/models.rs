@@ -465,8 +465,9 @@ pub struct VaultStatus {
     pub vault_id: Option<String>,
     pub hello_available: bool,
     pub hello_enabled: bool,
-    /// Windows Hello opens this vault only with its USB stick plugged in.
-    pub hello_needs_stick: bool,
+    /// A USB stick opens this vault.
+    pub stick_enabled: bool,
+    /// Neither Windows Hello nor the stick works until the Master Password was given once more.
     pub hello_requires_master_password: bool,
     pub data_dir: String,
     pub test_version_banner: bool,
@@ -627,10 +628,15 @@ pub struct HelloStatus {
     pub available: bool,
     pub enabled: bool,
     pub message: String,
-    /// It also needs the USB stick.
-    pub stick: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StickStatus {
+    pub available: bool,
+    pub enabled: bool,
+    pub message: String,
     /// The stick was pulled out too early the last time, so its old code still works.
-    pub stick_behind: bool,
+    pub behind: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

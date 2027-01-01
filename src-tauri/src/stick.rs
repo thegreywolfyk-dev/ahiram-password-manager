@@ -1,8 +1,8 @@
-//! A normal USB stick as an extra lock for the quick login in `hello.rs`.
+//! A normal USB stick as a key for the vault. `hello.rs` does the rest.
 //!
 //! A real security key has a chip that never gives its secret away. A normal stick can only store files, and files can
-//! be copied. So the stick is never enough by itself: the signature from the PC's security chip, given after the
-//! Windows PIN, is needed too. Its secret is replaced at every use, and is tied to the stick's own serial number.
+//! be copied. So the stick works on one PC only: the signature from that PC's security chip is needed too. Its secret
+//! is replaced at every use, and is tied to the stick's own serial number.
 
 use std::fs;
 use std::io::Read;
@@ -50,6 +50,20 @@ pub struct StickSecret {
     secret: Zeroizing<Vec<u8>>,
 }
 
+/// The stick that opened the vault. When it is gone, the vault locks.
+#[derive(Clone)]
+pub struct PluggedIn {
+    drive: Drive,
+    id: String,
+}
+
+impl PluggedIn {
+    /// Asks Windows, so never call this while holding the vault.
+    pub fn is_still_there(&self) -> bool {
+        [0, 1].iter().any(|turn| fs::metadata(file_path(&self.drive, &self.id, *turn)).is_ok())
+    }
+}
+
 pub fn new_id() -> String {
     hex::encode(crypto::random_bytes(16))
 }
@@ -73,6 +87,10 @@ impl StickSecret {
     /// The secret that comes after this one, on the same stick.
     pub(crate) fn following(&self) -> Self {
         Self::new(&self.drive, &self.id, self.count.wrapping_add(1))
+    }
+
+    pub(crate) fn plugged_in(&self) -> PluggedIn {
+        PluggedIn { drive: self.drive.clone(), id: self.id.clone() }
     }
 
     /// Always 64 bytes. The same files on another stick give something else.

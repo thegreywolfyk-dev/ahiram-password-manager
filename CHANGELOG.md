@@ -2,9 +2,10 @@
 
 ## 0.5.0, January 2027
 
-- **Use a normal USB stick as a key.** Plug it in, give your Windows PIN, and Ahiram opens. Without the stick, the PIN opens
-  nothing. The stick gets a new code every time, so an old copy of it stops working. Off until you choose a stick in
-  **Settings / Backup**. [What it can and can't do](docs/security-design.md#usb-stick).
+- **Use a normal USB stick as a key.** Plug it in and Ahiram opens, with no PIN and no password. Pull it out and Ahiram locks at
+  once. It works on one PC only and gets a new code every time, so an old copy of it stops working. Off until you choose a stick
+  in **Settings / Backup**. Anyone holding the stick at your signed-in PC can open the vault, so keep it with you.
+  [What it can and can't do](docs/security-design.md#usb-stick).
 
 ## 0.4.0, January 2027
 

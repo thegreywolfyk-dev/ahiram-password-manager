@@ -37,7 +37,7 @@ fn live_dpapi_protect_unprotect_round_trip() {
 /// Asks the real Windows. A build machine has no Hello, so this only proves that asking works and that a no has a reason.
 #[test]
 fn windows_hello_check_answers() {
-    let answer = ahiram_lib::hello::check_pc();
+    let answer = ahiram_lib::hello::check_pc(ahiram_lib::hello::Way::Hello);
     println!("LIVE_HELLO ready={}", answer.is_ok());
     if let Err(err) = answer {
         assert!(!err.to_string().is_empty());

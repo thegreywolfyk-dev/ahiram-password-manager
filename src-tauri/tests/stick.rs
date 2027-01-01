@@ -1,8 +1,8 @@
-//! A normal USB stick as an extra lock for Windows Hello. Folders stand in for sticks, and the chip's answer is made up.
+//! A normal USB stick as a key. Folders stand in for sticks, and the chip's answer is made up.
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ahiram_lib::hello::{self, Ticket};
+use ahiram_lib::hello::{self, Ticket, Way};
 use ahiram_lib::stick::{self, Drive, StickSecret};
 use ahiram_lib::vault::VaultService;
 use sha2::{Digest, Sha256};
@@ -29,7 +29,7 @@ fn trial() -> Trial {
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
     vault.create_vault(PW).unwrap();
     let drive = drive(folder.path(), "1234");
-    let mut ticket = vault.begin_hello_setup(PW).unwrap();
+    let mut ticket = vault.begin_hello_setup(Way::Stick, PW).unwrap();
     ticket.stick = vec![StickSecret::new(&drive, &stick::new_id(), 0)];
     ticket.stick[0].write().unwrap();
     vault.finish_hello_setup(&ticket, &sign(&ticket.challenge)).unwrap();
@@ -39,8 +39,8 @@ fn trial() -> Trial {
 
 impl Trial {
     fn ask(&self, drives: &[Drive]) -> Result<Ticket, String> {
-        let mut ticket = self.vault.begin_hello_unlock().map_err(|e| e.to_string())?;
-        hello::find_stick(&mut ticket, hello::stick_id(self.dir.path()).as_deref(), drives).map_err(|e| e.to_string())?;
+        let mut ticket = self.vault.begin_hello_unlock(Way::Stick).map_err(|e| e.to_string())?;
+        hello::find_stick(&mut ticket, &hello::stick_id(self.dir.path()).unwrap(), drives).map_err(|e| e.to_string())?;
         Ok(ticket)
     }
 
@@ -84,7 +84,7 @@ fn copy_to(from: &Path, to: &Path) {
 #[test]
 fn the_stick_opens_the_vault_again_and_again_with_another_code_each_time() {
     let mut t = trial();
-    assert!(t.vault.status().unwrap().hello_needs_stick);
+    assert!(t.vault.status().unwrap().stick_enabled);
     let drives = [t.drive.clone()];
     let mut seen = Vec::new();
     for _ in 0..4 {
@@ -99,11 +99,11 @@ fn the_stick_opens_the_vault_again_and_again_with_another_code_each_time() {
 }
 
 #[test]
-fn without_the_stick_the_pin_alone_opens_nothing_and_the_master_password_still_works() {
+fn without_the_stick_nothing_opens_and_the_master_password_still_works() {
     let mut t = trial();
     assert!(t.ask(&[]).err().unwrap().contains("Plug in your USB stick"));
-    // Also when the check before the PIN is skipped.
-    let ticket = t.vault.begin_hello_unlock().unwrap();
+    // Also when the first check is skipped.
+    let ticket = t.vault.begin_hello_unlock(Way::Stick).unwrap();
     assert!(t.vault.finish_hello_unlock(&ticket, &sign(&ticket.challenge)).is_err());
     assert!(t.vault.status().unwrap().locked);
     t.vault.unlock(PW, None).unwrap();
@@ -209,14 +209,100 @@ fn turning_it_off_makes_a_lost_stick_useless() {
     let mut t = trial();
     let id = hello::stick_id(t.dir.path()).unwrap();
     t.vault.unlock(PW, None).unwrap();
-    t.vault.turn_off_hello().unwrap();
+    t.vault.turn_off_hello(Way::Stick).unwrap();
     t.vault.lock();
     assert!(t.open(&[t.drive.clone()]).is_err());
-    assert!(!t.vault.status().unwrap().hello_needs_stick);
+    assert!(!t.vault.status().unwrap().stick_enabled);
     // And if it is plugged in, only Ahiram's own files go.
     fs::write(t.drive.root.join("holiday.txt"), "made up").unwrap();
     stick::forget(&[t.drive.clone()], &id);
     assert!(!t.drive.root.join("Ahiram key").exists() && t.drive.root.join("holiday.txt").exists());
+}
+
+#[test]
+fn pulling_the_stick_out_locks_only_what_the_stick_opened() {
+    let mut t = trial();
+    assert!(t.vault.opened_with().is_none());
+    let ticket = t.open(&[t.drive.clone()]).unwrap();
+    let (locks, stick) = t.vault.opened_with().unwrap();
+    assert!(stick.is_still_there());
+    // While the code is being replaced, the stick counts as plugged in all the time.
+    let fresh = t.renew(&ticket);
+    fresh.write().unwrap();
+    assert!(stick.is_still_there());
+    t.vault.settle_stick(&fresh).unwrap();
+    fresh.remove_older();
+    assert!(stick.is_still_there());
+
+    let away = t.drive.root.with_extension("away");
+    fs::rename(&t.drive.root, &away).unwrap();
+    assert!(!stick.is_still_there());
+    t.vault.set_away(2).unwrap(); // also when the person is away
+    assert!(t.vault.lock_without_stick(locks));
+    assert!(t.vault.is_locked() && t.vault.opened_with().is_none() && t.vault.away_until() == 0);
+    fs::rename(&away, &t.drive.root).unwrap();
+
+    // Opened with the Master Password meanwhile: the old news about the stick no longer counts.
+    t.vault.unlock(PW, None).unwrap();
+    assert!(!t.vault.lock_without_stick(locks) && !t.vault.is_locked());
+    assert!(t.vault.opened_with().is_none());
+}
+
+#[test]
+fn hello_and_the_stick_are_separate() {
+    let mut t = trial();
+    let hello_sign = |ticket: &Ticket| sign(&[b"hello", ticket.challenge.as_slice()].concat());
+    assert!(!t.vault.status().unwrap().hello_enabled);
+    assert!(t.vault.begin_hello_unlock(Way::Hello).is_err());
+    t.vault.unlock(PW, None).unwrap();
+    let ticket = t.vault.begin_hello_setup(Way::Hello, PW).unwrap();
+    t.vault.finish_hello_setup(&ticket, &hello_sign(&ticket)).unwrap();
+    t.vault.lock();
+
+    let ticket = t.vault.begin_hello_unlock(Way::Hello).unwrap();
+    t.vault.finish_hello_unlock(&ticket, &hello_sign(&ticket)).unwrap();
+    assert!(t.vault.opened_with().is_none(), "opened without the stick, so the stick may go");
+    t.vault.lock();
+    t.whole_unlock(&[t.drive.clone()]).unwrap();
+
+    t.vault.unlock(PW, None).unwrap();
+    t.vault.turn_off_hello(Way::Hello).unwrap();
+    t.vault.lock();
+    t.whole_unlock(&[t.drive.clone()]).unwrap();
+
+    // The file of the stick is no use in the place of the other one.
+    fs::copy(t.dir.path().join("stick.key"), t.dir.path().join("hello.key")).unwrap();
+    assert!(t.vault.begin_hello_unlock(Way::Hello).is_err());
+}
+
+#[test]
+fn a_new_master_password_or_two_weeks_stop_the_stick() {
+    let mut t = trial();
+    t.vault.set_now_for_tests(ahiram_lib::vault::now_secs() + 15 * 86_400);
+    assert!(t.vault.status().unwrap().hello_requires_master_password);
+    assert!(t.ask(&[t.drive.clone()]).err().unwrap().contains("Master Password"));
+    t.vault.unlock(PW, None).unwrap();
+    t.vault.change_master_password_and_rotate_key(PW, "Marble-Tundra-Whistle-73-TEST", None, false).unwrap();
+    assert!(!t.vault.status().unwrap().stick_enabled && !t.dir.path().join("stick.key").exists());
+}
+
+/// Asks the real chip, if this machine has one. Build machines usually don't.
+#[cfg(windows)]
+#[test]
+fn the_chip_gives_the_same_answer_every_time_and_forgets() {
+    use ahiram_lib::chip;
+    if !chip::is_here() {
+        println!("LIVE_CHIP none");
+        return;
+    }
+    let name = format!("Ahiram-test-{}", stick::new_id());
+    chip::create_key(&name).unwrap();
+    let first = chip::sign(&name, b"question").unwrap();
+    assert!(first.len() == 256 && *first == *chip::sign(&name, b"question").unwrap());
+    assert!(*first != *chip::sign(&name, b"another").unwrap());
+    chip::delete_key(&name);
+    assert!(chip::sign(&name, b"question").is_err());
+    println!("LIVE_CHIP works");
 }
 
 /// Asks the real Windows. A build machine has no stick, so this only proves that looking works.

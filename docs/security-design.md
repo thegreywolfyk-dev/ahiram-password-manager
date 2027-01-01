@@ -41,23 +41,33 @@ your Windows account, could open the vault** on your PC. If others know that PIN
 
 ## USB stick
 
-An extra lock for Windows Hello, also off until you turn it on. The vault then opens with the stick **and** the PIN, face or
-fingerprint, or with your Master Password as always. Your files on the stick stay as they are.
+A way in of its own, also off until you turn it on with your Master Password. Plug the stick in and the vault opens, with no PIN.
+Pull it out and the vault locks, if the stick opened it. Your files on the stick stay as they are.
 
-- The stick holds 32 random bytes in the folder `Ahiram key`, and nothing about you or your vault. They go into the same key as
-  the security chip's signature. Either one alone is only noise, so a found stick opens nothing, and it's no use on another PC.
+**What that means.** The stick is the whole key on this PC. Anyone who has it and can use the PC while you're signed in to Windows
+can open the vault. If someone takes the PC and the stick together, only your Windows sign-in is left in the way. And while the
+stick is in, a program running as you could open the vault without you seeing a question, even if Ahiram is locked. So keep the
+stick with you, and don't leave it plugged in. Windows Hello is safer there, because it always asks a person.
+
+- The stick holds 32 random bytes in the folder `Ahiram key`, and nothing about you or your vault. The PC's security chip
+  (TPM 2.0) holds a private key that it never gives out. The chip's signature (RSA, PKCS #1 v1.5) over a random challenge and the
+  bytes on the stick together become the key (HMAC-SHA256) that unwraps the vault key. The file `stick.key` holds the challenge
+  and the wrapped key, encrypted with DPAPI too. So the stick is no use on another PC, and the PC alone can't open the vault.
 - After every use Ahiram writes a new secret to the stick, and the one before stops working. Until the new one is surely on the
   stick both work, so pulling it out too early can't lock you out of it. Settings then says that the old one still works.
 - The stick's maker, product and serial number, which Windows reads from it, go into the key as well. Files copied to another
   stick don't work.
 - If a copy was used before you, your own stick is the one that is refused, and Ahiram tells you that there may be a copy.
-- Lost it? Open the vault with your Master Password and turn Windows Hello off. That stick then opens nothing.
+- Ahiram looks about three times a second whether the stick is still there. Pulling it out also ends away time.
+- Only a stick that was out before counts as plugged in, and never while Windows is locked or just woke up. If it was in all along,
+  press "Use USB stick". Otherwise a lock would open again by itself.
+- The Master Password is asked for every 14 days. A new one, or restoring a backup, turns the stick off.
+- Lost it? Open the vault with your Master Password and turn the stick off in Settings. It then opens nothing.
 
 **It isn't a real security key.** A security key has a chip that never gives its secret away. A normal stick gives its files to
-any program that asks. Someone who copies the stick, makes another one report the same serial number, sits at your PC and knows
-your Windows PIN gets in, if they do it before you use the stick again. Some cheap sticks have no serial number of their own,
-and then copying is easier. A program that runs as you can read both the stick and Ahiram's file, and also put old ones back.
-It still needs a yes from Windows Hello.
+any program that asks. Someone who copies the stick, makes another one report the same serial number and uses it at your
+signed-in PC gets in, if they do it before you use the stick again. Some cheap sticks have no serial number of their own, and then
+copying is easier. A program that runs as you can read the stick and Ahiram's file, ask the chip to sign, and put old files back.
 
 ## The program itself
 
@@ -113,6 +123,8 @@ a public proof of that, which `gh attestation verify` checks. The installer has 
   scripts in it. New passwords and cards stay in the form until you or the assistant send it.
 - **A fake question.** With Windows Hello on, a program running as you can also make Windows ask for your face. If you say yes to a
   question you didn't start, that program could open the vault.
+- **A stick that stays in.** With a USB stick as a key there is no question at all: while it's plugged in, a program running as you
+  could open the vault, also when Ahiram is locked.
 - **A keylogger**, or someone who has both the Master Password and the Secret Key.
 - **Files you export.** A plain CSV export, a CSV you import and the Emergency Kit are readable until you delete them, and
   deleting on an SSD may leave traces.
@@ -127,6 +139,7 @@ a public proof of that, which `gh attestation verify` checks. The installer has 
 changes and restores, sites that look alike, and requests nobody approved. All test data is made up.
 
 The automatic tests use a made-up signature for Windows Hello, and a folder in place of a USB stick. The real things were tried by
-hand on one PC in January 2027: a Windows PIN, a security chip and a USB stick, with a made-up vault.
+hand on one PC in January 2027: a Windows PIN, a security chip and a USB stick, with a made-up vault. That was before the stick
+worked without the PIN.
 
-Not tested yet: locking on real sleep, a real payment page, and Windows Hello with a real face or fingerprint.
+Not tested yet: a real stick without the PIN, and locking when it's pulled out, locking on real sleep, a real payment page, and Windows Hello with a real face or fingerprint.

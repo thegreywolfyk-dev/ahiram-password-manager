@@ -5,6 +5,7 @@ pub mod clipboard;
 pub mod codes;
 pub mod commands;
 pub mod config;
+pub mod chip;
 pub mod crypto;
 pub mod db;
 pub mod emergency_kit;
@@ -38,7 +39,7 @@ use tauri::{Emitter, LogicalSize, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::commands::{
-    handle_second_instance, protect_window_from_capture, register_shortcut, show_main_window, spawn_autolock,
+    handle_second_instance, protect_window_from_capture, register_shortcut, show_main_window, spawn_autolock, spawn_stick_watch,
     AppState,
 };
 use crate::browser::Tell;
@@ -76,6 +77,7 @@ pub fn run() {
             open_main_window(app)?;
             let vault_for_setup = app.state::<AppState>().vault.clone();
             spawn_autolock(app.handle().clone(), vault_for_setup.clone());
+            spawn_stick_watch(app.handle().clone(), vault_for_setup.clone());
             let vault_for_power = vault_for_setup.clone();
             let app_for_power = app.handle().clone();
             crate::session::start_lock_listener(move |sleeping| {
@@ -153,8 +155,11 @@ pub fn run() {
             commands::hello_turn_on,
             commands::hello_turn_off,
             commands::hello_unlock,
+            commands::stick_status,
+            commands::stick_turn_on,
+            commands::stick_turn_off,
+            commands::stick_unlock,
             commands::stick_list,
-            commands::stick_plugged_in,
             commands::touch_activity,
             commands::stored_secret_key_available,
             commands::list_items,

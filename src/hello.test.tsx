@@ -25,6 +25,7 @@ function answers(now: { status: object; hello: object }, more: Record<string, (a
     if (more[cmd]) return more[cmd](args);
     if (cmd === "vault_status") return now.status;
     if (cmd === "hello_status") return now.hello;
+    if (cmd === "stick_status") return { available: false, enabled: false, message: "No stick here", behind: false };
     if (cmd === "stored_secret_key_available") return true;
     if (cmd === "get_settings") return settings;
     if (cmd === "assistant_request") return null;
@@ -82,7 +83,7 @@ describe("Windows Hello", () => {
     const turnOn = await screen.findByRole("button", { name: "Turn on Windows Hello" });
     expect((turnOn as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/always accepts your Windows PIN/)).toBeTruthy();
-    await userEvent.type(screen.getByLabelText("Master Password to turn this on"), "made-up");
+    await userEvent.type(screen.getByLabelText("Master Password to turn on Windows Hello"), "made-up");
     await userEvent.click(turnOn);
     expect(await screen.findByRole("button", { name: "Turn off Windows Hello" })).toBeTruthy();
     expect(invoke).toHaveBeenCalledWith("hello_turn_on", { masterPassword: "made-up" });
