@@ -39,6 +39,26 @@ This is off until you turn it on with your Master Password. The Master Password 
 Windows lets you use the PIN instead of your face. So **anyone who knows your Windows PIN, or has a face or fingerprint saved in
 your Windows account, could open the vault** on your PC. If others know that PIN, leave this off.
 
+## USB stick
+
+An extra lock for Windows Hello, also off until you turn it on. The vault then opens with the stick **and** the PIN, face or
+fingerprint, or with your Master Password as always. Your files on the stick stay as they are.
+
+- The stick holds 32 random bytes in the folder `Ahiram key`, and nothing about you or your vault. They go into the same key as
+  the security chip's signature. Either one alone is only noise, so a found stick opens nothing, and it's no use on another PC.
+- After every use Ahiram writes a new secret to the stick, and the one before stops working. Until the new one is surely on the
+  stick both work, so pulling it out too early can't lock you out of it. Settings then says that the old one still works.
+- The stick's maker, product and serial number, which Windows reads from it, go into the key as well. Files copied to another
+  stick don't work.
+- If a copy was used before you, your own stick is the one that is refused, and Ahiram tells you that there may be a copy.
+- Lost it? Open the vault with your Master Password and turn Windows Hello off. That stick then opens nothing.
+
+**It isn't a real security key.** A security key has a chip that never gives its secret away. A normal stick gives its files to
+any program that asks. Someone who copies the stick, makes another one report the same serial number, sits at your PC and knows
+your Windows PIN gets in, if they do it before you use the stick again. Some cheap sticks have no serial number of their own,
+and then copying is easier. A program that runs as you can read both the stick and Ahiram's file, and also put old ones back.
+It still needs a yes from Windows Hello.
+
 ## The program itself
 
 The installer puts Ahiram into `Program Files`. Windows lets only administrators change files there, so a program that runs as
@@ -107,4 +127,4 @@ a public proof of that, which `gh attestation verify` checks. The installer has 
 changes and restores, sites that look alike, and requests nobody approved. All test data is made up.
 
 Not tested yet: locking on real sleep, a real payment page, and Windows Hello with a real face, fingerprint and security chip.
-The tests use a made-up signature for that.
+The tests use a made-up signature for that, and a folder in place of a real USB stick.

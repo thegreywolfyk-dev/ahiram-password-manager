@@ -2,7 +2,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs"; import path from "node:path";
 const HERE = import.meta.dirname, REPO = path.join(HERE, "..", "..");
-const EXE = path.resolve(process.argv[2]), WORK = path.join(REPO, "test-work", "app"), DIR = path.join(WORK, "vault"), SHOTS = path.join(WORK, "shots");
+const EXE = path.resolve(process.argv[2]), WORK = path.join(REPO, "test-work", "app"), DIR = path.join(WORK, "vault"), SHOTS = path.join(WORK, "shots"), STICK = path.join(WORK, "stick"), COPY = path.join(WORK, "stick-copy");
 fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
 fs.mkdirSync(DIR, { recursive: true }); fs.mkdirSync(SHOTS, { recursive: true });
 const PW = "Violet-Harbor-Cactus-58-TRIAL", PW2 = "Marble-Tundra-Whistle-73-TRIAL";
@@ -27,7 +27,7 @@ const HELP = `window.T={
  text:()=>document.body.innerText, has:async(t,ms=8000)=>{const e=Date.now()+ms;while(Date.now()<e){if(document.body.innerText.includes(t))return true;await new Promise(r=>setTimeout(r,100))}return false},
  inv:(c,a)=>window.__TAURI_INTERNALS__.invoke(c,a), err:async(c,a)=>{try{await T.inv(c,a);return ''}catch(e){return String(e.message||e)}}};`;
 async function start() {
-  app = spawn(EXE, [], { env: { ...process.env, AHIRAM_DATA_DIR: DIR, AHIRAM_PRETEND_HELLO: "1", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333 --remote-allow-origins=*", WEBVIEW2_USER_DATA_FOLDER: path.join(SHOTS, "..", "webview") }, stdio: "ignore" });
+  app = spawn(EXE, [], { env: { ...process.env, AHIRAM_DATA_DIR: DIR, AHIRAM_PRETEND_HELLO: "1", AHIRAM_PRETEND_STICK: STICK, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333 --remote-allow-origins=*", WEBVIEW2_USER_DATA_FOLDER: path.join(SHOTS, "..", "webview") }, stdio: "ignore" });
   let page;
   for (let i = 0; i < 100 && !page; i++) { await sleep(300); try { page = (await (await fetch("http://127.0.0.1:9333/json")).json()).find((p) => p.type === "page"); } catch {} }
   if (!page) throw new Error("the window never opened");
@@ -133,6 +133,25 @@ try {
   check("Hello can be turned on", await js("return T.has('Windows Hello is on for this vault',15000)"));
   await js("await T.click('Lock');await T.has('Unlock vault')"); await shot("15-hello-locked");
   await js("await T.click('Use face, fingerprint or PIN')"); check("Hello opens the vault", await js("return T.has('All Items',15000)"));
+  // The same with a USB stick. A folder that comes and goes stands in for it.
+  const keyFile = () => { const dir = path.join(STICK, "Ahiram key"); return fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join(); };
+  fs.mkdirSync(STICK);
+  await js("await T.click('Settings / Backup');await T.click('Turn off Windows Hello');await T.click('Trial stick')"); await shot("16-stick");
+  await js(`await T.set('Master Password to turn this on','${PW}');await T.click('Turn on Windows Hello')`);
+  check("a stick can be added", await js("return T.has('only together with your USB stick',15000)"));
+  fs.cpSync(STICK, COPY, { recursive: true }); const firstCode = keyFile();
+  fs.renameSync(STICK, STICK + "-out");
+  await js("await T.click('Lock');await T.has('Unlock vault');await T.click('Use USB stick')");
+  check("without the stick nothing opens", await js("return (await T.has('Plug in your USB stick, or use'))&&T.text().includes('Unlock vault')")); await shot("17-stick-out");
+  await sleep(1500); fs.renameSync(STICK + "-out", STICK);
+  check("plugging it in opens the vault", await js("return T.has('All Items',15000)"));
+  for (let i = 0; i < 50 && keyFile() === firstCode; i++) await sleep(100);
+  await sleep(500); check("the stick got a new code", keyFile() !== firstCode && fs.readdirSync(path.join(STICK, "Ahiram key")).length === 1);
+  await js("await T.click('Lock');await T.has('Unlock vault')");
+  fs.renameSync(STICK, STICK + "-out"); await sleep(2500); fs.renameSync(COPY, STICK);
+  check("an old copy of the stick is refused, and says so", await js("return T.has('Someone may have used a copy',15000)")); await shot("18-stick-copy");
+  fs.renameSync(STICK, COPY); fs.renameSync(STICK + "-out", STICK);
+  await js("await T.click('Use USB stick')"); check("the real stick still opens it", await js("return T.has('All Items',15000)"));
   // Restore the backup
   await js(`await T.inv('restore_from_backup',{path:${safe(backup.path)},masterPassword:'${PW}',secretKey:'${key}'})`);
   check("restore brings the deleted item back", (await js("return (await T.inv('list_items',{query:'Trial login 2',category:null,tag:null,favoritesOnly:false})).length")) === 1);

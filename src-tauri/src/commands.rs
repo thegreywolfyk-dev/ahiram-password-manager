@@ -15,6 +15,7 @@ use crate::error::{AppError, AppResult};
 use crate::generator;
 use crate::hello;
 use crate::models::*;
+use crate::stick;
 use crate::vault::{delete_plaintext_csv, SharedVault};
 
 pub struct AppState {
@@ -44,34 +45,82 @@ pub fn unlock_vault(state: State<AppState>, master_password: String, secret_key:
 /// Whether this PC can open the vault with a face, fingerprint or PIN, and whether that is on.
 #[tauri::command(async)]
 pub fn hello_status(state: State<AppState>) -> AppResult<HelloStatus> {
-    let enabled = hello::is_on(&state.vault.lock().data_dir);
+    let dir = state.vault.lock().data_dir.clone();
     let ready = hello::check_pc();
-    Ok(HelloStatus { available: ready.is_ok(), enabled, message: ready.err().map(|err| err.to_string()).unwrap_or_default() })
+    Ok(HelloStatus {
+        available: ready.is_ok(),
+        enabled: hello::is_on(&dir),
+        message: ready.err().map(|err| err.to_string()).unwrap_or_default(),
+        stick: hello::stick_id(&dir).is_some(),
+        stick_behind: hello::stick_is_behind(&dir),
+    })
+}
+
+/// The USB sticks that could be used as a key.
+#[tauri::command(async)]
+pub fn stick_list() -> Vec<StickChoice> {
+    stick::drives().into_iter().map(|drive| StickChoice { root: drive.root.display().to_string(), label: drive.label }).collect()
+}
+
+/// Whether the stick of this vault is plugged in. The unlock page asks this again and again.
+#[tauri::command(async)]
+pub fn stick_plugged_in(state: State<AppState>) -> bool {
+    let dir = state.vault.lock().data_dir.clone();
+    hello::stick_id(&dir).is_some_and(|id| !stick::read(&stick::drives(), &id).is_empty())
 }
 
 // The next two wait for the person, so they must not hold the vault meanwhile: it still has to lock by itself.
+// The same goes for a slow USB stick.
 #[tauri::command(async)]
-pub fn hello_turn_on(state: State<AppState>, master_password: String) -> AppResult<()> {
+pub fn hello_turn_on(state: State<AppState>, master_password: String, stick_root: Option<String>) -> AppResult<()> {
     let master_password = Zeroizing::new(master_password);
     hello::check_pc()?;
-    let ticket = state.vault.lock().begin_hello_setup(&master_password)?;
+    let mut ticket = state.vault.lock().begin_hello_setup(&master_password)?;
+    if let Some(root) = stick_root {
+        let drive = stick::drives().into_iter().find(|drive| drive.root.display().to_string() == root);
+        let drive = drive.ok_or_else(|| AppError::msg("That USB stick is no longer plugged in."))?;
+        ticket.stick = vec![stick::StickSecret::new(&drive, &stick::new_id(), 0)];
+    }
     hello::create_key(&ticket.key_name)?;
     let signature = hello::sign(&ticket.key_name, &ticket.challenge)?;
+    if let Some(fresh) = ticket.stick.first() {
+        fresh.write()?;
+    }
     state.vault.lock().finish_hello_setup(&ticket, &signature)
 }
 
 #[tauri::command(async)]
 pub fn hello_unlock(state: State<AppState>) -> AppResult<VaultStatus> {
-    let ticket = state.vault.lock().begin_hello_unlock()?;
+    let mut ticket = state.vault.lock().begin_hello_unlock()?;
+    let dir = state.vault.lock().data_dir.clone();
+    let id = hello::stick_id(&dir);
+    if id.is_some() {
+        hello::find_stick(&mut ticket, id.as_deref(), &stick::drives())?;
+    }
     let signature = hello::sign(&ticket.key_name, &ticket.challenge)?;
-    let mut vault = state.vault.lock();
-    vault.finish_hello_unlock(&ticket, &signature)?;
-    vault.status()
+    let (status, fresh) = {
+        let mut vault = state.vault.lock();
+        vault.finish_hello_unlock(&ticket, &signature)?;
+        (vault.status(), vault.renew_stick(&ticket, &signature))
+    };
+    // The vault is open. If the stick is already gone or full, its old secret keeps working, and Settings says so.
+    if let Ok(Some(fresh)) = fresh {
+        if fresh.write().is_ok() && state.vault.lock().settle_stick(&fresh).is_ok() {
+            fresh.remove_older();
+        }
+    }
+    status
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn hello_turn_off(state: State<AppState>) -> AppResult<()> {
-    state.vault.lock().turn_off_hello()
+    let dir = state.vault.lock().data_dir.clone();
+    let id = hello::stick_id(&dir);
+    state.vault.lock().turn_off_hello()?;
+    if let Some(id) = id {
+        stick::forget(&stick::drives(), &id);
+    }
+    Ok(())
 }
 
 #[tauri::command]

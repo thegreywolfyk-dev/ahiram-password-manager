@@ -20,6 +20,7 @@ import {
   type DuplicatePolicy,
   type GeneratorOptions,
   type HelloStatus,
+  type StickChoice,
   type ImportPreview,
   type ItemDetailView,
   type ItemEditView,
@@ -346,6 +347,29 @@ function UnlockScreen({ status, restoreError, onUnlocked }: { status: VaultStatu
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [restoring, setRestoring] = useState(false);
+  const [pluggedIn, setPluggedIn] = useState(false);
+  const withHello = status.hello_enabled && !status.hello_requires_master_password;
+  const withStick = withHello && !!status.hello_needs_stick;
+  const unlockRef = useRef<(hello?: boolean) => Promise<void>>(async () => undefined);
+
+  // Plugging the stick in is enough to start. A stick that was already in when this page opened is not: otherwise
+  // Windows would ask for the PIN right after every lock.
+  useEffect(() => {
+    if (!withStick || restoring) return;
+    let before: boolean | null = null;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function look() {
+      const now = await api.stickPluggedIn().catch(() => before ?? false);
+      if (stopped) return;
+      setPluggedIn(now);
+      if (now && before === false) void unlockRef.current(true);
+      before = now;
+      timer = setTimeout(look, 1000);
+    }
+    void look();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [withStick, restoring]);
 
   useEffect(() => {
     api.storedSecretKeyAvailable().then((ok) => setNeedSecret(!ok)).catch(() => setNeedSecret(true));
@@ -356,9 +380,9 @@ function UnlockScreen({ status, restoreError, onUnlocked }: { status: VaultStatu
   }
 
   const showSecret = needSecret || differentSecret;
-  const withHello = status.hello_enabled && !status.hello_requires_master_password;
 
   async function unlock(hello = false) {
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
@@ -371,6 +395,8 @@ function UnlockScreen({ status, restoreError, onUnlocked }: { status: VaultStatu
       setBusy(false);
     }
   }
+
+  unlockRef.current = unlock;
 
   return (
     <div className="center-screen">
@@ -391,7 +417,8 @@ function UnlockScreen({ status, restoreError, onUnlocked }: { status: VaultStatu
         {error && <div className="error">{error}</div>}
         {status.hello_enabled && !withHello && <p className="muted">Ahiram asks for your Master Password every two weeks, so that you don't forget it. After that, Windows Hello works again.</p>}
         <button disabled={busy} onClick={() => unlock()}>{busy ? "Unlocking…" : "Unlock"}</button>
-        {withHello && <button className="ghost" type="button" disabled={busy} onClick={() => unlock(true)}>Use face, fingerprint or PIN</button>}
+        {withHello && <button className="ghost" type="button" disabled={busy} onClick={() => unlock(true)}>{withStick ? "Use USB stick" : "Use face, fingerprint or PIN"}</button>}
+        {withStick && <p className="muted">{pluggedIn ? "Your USB stick is plugged in. Leave it in until the vault is open." : "Or plug in your USB stick. Windows then asks for your PIN."}</p>}
         <button className="ghost" type="button" onClick={() => setRestoring(true)}>Restore from backup</button>
         <button className="quiet" type="button" onClick={() => api.quit()}>Quit Ahiram</button>
       </div>
@@ -1641,9 +1668,20 @@ function FolderField({ label, value, placeholder, onChange }: { label: string; v
 function HelloSettings({ notify }: { notify: (m: string) => void }) {
   const [hello, setHello] = useState<HelloStatus | null>(null);
   const [password, setPassword] = useState("");
+  const [sticks, setSticks] = useState<StickChoice[]>([]);
+  const [chosen, setChosen] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const canTurnOn = !!hello?.available && !hello.enabled;
+
+  useEffect(() => {
+    if (!canTurnOn || busy) return;
+    const look = () => api.stickList().then(setSticks).catch(() => setSticks([]));
+    void look();
+    const timer = setInterval(look, 2000);
+    return () => clearInterval(timer);
+  }, [canTurnOn, busy]);
 
   const reload = useCallback(() => api.helloStatus().then(setHello), []);
   useEffect(() => { reload().catch((e) => setError(String(e))); }, [reload]);
@@ -1669,15 +1707,25 @@ function HelloSettings({ notify }: { notify: (m: string) => void }) {
       <h3>Face, fingerprint or PIN</h3>
       {hello?.enabled ? (
         <>
-          <p className="muted">Windows Hello is on for this vault. Your Master Password always works too, and Ahiram asks for it every two weeks.</p>
+          <p className="muted">{hello.stick ? "Windows Hello is on for this vault, and only together with your USB stick." : "Windows Hello is on for this vault."} Your Master Password always works too, and Ahiram asks for it every two weeks.</p>
+          {hello.stick && <p className="muted">Lost the stick? Turn this off. It then opens nothing.</p>}
+          {hello.stick_behind && <div className="notice">The stick was pulled out before Ahiram could give it a new code, so its last code still works. Next time, leave it in until the vault is open.</div>}
           <div className="row"><button className="ghost" disabled={busy} onClick={() => run(api.helloTurnOff, "Windows Hello is off for this vault")}>Turn off Windows Hello</button></div>
         </>
       ) : hello?.available ? (
         <>
           <p className="muted">Open Ahiram with Windows Hello. Windows checks your face or fingerprint on this PC and never shows it to Ahiram. The key stays in this PC's security chip.</p>
           <div className="notice">Windows always accepts your Windows PIN too. Anyone who knows it, or whose face or fingerprint is saved in your Windows account, could then open this vault.</div>
+          <h3>Extra lock: a USB stick</h3>
+          <p className="muted">With a stick, the PIN alone opens nothing: the stick must be plugged in too. Any normal USB stick works, and the files on it stay as they are. It isn't as strong as a real security key, because its files can be copied. So Ahiram gives it a new code every time, and a copy also needs this PC and your PIN.</p>
+          <div className="pick-list asks" role="radiogroup" aria-label="USB stick">
+            {[{ root: "", label: "No stick" }, ...sticks].map((s) => (
+              <button key={s.root} type="button" role="radio" aria-checked={chosen === s.root} className={`file-row ${chosen === s.root ? "active" : ""}`} onClick={() => setChosen(s.root)}>{s.label}</button>
+            ))}
+          </div>
+          {!sticks.length && <p className="muted">Plug in a USB stick to see it here.</p>}
           <PasswordField label="Master Password to turn this on" value={password} onChange={setPassword} show={show} onShow={setShow} />
-          <div className="row"><button disabled={busy || !password} onClick={() => run(() => api.helloTurnOn(password), "Windows Hello is on for this vault")}>{busy ? "Waiting for Windows…" : "Turn on Windows Hello"}</button></div>
+          <div className="row"><button disabled={busy || !password} onClick={() => run(() => api.helloTurnOn(password, chosen || undefined), chosen ? "Windows Hello and your USB stick are on for this vault" : "Windows Hello is on for this vault")}>{busy ? "Waiting for Windows…" : "Turn on Windows Hello"}</button></div>
           <p className="muted">Windows asks twice: once to make the key and once to try it.</p>
         </>
       ) : (

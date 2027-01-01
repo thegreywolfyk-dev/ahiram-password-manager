@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- **Use a normal USB stick as a key.** Plug it in, give your Windows PIN, and Ahiram opens. Without the stick, the PIN opens
+  nothing. The stick gets a new code every time, so an old copy of it stops working. Off until you choose a stick in
+  **Settings / Backup**. [What it can and can't do](docs/security-design.md#usb-stick).
+
 ## 0.4.0, January 2027
 
 - **Open Ahiram with your face, fingerprint or Windows PIN**, through Windows Hello. It's off until you turn it on in
