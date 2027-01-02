@@ -17,7 +17,6 @@ use crate::error::{AppError, AppResult};
 
 const FOLDER: &str = "Ahiram key";
 const VERSION: u32 = 1;
-const MAX_FILE: u64 = 1024;
 /// Cheap and old sticks lose or change bytes, which was seen on a real one. One good copy is enough.
 const COPIES: [&str; 3] = ["", "-copy1", "-copy2"];
 
@@ -84,13 +83,8 @@ pub fn is_in(drives: &[Drive], id: &str) -> bool {
 }
 
 fn read_file(path: &Path) -> Option<StickFile> {
-    let mut bytes = Zeroizing::new(Vec::new());
-    fs::File::open(path).ok()?.take(MAX_FILE).read_to_end(&mut bytes).ok()?;
-    parse(&bytes)
-}
-
-fn parse(bytes: &[u8]) -> Option<StickFile> {
-    serde_json::from_slice(bytes).ok().filter(|file: &StickFile| file.version == VERSION)
+    let bytes = read_past_memory(path).ok()?;
+    serde_json::from_slice(&bytes).ok().filter(|file: &StickFile| file.version == VERSION)
 }
 
 /// Writes and flushes the file itself. No renaming: the other set of files is there if this goes wrong, and on a stick
@@ -101,7 +95,8 @@ fn write_file(path: &Path, text: &[u8]) -> std::io::Result<()> {
     file.sync_all()
 }
 
-/// Reads from the stick itself, and not what Windows still has in memory.
+/// Reads from the stick itself, and not what Windows has in memory. On a real stick the first look after plugging it in gave
+/// wrong bytes, and Windows kept answering with those for an hour. Reads 4 KB at most, and a code is much shorter.
 #[cfg(windows)]
 fn read_past_memory(path: &Path) -> std::io::Result<Zeroizing<Vec<u8>>> {
     use std::os::windows::fs::OpenOptionsExt;
@@ -116,7 +111,9 @@ fn read_past_memory(path: &Path) -> std::io::Result<Zeroizing<Vec<u8>>> {
 
 #[cfg(not(windows))]
 fn read_past_memory(path: &Path) -> std::io::Result<Zeroizing<Vec<u8>>> {
-    fs::read(path).map(Zeroizing::new)
+    let mut bytes = Zeroizing::new(Vec::new());
+    fs::File::open(path)?.take(4096).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 impl StickSecret {

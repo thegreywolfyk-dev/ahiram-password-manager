@@ -127,7 +127,15 @@ pub fn stick_unlock(state: State<AppState>) -> AppResult<VaultStatus> {
         let vault = state.vault.lock();
         (vault.begin_hello_unlock(Way::Stick)?, vault.data_dir.clone())
     };
-    hello::find_stick(&mut ticket, &hello::stick_id(&dir).unwrap_or_default(), &stick::drives())?;
+    let id = hello::stick_id(&dir).unwrap_or_default();
+    // A stick that was just plugged in can need a moment until it can be read without mistakes.
+    for tries_left in (0..10).rev() {
+        let drives = stick::drives();
+        match hello::find_stick(&mut ticket, &id, &drives) {
+            Err(_) if tries_left > 0 && stick::is_in(&drives, &id) => thread::sleep(Duration::from_millis(300)),
+            other => break other?,
+        }
+    }
     let signature = hello::sign(&ticket)?;
     let (status, fresh) = {
         let mut vault = state.vault.lock();
