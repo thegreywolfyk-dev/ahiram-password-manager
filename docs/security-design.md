@@ -55,6 +55,8 @@ stick with you, and don't leave it plugged in. Windows Hello is safer there, bec
   and the wrapped key, encrypted with DPAPI too. So the stick is no use on another PC, and the PC alone can't open the vault.
 - After every use Ahiram writes a new secret to the stick, and the one before stops working. Until the new one is surely on the
   stick both work, so pulling it out too early can't lock you out of it. Settings then says that the old one still works.
+- Each code is on the stick three times, and Ahiram reads each copy back from the stick itself, because a worn stick can change
+  or lose what it holds. One good copy is enough. If none is left, the Master Password still opens the vault.
 - The stick's maker, product and serial number, which Windows reads from it, go into the key as well. Files copied to another
   stick don't work.
 - If a copy was used before you, your own stick is the one that is refused, and Ahiram tells you that there may be a copy.

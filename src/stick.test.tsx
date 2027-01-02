@@ -100,6 +100,6 @@ it("a stick can be chosen in Settings, which says what it means", async () => {
   await userEvent.click(await screen.findByRole("radio", { name: "MADE UP (E:)" }));
   await userEvent.click(button);
   expect(await screen.findByText(/Your USB stick opens this vault/)).toBeTruthy();
-  expect(screen.getByText(/pulled out before Ahiram could give it a new code/)).toBeTruthy();
+  expect(screen.getByText(/didn't get its new code/)).toBeTruthy();
   expect(invoke).toHaveBeenCalledWith("stick_turn_on", { masterPassword: "made-up", stickRoot: "E:\\" });
 });

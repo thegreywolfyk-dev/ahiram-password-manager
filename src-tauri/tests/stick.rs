@@ -89,8 +89,9 @@ fn the_stick_opens_the_vault_again_and_again_with_another_code_each_time() {
     let mut seen = Vec::new();
     for _ in 0..4 {
         let files = key_files(&t.drive.root);
-        assert_eq!(files.len(), 1, "no old code stays on the stick");
+        assert_eq!(files.len(), 3, "three copies, and no old code stays on the stick");
         let text = fs::read_to_string(&files[0]).unwrap();
+        assert!(files.iter().all(|f| fs::read_to_string(f).unwrap() == text));
         assert!(!seen.contains(&text));
         seen.push(text);
         t.whole_unlock(&drives).unwrap();
@@ -165,8 +166,11 @@ fn pulling_the_stick_out_at_any_moment_never_breaks_it() {
             fresh.write().unwrap();
         }
         if moment == "half" {
-            let newest = key_files(&t.drive.root).into_iter().max_by_key(|f| fs::read_to_string(f).unwrap().contains("\"count\":2")).unwrap();
-            fs::write(newest, b"{\"version\":1,\"cou").unwrap();
+            let new: Vec<_> = key_files(&t.drive.root).into_iter().filter(|f| fs::read_to_string(f).unwrap().contains("\"count\":2")).collect();
+            assert_eq!(new.len(), 3);
+            fs::write(&new[0], b"{\"version\":1,\"cou").unwrap();
+            fs::remove_file(&new[1]).unwrap();
+            fs::remove_file(&new[2]).unwrap();
         }
         if moment == "settled" {
             t.vault.settle_stick(&fresh).unwrap();
@@ -176,7 +180,7 @@ fn pulling_the_stick_out_at_any_moment_never_breaks_it() {
         for _ in 0..3 {
             t.whole_unlock(&drives).unwrap_or_else(|err| panic!("{moment}: {err}"));
         }
-        assert_eq!(key_files(&t.drive.root).len(), 1, "{moment}");
+        assert_eq!(key_files(&t.drive.root).len(), 3, "{moment}");
         assert!(!hello::stick_is_behind(t.dir.path()));
     }
 }
@@ -184,12 +188,43 @@ fn pulling_the_stick_out_at_any_moment_never_breaks_it() {
 #[test]
 fn damaged_or_huge_files_on_the_stick_are_refused_calmly() {
     let mut t = trial();
-    let file = key_files(&t.drive.root).remove(0);
-    for content in [vec![], b"{}".to_vec(), vec![b'['; 5_000_000], b"{\"version\":1,\"count\":18446744073709551615,\"secret_hex\":\"00\"}".to_vec()] {
-        fs::write(&file, content).unwrap();
-        assert!(t.open(&[t.drive.clone()]).is_err());
+    for content in [vec![], b"{}".to_vec(), vec![b'['; 5_000_000], vec![0xff; 103], b"{\"version\":1,\"count\":18446744073709551615,\"secret_hex\":\"00\"}".to_vec()] {
+        for file in key_files(&t.drive.root) {
+            fs::write(file, &content).unwrap();
+        }
+        let err = t.open(&[t.drive.clone()]).err().unwrap();
+        assert!(err.contains("is damaged"), "{err}");
     }
     t.vault.unlock(PW, None).unwrap();
+}
+
+/// Seen on a real stick: four bytes of a code came back wrong, and other files were gone.
+#[test]
+fn one_good_copy_of_the_code_is_enough() {
+    for good in 0..3 {
+        let mut t = trial();
+        for (n, file) in key_files(&t.drive.root).iter().enumerate() {
+            match (n + 3 - good) % 3 {
+                0 => {}
+                1 => {
+                    let mut bytes = fs::read(file).unwrap();
+                    bytes[16..20].copy_from_slice(&[0x10, 0, 0, 0]);
+                    fs::write(file, bytes).unwrap();
+                }
+                _ => fs::remove_file(file).unwrap(),
+            }
+        }
+        t.whole_unlock(&[t.drive.clone()]).unwrap();
+        assert_eq!(key_files(&t.drive.root).len(), 3, "the next code has all its copies again");
+    }
+}
+
+#[test]
+fn a_stick_that_lost_its_code_says_so() {
+    let mut t = trial();
+    fs::remove_dir_all(t.drive.root.join("Ahiram key")).unwrap();
+    let err = t.open(&[t.drive.clone()]).err().unwrap();
+    assert!(err.contains("has no code for this vault"), "{err}");
 }
 
 #[test]

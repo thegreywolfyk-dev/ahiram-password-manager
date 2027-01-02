@@ -1734,7 +1734,7 @@ function StickSettings({ notify }: { notify: (m: string) => void }) {
         <>
           <p className="muted">Your USB stick opens this vault. Ahiram locks when you pull it out. Your Master Password always works too, and Ahiram asks for it every two weeks.</p>
           <p className="muted">Lost the stick? Turn this off. It then opens nothing.</p>
-          {stick.behind && <div className="notice">The stick was pulled out before Ahiram could give it a new code, so its last code still works. Next time, leave it in until the vault is open.</div>}
+          {stick.behind && <div className="notice">The stick didn't get its new code, so its last code still works. Leave it in until the vault is open. If you see this often, the stick may be wearing out.</div>}
           <div className="row"><button className="ghost" disabled={busy} onClick={() => run(api.stickTurnOff, "The USB stick is off for this vault")}>Turn off USB stick</button></div>
         </>
       ) : stick?.available ? (

@@ -735,7 +735,7 @@ pub fn spawn_stick_watch(app: AppHandle, vault: Arc<SharedVault>) {
                 plugs.forget();
                 continue;
             };
-            let new = plugs.seen(!stick::read(&stick::drives(), &id).is_empty());
+            let new = plugs.seen(stick::is_in(&stick::drives(), &id));
             if new {
                 show_main_window(&app); // so that it never opens out of sight
                 let _ = app.emit("stick-plugged-in", ());

@@ -194,10 +194,16 @@ pub fn stick_is_behind(data_dir: &Path) -> bool {
 /// Adds what the plugged-in sticks have for this vault.
 pub fn find_stick(ticket: &mut Ticket, id: &str, drives: &[stick::Drive]) -> AppResult<()> {
     ticket.stick = stick::read(drives, id);
-    if ticket.stick.is_empty() {
-        return Err(AppError::msg("Plug in your USB stick, or use your Master Password."));
+    if !ticket.stick.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    Err(AppError::msg(if stick::is_in(drives, id) {
+        "The code on your USB stick is damaged. The stick may be wearing out. Use your Master Password, then set up a stick again in Settings."
+    } else if drives.is_empty() {
+        "Plug in your USB stick, or use your Master Password."
+    } else {
+        "The USB stick that is plugged in has no code for this vault. If it's the right one, it lost the code and may be wearing out. Use your Master Password, then set up a stick again in Settings."
+    }))
 }
 
 fn unwrap(wrapped: &Wrapped, bound: &[u8], signature: &[u8], stick: Option<&StickSecret>) -> AppResult<Option<VaultKey>> {

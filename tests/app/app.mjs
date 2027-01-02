@@ -149,7 +149,7 @@ try {
   await sleep(1500); await move(STICK + "-out", STICK);
   check("plugging it in opens the vault, with no question", await js("return T.has('All Items',15000)"));
   for (let i = 0; i < 50 && keyFile() === firstCode; i++) await sleep(100);
-  await sleep(500); check("the stick got a new code", keyFile() !== firstCode && fs.readdirSync(path.join(STICK, "Ahiram key")).length === 1);
+  await sleep(500); check("the stick got a new code", keyFile() !== firstCode && fs.readdirSync(path.join(STICK, "Ahiram key")).length === 3);
   check("it stays open while the stick is in", await js("return !T.text().includes('Unlock vault')"));
   await move(STICK, STICK + "-out"); const pulled = Date.now();
   check("pulling the stick out locks at once", await js("return T.has('Unlock vault',3000)"), `${Date.now() - pulled} ms`);
