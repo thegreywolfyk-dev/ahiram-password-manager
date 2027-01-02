@@ -133,7 +133,10 @@ pub fn stick_unlock(state: State<AppState>) -> AppResult<VaultStatus> {
         let drives = stick::drives();
         match hello::find_stick(&mut ticket, &id, &drives) {
             Err(_) if tries_left > 0 && stick::is_in(&drives, &id) => thread::sleep(Duration::from_millis(300)),
-            other => break other?,
+            other => {
+                other?;
+                break;
+            }
         }
     }
     let signature = hello::sign(&ticket)?;
