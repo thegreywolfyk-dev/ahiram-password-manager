@@ -696,15 +696,15 @@ pub fn spawn_stick_watch(app: AppHandle, vault: Arc<SharedVault>) {
     thread::spawn(move || {
         let mut plugs = PlugIns::default();
         let mut next_look = Instant::now();
-        let mut before = crate::session::now_wall_ms();
         loop {
+            // Only the pause is timed. Windows can need seconds to answer about a stick that was just plugged in, and that is no sleep.
+            let before = crate::session::now_wall_ms();
             thread::sleep(Duration::from_millis(300));
-            let now = crate::session::now_wall_ms();
+            let paused = crate::session::now_wall_ms().saturating_sub(before);
             // Waking up looks as if every stick was just plugged in.
-            if now.saturating_sub(before) > 5_000 || crate::session::workstation_locked() {
+            if paused > 5_000 || crate::session::workstation_locked() {
                 plugs.ignore_for_now();
             }
-            before = now;
 
             let opened_with = vault.lock().opened_with();
             if let Some((locks, stick)) = opened_with {
