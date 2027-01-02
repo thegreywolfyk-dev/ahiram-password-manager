@@ -3,7 +3,7 @@ use std::fs;
 use std::path::Path;
 
 use ahiram_lib::backup::RestoreSwapInterrupt;
-use ahiram_lib::hello;
+use ahiram_lib::hello::{self, Way};
 use ahiram_lib::vault::VaultService;
 use sha2::{Digest, Sha256};
 
@@ -24,12 +24,12 @@ fn vault_with_hello(dir: &Path) -> (VaultService, String) {
 }
 
 fn turn_on(vault: &mut VaultService, password: &str) {
-    let ticket = vault.begin_hello_setup(password).unwrap();
+    let ticket = vault.begin_hello_setup(Way::Hello, password).unwrap();
     vault.finish_hello_setup(&ticket, &sign(&ticket.challenge)).unwrap();
 }
 
 fn unlock(vault: &mut VaultService) -> Result<(), String> {
-    let ticket = vault.begin_hello_unlock().map_err(|e| e.to_string())?;
+    let ticket = vault.begin_hello_unlock(Way::Hello).map_err(|e| e.to_string())?;
     vault.finish_hello_unlock(&ticket, &sign(&ticket.challenge)).map_err(|e| e.to_string())
 }
 
@@ -59,10 +59,10 @@ fn hello_is_off_until_turned_on_with_the_master_password() {
     let mut vault = VaultService::for_tests(dir.path().to_path_buf());
     vault.create_vault(PW).unwrap();
     assert!(!vault.status().unwrap().hello_enabled);
-    assert!(vault.begin_hello_setup("Wrong-Password-TEST").is_err());
+    assert!(vault.begin_hello_setup(Way::Hello, "Wrong-Password-TEST").is_err());
     assert!(!dir.path().join("hello.key").exists());
     vault.lock();
-    assert!(vault.begin_hello_setup(PW).is_err(), "only from an open vault");
+    assert!(vault.begin_hello_setup(Way::Hello, PW).is_err(), "only from an open vault");
     assert!(unlock(&mut vault).is_err());
 }
 
@@ -71,7 +71,7 @@ fn another_signature_or_a_changed_file_opens_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let (mut vault, _) = vault_with_hello(dir.path());
     vault.lock();
-    let ticket = vault.begin_hello_unlock().unwrap();
+    let ticket = vault.begin_hello_unlock(Way::Hello).unwrap();
     let mut wrong = sign(&ticket.challenge);
     wrong[0] ^= 1;
     for signature in [wrong, vec![0; 256], vec![], ticket.challenge.clone()] {
@@ -133,7 +133,7 @@ fn an_old_hello_file_cannot_open_a_vault_with_a_new_key() {
 fn turning_it_off_and_restoring_a_backup_remove_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let (mut vault, key) = vault_with_hello(dir.path());
-    vault.turn_off_hello().unwrap();
+    vault.turn_off_hello(Way::Hello).unwrap();
     assert!(!dir.path().join("hello.key").exists());
 
     turn_on(&mut vault, PW);
@@ -177,14 +177,14 @@ fn an_answer_from_before_a_lock_does_not_count() {
     let dir = tempfile::tempdir().unwrap();
     let (mut vault, _) = vault_with_hello(dir.path());
     vault.lock();
-    let ticket = vault.begin_hello_unlock().unwrap();
+    let ticket = vault.begin_hello_unlock(Way::Hello).unwrap();
     vault.lock();
     assert!(vault.finish_hello_unlock(&ticket, &sign(&ticket.challenge)).is_err());
     assert!(!open(&vault));
 
     vault.unlock(PW, None).unwrap();
-    vault.turn_off_hello().unwrap();
-    let ticket = vault.begin_hello_setup(PW).unwrap();
+    vault.turn_off_hello(Way::Hello).unwrap();
+    let ticket = vault.begin_hello_setup(Way::Hello, PW).unwrap();
     vault.lock();
     vault.unlock(PW, None).unwrap();
     assert!(vault.finish_hello_setup(&ticket, &sign(&ticket.challenge)).is_err());
@@ -193,7 +193,8 @@ fn an_answer_from_before_a_lock_does_not_count() {
 
 #[test]
 fn every_vault_folder_has_its_own_key_in_windows() {
-    let (a, b) = (hello::key_name(Path::new("C:\\A")), hello::key_name(Path::new("C:\\B")));
+    let (a, b) = (hello::key_name(Path::new("C:\\A"), Way::Hello), hello::key_name(Path::new("C:\\B"), Way::Hello));
     assert_ne!(a, b);
+    assert_ne!(a, hello::key_name(Path::new("C:\\A"), Way::Stick));
     assert!(a.starts_with("Ahiram-") && !a.contains('\\'));
 }

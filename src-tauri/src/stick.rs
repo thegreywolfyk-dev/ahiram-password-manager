@@ -1,11 +1,11 @@
-//! A normal USB stick as an extra lock for the quick login in `hello.rs`.
+//! A normal USB stick as a key for the vault. `hello.rs` does the rest.
 //!
 //! A real security key has a chip that never gives its secret away. A normal stick can only store files, and files can
-//! be copied. So the stick is never enough by itself: the signature from the PC's security chip, given after the
-//! Windows PIN, is needed too. Its secret is replaced at every use, and is tied to the stick's own serial number.
+//! be copied. So the stick works on one PC only: the signature from that PC's security chip is needed too. Its secret
+//! is replaced at every use, and is tied to the stick's own serial number.
 
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -14,11 +14,11 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypto;
 use crate::error::{AppError, AppResult};
-use crate::header;
 
 const FOLDER: &str = "Ahiram key";
 const VERSION: u32 = 1;
-const MAX_FILE: u64 = 1024;
+/// Cheap and old sticks lose or change bytes, which was seen on a real one. One good copy is enough.
+const COPIES: [&str; 3] = ["", "-copy1", "-copy2"];
 
 /// A USB stick that is plugged in now.
 #[derive(Debug, Clone)]
@@ -50,19 +50,79 @@ pub struct StickSecret {
     secret: Zeroizing<Vec<u8>>,
 }
 
+/// The stick that opened the vault. When it is gone, the vault locks.
+#[derive(Clone)]
+pub struct PluggedIn {
+    drive: Drive,
+    id: String,
+}
+
+impl PluggedIn {
+    /// Asks Windows, so never call this while holding the vault.
+    pub fn is_still_there(&self) -> bool {
+        is_in(std::slice::from_ref(&self.drive), &self.id)
+    }
+}
+
 pub fn new_id() -> String {
     hex::encode(crypto::random_bytes(16))
 }
 
-/// Two files take turns, so that the old secret is still there if the stick is pulled out while the new one is written.
-fn file_path(drive: &Drive, id: &str, count: u64) -> PathBuf {
-    drive.root.join(FOLDER).join(format!("{id}-{}.key", count % 2))
+/// Two sets of files take turns, so that the old secret is still there if the stick is pulled out while the new one is written.
+fn files(drive: &Drive, id: &str, count: u64) -> [PathBuf; 3] {
+    COPIES.map(|copy| drive.root.join(FOLDER).join(format!("{id}-{}{copy}.key", count % 2)))
 }
 
-fn read_file(path: &Path) -> Option<StickFile> {
-    let mut text = Zeroizing::new(String::new());
-    fs::File::open(path).ok()?.take(MAX_FILE).read_to_string(&mut text).ok()?;
-    serde_json::from_str(&text).ok().filter(|file: &StickFile| file.version == VERSION)
+fn all_files(drive: &Drive, id: &str) -> impl Iterator<Item = PathBuf> {
+    files(drive, id, 0).into_iter().chain(files(drive, id, 1))
+}
+
+/// Whether a stick with this id is in, also when its codes can't be read any more.
+pub fn is_in(drives: &[Drive], id: &str) -> bool {
+    drives.iter().any(|drive| all_files(drive, id).any(|path| fs::metadata(path).is_ok()))
+}
+
+/// A count that doesn't fit the name of its file is damaged, and trusting it would replace the wrong files next time.
+fn read_file(path: &Path, turn: u64) -> Option<StickFile> {
+    let bytes = read_past_memory(path).ok()?;
+    serde_json::from_slice(&bytes).ok().filter(|file: &StickFile| file.version == VERSION && file.count % 2 == turn)
+}
+
+/// The files for this count are there, but none of them can be read.
+pub fn is_damaged(drives: &[Drive], id: &str, count: u64) -> bool {
+    drives.iter().any(|drive| {
+        let there: Vec<PathBuf> = files(drive, id, count).into_iter().filter(|path| fs::metadata(path).is_ok()).collect();
+        !there.is_empty() && there.iter().all(|path| read_file(path, count % 2).is_none())
+    })
+}
+
+/// Writes and flushes the file itself. No renaming: the other set of files is there if this goes wrong, and on a stick
+/// a new name can stay in the memory of Windows for a while.
+fn write_file(path: &Path, text: &[u8]) -> std::io::Result<()> {
+    let mut file = fs::File::create(path)?;
+    file.write_all(text)?;
+    file.sync_all()
+}
+
+/// Reads from the stick itself, and not what Windows has in memory. On a real stick the first look after plugging it in gave
+/// wrong bytes, and Windows kept answering with those for an hour. Reads 4 KB at most, and a code is much shorter.
+#[cfg(windows)]
+fn read_past_memory(path: &Path) -> std::io::Result<Zeroizing<Vec<u8>>> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const NO_BUFFERING: u32 = 0x2000_0000;
+    const BLOCK: usize = 4096; // such a read must start and end at whole blocks, also in memory
+    let mut file = fs::OpenOptions::new().read(true).custom_flags(NO_BUFFERING).open(path)?;
+    let mut room = Zeroizing::new(vec![0u8; 2 * BLOCK]);
+    let start = room.as_ptr().align_offset(BLOCK);
+    let got = file.read(&mut room[start..start + BLOCK])?;
+    Ok(Zeroizing::new(room[start..start + got].to_vec()))
+}
+
+#[cfg(not(windows))]
+fn read_past_memory(path: &Path) -> std::io::Result<Zeroizing<Vec<u8>>> {
+    let mut bytes = Zeroizing::new(Vec::new());
+    fs::File::open(path)?.take(4096).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 impl StickSecret {
@@ -75,29 +135,38 @@ impl StickSecret {
         Self::new(&self.drive, &self.id, self.count.wrapping_add(1))
     }
 
+    pub(crate) fn plugged_in(&self) -> PluggedIn {
+        PluggedIn { drive: self.drive.clone(), id: self.id.clone() }
+    }
+
     /// Always 64 bytes. The same files on another stick give something else.
     pub(crate) fn key_part(&self) -> Zeroizing<Vec<u8>> {
         Zeroizing::new([self.secret.as_slice(), Sha256::digest(self.drive.hardware.as_bytes()).as_slice()].concat())
     }
 
     pub fn write(&self) -> AppResult<()> {
-        let path = file_path(&self.drive, &self.id, self.count);
         let text = Zeroizing::new(serde_json::to_vec(&StickFile {
             version: VERSION,
             count: self.count,
             secret_hex: hex::encode(&*self.secret),
         })?);
         fs::create_dir_all(self.drive.root.join(FOLDER))
-            .map_err(AppError::from)
-            .and_then(|()| header::write_file_durable(&path, &text))
             .map_err(|err| AppError::msg(format!("Ahiram couldn't write to the USB stick. {err}")))?;
-        let same = read_file(&path).and_then(|file| hex::decode(&file.secret_hex).ok()).is_some_and(|read| read == *self.secret);
-        same.then_some(()).ok_or_else(|| AppError::msg("The USB stick didn't keep what Ahiram wrote to it"))
+        // Every copy has to be right. A stick that already gets one wrong is no good as a key.
+        for path in files(&self.drive, &self.id, self.count) {
+            write_file(&path, &text).map_err(|err| AppError::msg(format!("Ahiram couldn't write to the USB stick. {err}")))?;
+            if !read_past_memory(&path).is_ok_and(|read| *read == *text) {
+                return Err(AppError::msg("This USB stick didn't keep what Ahiram wrote to it. It may be wearing out, so use another one."));
+            }
+        }
+        Ok(())
     }
 
     /// Only once this one works for certain.
     pub fn remove_older(&self) {
-        let _ = fs::remove_file(file_path(&self.drive, &self.id, self.count.wrapping_add(1)));
+        for path in files(&self.drive, &self.id, self.count.wrapping_add(1)) {
+            let _ = fs::remove_file(path);
+        }
     }
 }
 
@@ -105,9 +174,10 @@ impl StickSecret {
 pub fn read(drives: &[Drive], id: &str) -> Vec<StickSecret> {
     let mut found: Vec<StickSecret> = drives
         .iter()
-        .flat_map(|drive| [0, 1].map(|turn| (drive, file_path(drive, id, turn))))
-        .filter_map(|(drive, path)| {
-            let file = read_file(&path)?;
+        .flat_map(|drive| [0, 1].map(|turn| files(drive, id, turn).map(|path| (drive, turn, path))))
+        .flatten()
+        .filter_map(|(drive, turn, path)| {
+            let file = read_file(&path, turn)?;
             let secret = Zeroizing::new(hex::decode(&file.secret_hex).ok()?);
             (secret.len() == 32).then(|| StickSecret { drive: drive.clone(), id: id.into(), count: file.count, secret })
         })
@@ -118,8 +188,8 @@ pub fn read(drives: &[Drive], id: &str) -> Vec<StickSecret> {
 
 pub fn forget(drives: &[Drive], id: &str) {
     for drive in drives {
-        for turn in [0, 1] {
-            let _ = fs::remove_file(file_path(drive, id, turn));
+        for path in all_files(drive, id) {
+            let _ = fs::remove_file(path);
         }
         let _ = fs::remove_dir(drive.root.join(FOLDER)); // only works when it is empty
     }

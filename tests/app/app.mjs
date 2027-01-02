@@ -127,35 +127,49 @@ try {
   await js(`await T.set('Master Password','${PW}');await T.click('Unlock')`); check("right Master Password unlocks", await js("return T.has('All Items',15000)"));
   // Windows Hello, with a pretend answer because a build machine has no face
   await js("await T.click('Settings / Backup');await T.has('Turn on Windows Hello')"); await shot("14-hello");
-  await js("await T.set('Master Password to turn this on','Wrong-Password-TRIAL');await T.click('Turn on Windows Hello')");
+  await js("await T.set('Master Password to turn on Windows Hello','Wrong-Password-TRIAL');await T.click('Turn on Windows Hello')");
   check("Hello needs the right Master Password", await js("return T.has('Wrong Master Password')"));
-  await js(`await T.set('Master Password to turn this on','${PW}');await T.click('Turn on Windows Hello')`);
+  await js(`await T.set('Master Password to turn on Windows Hello','${PW}');await T.click('Turn on Windows Hello')`);
   check("Hello can be turned on", await js("return T.has('Windows Hello is on for this vault',15000)"));
   await js("await T.click('Lock');await T.has('Unlock vault')"); await shot("15-hello-locked");
   await js("await T.click('Use face, fingerprint or PIN')"); check("Hello opens the vault", await js("return T.has('All Items',15000)"));
-  // The same with a USB stick. A folder that comes and goes stands in for it.
+  // A USB stick opens it alone. A folder that comes and goes stands in for it.
   const keyFile = () => { const dir = path.join(STICK, "Ahiram key"); return fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join(); };
+  // Windows says no while Ahiram is just reading in there.
+  const move = async (from, to) => { for (let i = 0; ; i++) { try { return fs.renameSync(from, to); } catch (err) { if (i > 40) throw err; await sleep(50); } } };
   fs.mkdirSync(STICK);
-  await js("await T.click('Settings / Backup');await T.click('Turn off Windows Hello');await T.click('Trial stick')"); await shot("16-stick");
-  await js(`await T.set('Master Password to turn this on','${PW}');await T.click('Turn on Windows Hello')`);
-  check("a stick can be added", await js("return T.has('only together with your USB stick',15000)"));
+  await js("await T.click('Settings / Backup');await T.click('Trial stick')"); await shot("16-stick");
+  await js(`await T.set('Master Password to turn on the stick','${PW}');await T.click('Turn on USB stick')`);
+  check("a stick can be added", await js("return T.has('Your USB stick opens this vault',15000)"));
   fs.cpSync(STICK, COPY, { recursive: true }); const firstCode = keyFile();
-  fs.renameSync(STICK, STICK + "-out");
+  await move(STICK, STICK + "-out"); await sleep(1500);
+  check("pulling it out does nothing when Hello opened the vault", await js("return !T.text().includes('Unlock vault')"));
   await js("await T.click('Lock');await T.has('Unlock vault');await T.click('Use USB stick')");
   check("without the stick nothing opens", await js("return (await T.has('Plug in your USB stick, or use'))&&T.text().includes('Unlock vault')")); await shot("17-stick-out");
-  await sleep(1500); fs.renameSync(STICK + "-out", STICK);
-  check("plugging it in opens the vault", await js("return T.has('All Items',15000)"));
+  await sleep(1500); await move(STICK + "-out", STICK);
+  check("plugging it in opens the vault, with no question", await js("return T.has('All Items',15000)"));
   for (let i = 0; i < 50 && keyFile() === firstCode; i++) await sleep(100);
-  await sleep(500); check("the stick got a new code", keyFile() !== firstCode && fs.readdirSync(path.join(STICK, "Ahiram key")).length === 1);
-  await js("await T.click('Lock');await T.has('Unlock vault')");
-  fs.renameSync(STICK, STICK + "-out"); await sleep(2500); fs.renameSync(COPY, STICK);
+  await sleep(500); check("the stick got a new code", keyFile() !== firstCode && fs.readdirSync(path.join(STICK, "Ahiram key")).length === 3);
+  check("it stays open while the stick is in", await js("return !T.text().includes('Unlock vault')"));
+  await move(STICK, STICK + "-out"); const pulled = Date.now();
+  check("pulling the stick out locks at once", await js("return T.has('Unlock vault',3000)"), `${Date.now() - pulled} ms`);
+  check("nothing readable after that", /lock/i.test(await js("return T.err('list_items',{query:null,category:null,tag:null,favoritesOnly:false})")));
+  await sleep(1500); await move(COPY, STICK);
   check("an old copy of the stick is refused, and says so", await js("return T.has('Someone may have used a copy',15000)")); await shot("18-stick-copy");
-  fs.renameSync(STICK, COPY); fs.renameSync(STICK + "-out", STICK);
-  await js("await T.click('Use USB stick')"); check("the real stick still opens it", await js("return T.has('All Items',15000)"));
+  await move(STICK, COPY); await sleep(1500); await move(STICK + "-out", STICK);
+  check("the real stick still opens it", await js("return T.has('All Items',15000)"));
+  await js("await T.click('Lock');await T.has('Unlock vault')"); await sleep(2500);
+  check("after Lock it stays locked with the stick still in", await js("return T.text().includes('Unlock vault')"));
+  await js("await T.click('Use USB stick')"); check("the button opens it with the stick already in", await js("return T.has('All Items',15000)"));
+  // Pressing the button before Ahiram noticed the plug-in must not make a later lock open again.
+  await move(STICK, STICK + "-out"); await js("await T.has('Unlock vault',3000)"); await sleep(1500); await move(STICK + "-out", STICK);
+  await js("document.querySelectorAll('button').forEach(b=>b.textContent.trim()==='Use USB stick'&&b.click());await T.has('All Items',15000);await new Promise(r=>setTimeout(r,1500));await T.click('Lock');await T.has('Unlock vault')"); await sleep(2500);
+  check("it also stays locked when the button was faster", await js("return T.text().includes('Unlock vault')"));
+  await js("await T.click('Use USB stick');await T.has('All Items',15000)");
   // Restore the backup
   await js(`await T.inv('restore_from_backup',{path:${safe(backup.path)},masterPassword:'${PW}',secretKey:'${key}'})`);
   check("restore brings the deleted item back", (await js("return (await T.inv('list_items',{query:'Trial login 2',category:null,tag:null,favoritesOnly:false})).length")) === 1);
-  check("a restore turns Hello off", !(await js("return (await T.inv('vault_status')).hello_enabled")));
+  check("a restore turns Hello and the stick off", await js("const s=await T.inv('vault_status');return !s.hello_enabled&&!s.stick_enabled"));
   // Password change with a new vault key, then a sudden stop
   await js(`await T.inv('change_master_password',{currentPassword:'${PW}',newPassword:'${PW2}',secretKey:null,rotateVaultKey:true})`);
   check("item survives the key change", (await js(`return T.inv('reveal_secret',{id:'${mine.id}',field:'password'})`)) === pw1);

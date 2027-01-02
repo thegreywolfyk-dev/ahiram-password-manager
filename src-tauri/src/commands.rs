@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
@@ -13,7 +13,7 @@ use crate::browser::{Browser, ChromeStatus};
 use crate::assistant::Kind;
 use crate::error::{AppError, AppResult};
 use crate::generator;
-use crate::hello;
+use crate::hello::{self, Way};
 use crate::models::*;
 use crate::stick;
 use crate::vault::{delete_plaintext_csv, SharedVault};
@@ -46,13 +46,52 @@ pub fn unlock_vault(state: State<AppState>, master_password: String, secret_key:
 #[tauri::command(async)]
 pub fn hello_status(state: State<AppState>) -> AppResult<HelloStatus> {
     let dir = state.vault.lock().data_dir.clone();
-    let ready = hello::check_pc();
+    let ready = hello::check_pc(Way::Hello);
     Ok(HelloStatus {
         available: ready.is_ok(),
-        enabled: hello::is_on(&dir),
+        enabled: hello::is_on(&dir, Way::Hello),
         message: ready.err().map(|err| err.to_string()).unwrap_or_default(),
-        stick: hello::stick_id(&dir).is_some(),
-        stick_behind: hello::stick_is_behind(&dir),
+    })
+}
+
+// The next two wait for the person, so they must not hold the vault meanwhile: it still has to lock by itself.
+// The same goes for a slow USB stick or security chip.
+#[tauri::command(async)]
+pub fn hello_turn_on(state: State<AppState>, master_password: String) -> AppResult<()> {
+    let master_password = Zeroizing::new(master_password);
+    hello::check_pc(Way::Hello)?;
+    let ticket = state.vault.lock().begin_hello_setup(Way::Hello, &master_password)?;
+    hello::create_key(&ticket)?;
+    let signature = hello::sign(&ticket)?;
+    state.vault.lock().finish_hello_setup(&ticket, &signature)
+}
+
+#[tauri::command(async)]
+pub fn hello_unlock(state: State<AppState>) -> AppResult<VaultStatus> {
+    let ticket = state.vault.lock().begin_hello_unlock(Way::Hello)?;
+    let signature = hello::sign(&ticket)?;
+    let mut vault = state.vault.lock();
+    vault.finish_hello_unlock(&ticket, &signature)?;
+    vault.status()
+}
+
+#[tauri::command(async)]
+pub fn hello_turn_off(state: State<AppState>) -> AppResult<()> {
+    state.vault.lock().turn_off_hello(Way::Hello)
+}
+
+/// One at a time, or the second one would read a code that the first one is just replacing.
+static STICK_IN_USE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+#[tauri::command(async)]
+pub fn stick_status(state: State<AppState>) -> AppResult<StickStatus> {
+    let dir = state.vault.lock().data_dir.clone();
+    let ready = hello::check_pc(Way::Stick);
+    Ok(StickStatus {
+        available: ready.is_ok(),
+        enabled: hello::is_on(&dir, Way::Stick),
+        message: ready.err().map(|err| err.to_string()).unwrap_or_default(),
+        behind: hello::stick_is_behind(&dir),
     })
 }
 
@@ -62,42 +101,48 @@ pub fn stick_list() -> Vec<StickChoice> {
     stick::drives().into_iter().map(|drive| StickChoice { root: drive.root.display().to_string(), label: drive.label }).collect()
 }
 
-/// Whether the stick of this vault is plugged in. The unlock page asks this again and again.
 #[tauri::command(async)]
-pub fn stick_plugged_in(state: State<AppState>) -> bool {
-    let dir = state.vault.lock().data_dir.clone();
-    hello::stick_id(&dir).is_some_and(|id| !stick::read(&stick::drives(), &id).is_empty())
-}
-
-// The next two wait for the person, so they must not hold the vault meanwhile: it still has to lock by itself.
-// The same goes for a slow USB stick.
-#[tauri::command(async)]
-pub fn hello_turn_on(state: State<AppState>, master_password: String, stick_root: Option<String>) -> AppResult<()> {
+pub fn stick_turn_on(state: State<AppState>, master_password: String, stick_root: String) -> AppResult<()> {
     let master_password = Zeroizing::new(master_password);
-    hello::check_pc()?;
-    let mut ticket = state.vault.lock().begin_hello_setup(&master_password)?;
-    if let Some(root) = stick_root {
-        let drive = stick::drives().into_iter().find(|drive| drive.root.display().to_string() == root);
-        let drive = drive.ok_or_else(|| AppError::msg("That USB stick is no longer plugged in."))?;
-        ticket.stick = vec![stick::StickSecret::new(&drive, &stick::new_id(), 0)];
-    }
-    hello::create_key(&ticket.key_name)?;
-    let signature = hello::sign(&ticket.key_name, &ticket.challenge)?;
-    if let Some(fresh) = ticket.stick.first() {
-        fresh.write()?;
-    }
+    hello::check_pc(Way::Stick)?;
+    let _only = STICK_IN_USE.lock();
+    let mut ticket = state.vault.lock().begin_hello_setup(Way::Stick, &master_password)?;
+    let drive = stick::drives().into_iter().find(|drive| drive.root.display().to_string() == stick_root);
+    let drive = drive.ok_or_else(|| AppError::msg("That USB stick is no longer plugged in."))?;
+    let fresh = stick::StickSecret::new(&drive, &stick::new_id(), 0);
+    hello::create_key(&ticket)?;
+    let signature = hello::sign(&ticket)?;
+    fresh.write()?;
+    ticket.stick = vec![fresh];
     state.vault.lock().finish_hello_setup(&ticket, &signature)
 }
 
 #[tauri::command(async)]
-pub fn hello_unlock(state: State<AppState>) -> AppResult<VaultStatus> {
-    let mut ticket = state.vault.lock().begin_hello_unlock()?;
-    let dir = state.vault.lock().data_dir.clone();
-    let id = hello::stick_id(&dir);
-    if id.is_some() {
-        hello::find_stick(&mut ticket, id.as_deref(), &stick::drives())?;
+pub fn stick_unlock(state: State<AppState>) -> AppResult<VaultStatus> {
+    if crate::session::workstation_locked() {
+        return Err(AppError::msg("Unlock Windows first"));
     }
-    let signature = hello::sign(&ticket.key_name, &ticket.challenge)?;
+    let _only = STICK_IN_USE.lock();
+    let (mut ticket, dir) = {
+        let vault = state.vault.lock();
+        (vault.begin_hello_unlock(Way::Stick)?, vault.data_dir.clone())
+    };
+    let id = hello::stick_id(&dir).unwrap_or_default();
+    // A stick that was just plugged in can need a moment until it can be read without mistakes.
+    for tries_left in (0..10).rev() {
+        let drives = stick::drives();
+        match hello::find_stick(&mut ticket, &dir, &drives) {
+            Ok(false) | Err(_) if tries_left > 0 && stick::is_in(&drives, &id) => thread::sleep(Duration::from_millis(300)),
+            other => {
+                other?;
+                break;
+            }
+        }
+    }
+    if crate::session::workstation_locked() {
+        return Err(AppError::msg("Unlock Windows first"));
+    }
+    let signature = hello::sign(&ticket)?;
     let (status, fresh) = {
         let mut vault = state.vault.lock();
         vault.finish_hello_unlock(&ticket, &signature)?;
@@ -113,10 +158,11 @@ pub fn hello_unlock(state: State<AppState>) -> AppResult<VaultStatus> {
 }
 
 #[tauri::command(async)]
-pub fn hello_turn_off(state: State<AppState>) -> AppResult<()> {
+pub fn stick_turn_off(state: State<AppState>) -> AppResult<()> {
+    let _only = STICK_IN_USE.lock();
     let dir = state.vault.lock().data_dir.clone();
     let id = hello::stick_id(&dir);
-    state.vault.lock().turn_off_hello()?;
+    state.vault.lock().turn_off_hello(Way::Stick)?;
     if let Some(id) = id {
         stick::forget(&stick::drives(), &id);
     }
@@ -657,6 +703,107 @@ pub fn spawn_autolock(app: AppHandle, vault: Arc<SharedVault>) {
             }
         }
     });
+}
+
+/// Locks as soon as the stick that opened the vault is pulled out, and tells the unlock page when it is plugged in.
+pub fn spawn_stick_watch(app: AppHandle, vault: Arc<SharedVault>) {
+    thread::spawn(move || {
+        let mut plugs = PlugIns::default();
+        let mut next_look = Instant::now();
+        let (mut awake, mut wall) = (crate::session::now_tick_ms(), crate::session::now_wall_ms());
+        loop {
+            thread::sleep(Duration::from_millis(300));
+            let (awake_now, wall_now) = (crate::session::now_tick_ms(), crate::session::now_wall_ms());
+            // Waking up looks as if every stick was just plugged in. Windows can also need seconds to answer about a new stick,
+            // but the PC is awake then.
+            let slept = wall_now.saturating_sub(wall) > awake_now.saturating_sub(awake) + 3_000;
+            (awake, wall) = (awake_now, wall_now);
+            if slept || crate::session::workstation_locked() {
+                plugs.ignore_for_now();
+            }
+
+            let opened_with = vault.lock().opened_with();
+            if let Some((locks, stick)) = opened_with {
+                // It may have been opened before the plug-in was noticed. After a lock that would look new.
+                plugs.forget();
+                // Asked twice, so that one hiccup of a stick doesn't lock.
+                if stick.is_still_there() {
+                    continue;
+                }
+                thread::sleep(Duration::from_millis(100));
+                if !stick.is_still_there() && vault.lock().lock_without_stick(locks) {
+                    let _ = app.emit("vault-locked", ());
+                    plugs.seen(false);
+                }
+                continue;
+            }
+
+            if Instant::now() < next_look {
+                continue;
+            }
+            next_look = Instant::now() + Duration::from_millis(900);
+            let (locked, dir) = {
+                let vault = vault.lock();
+                (vault.is_locked(), vault.data_dir.clone())
+            };
+            let id = if locked { hello::stick_id(&dir) } else { None };
+            let Some(id) = id else {
+                plugs.forget();
+                continue;
+            };
+            let new = plugs.seen(stick::is_in(&stick::drives(), &id));
+            if new {
+                show_main_window(&app); // so that it never opens out of sight
+                let _ = app.emit("stick-plugged-in", ());
+            }
+        }
+    });
+}
+
+/// Tells a stick that was just plugged in from one that was in all along.
+#[derive(Default)]
+struct PlugIns {
+    was_in: Option<bool>,
+    quiet_until: Option<Instant>,
+}
+
+impl PlugIns {
+    fn seen(&mut self, is_in: bool) -> bool {
+        let new = is_in && self.was_in == Some(false) && self.quiet_until.map_or(true, |until| Instant::now() >= until);
+        self.was_in = Some(is_in);
+        new
+    }
+
+    fn forget(&mut self) {
+        self.was_in = None;
+    }
+
+    /// Windows needs a moment to find the sticks again.
+    fn ignore_for_now(&mut self) {
+        self.quiet_until = Some(Instant::now() + Duration::from_secs(10));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PlugIns;
+
+    #[test]
+    fn only_a_stick_that_was_out_before_counts_as_plugged_in() {
+        let mut plugs = PlugIns::default();
+        assert!(!plugs.seen(true), "in when the page opened");
+        assert!(!plugs.seen(true) && !plugs.seen(false));
+        assert!(plugs.seen(true) && !plugs.seen(true));
+        plugs.seen(false);
+        plugs.forget();
+        assert!(!plugs.seen(true), "the vault was open in between");
+        plugs.seen(false);
+        plugs.forget();
+        assert!(!plugs.seen(true), "opened with the button before the plug-in was noticed, then locked");
+        plugs.seen(false);
+        plugs.ignore_for_now();
+        assert!(!plugs.seen(true), "the PC just woke up");
+    }
 }
 
 pub trait FocusableWindow {

@@ -23,7 +23,7 @@ use crate::header::{
     self, VaultHeader, VAULT_FORMAT_VERSION,
 };
 use crate::dpapi;
-use crate::hello;
+use crate::hello::{self, Way};
 use crate::import::{self, duplicate_key, ParsedImport};
 use crate::memprotect::LockedDek;
 use crate::models::*;
@@ -33,7 +33,7 @@ use crate::paths::{
     self, clear_saved_emergency_kit_path, cloud_sync_warning, local_settings_path,
     read_saved_emergency_kit_path, vault_db_path,
 };
-use crate::stick::StickSecret;
+use crate::stick::{PluggedIn, StickSecret};
 use crate::totp;
 use crate::watchtower;
 
@@ -79,6 +79,8 @@ pub struct VaultService {
     away_until: i64,
     /// Locked for everything except requests from the assistant. Only while the person is away.
     hidden: bool,
+    /// The stick that opened the vault. Pulling it out locks. Empty when something else opened it.
+    opened_with: Option<PluggedIn>,
 }
 
 impl VaultService {
@@ -102,6 +104,7 @@ impl VaultService {
             locks: 0,
             away_until: 0,
             hidden: false,
+            opened_with: None,
         }
     }
 
@@ -158,15 +161,16 @@ impl VaultService {
         } else {
             None
         };
-        let hello_enabled = initialized && hello::is_on(&self.data_dir);
+        let hello_enabled = initialized && hello::is_on(&self.data_dir, Way::Hello);
+        let stick_enabled = initialized && hello::is_on(&self.data_dir, Way::Stick);
         Ok(VaultStatus {
             initialized,
             locked: self.require_unlocked().is_err(),
             vault_id,
             hello_available: false, // asking Windows takes time, see `hello_status`
             hello_enabled,
-            hello_needs_stick: hello_enabled && hello::stick_id(&self.data_dir).is_some(),
-            hello_requires_master_password: hello_enabled && self.master_password_due(),
+            stick_enabled,
+            hello_requires_master_password: (hello_enabled || stick_enabled) && self.master_password_due(),
             data_dir: self.data_dir.display().to_string(),
             test_version_banner: TEST_VERSION_BANNER,
             test_version_banner_text: TEST_VERSION_BANNER_TEXT.into(),
@@ -183,7 +187,7 @@ impl VaultService {
         if header::vault_artifacts_exist(&self.data_dir) {
             return Err(AppError::VaultExists);
         }
-        hello::forget(&self.data_dir)?; // left over from a vault that is gone
+        hello::forget_all(&self.data_dir)?; // left over from a vault that is gone
         let secret_key = generate_secret_key();
         let normalized = normalize_secret_key(&secret_key)?;
         let vault_id = vault_id_from_secret_key(&normalized);
@@ -267,9 +271,9 @@ impl VaultService {
     }
 
     /// Needs the Master Password, so that nobody at an open vault can add a way in for later.
-    pub fn begin_hello_setup(&self, master_password: &str) -> AppResult<hello::Ticket> {
+    pub fn begin_hello_setup(&self, way: Way, master_password: &str) -> AppResult<hello::Ticket> {
         self.verify_master_password(master_password)?;
-        Ok(hello::Ticket { key_name: hello::key_name(&self.data_dir), challenge: hello::new_challenge(), locks: self.locks, stick: Vec::new() })
+        Ok(hello::Ticket { way, key_name: hello::key_name(&self.data_dir, way), challenge: hello::new_challenge(), locks: self.locks, stick: Vec::new() })
     }
 
     pub fn finish_hello_setup(&mut self, ticket: &hello::Ticket, signature: &[u8]) -> AppResult<()> {
@@ -277,27 +281,52 @@ impl VaultService {
         self.not_locked_since(ticket)?;
         let mut header = header::read_header(&self.data_dir)?;
         let dek = self.dek.as_ref().ok_or(AppError::Locked)?;
-        hello::save(&self.data_dir, &header.vault_id, &ticket.challenge, signature, ticket.stick.first(), dek.key())?;
+        hello::save(&self.data_dir, &header.vault_id, ticket, signature, dek.key())?;
         header.last_master_password_at = self.now();
         header::write_header_atomic(&self.data_dir, &header)?;
         self.touch();
         Ok(())
     }
 
-    pub fn begin_hello_unlock(&self) -> AppResult<hello::Ticket> {
-        let challenge = hello::challenge(&self.data_dir)?;
+    pub fn begin_hello_unlock(&self, way: Way) -> AppResult<hello::Ticket> {
+        let challenge = hello::challenge(&self.data_dir, way)?;
         if self.master_password_due() {
             return Err(AppError::msg("Enter your Master Password this time. Ahiram asks for it every two weeks."));
         }
-        Ok(hello::Ticket { key_name: hello::key_name(&self.data_dir), challenge, locks: self.locks, stick: Vec::new() })
+        Ok(hello::Ticket { way, key_name: hello::key_name(&self.data_dir, way), challenge, locks: self.locks, stick: Vec::new() })
     }
 
     pub fn finish_hello_unlock(&mut self, ticket: &hello::Ticket, signature: &[u8]) -> AppResult<()> {
         self.not_locked_since(ticket)?;
         let header = header::read_header(&self.data_dir)?;
-        let dek = hello::open(&self.data_dir, &header.vault_id, signature, &ticket.stick)?;
+        let (dek, stick) = hello::open(&self.data_dir, &header.vault_id, ticket, signature)?;
         check_verifier(&dek, &header.verifier_nonce()?, &header.verifier_ct()?)?;
-        self.finish_unlock(dek, false)
+        // Half open would mean open without anyone watching the stick.
+        if let Err(err) = self.finish_unlock(dek, false) {
+            self.lock();
+            return Err(err);
+        }
+        self.opened_with = stick;
+        Ok(())
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.require_unlocked().is_err()
+    }
+
+    /// The stick that has to stay in, and how often the vault had been locked when it was asked for.
+    pub fn opened_with(&self) -> Option<(u64, PluggedIn)> {
+        self.opened_with.clone().map(|stick| (self.locks, stick))
+    }
+
+    /// The stick is gone. Locks fully, also when the person said they are away. Says no if the vault was locked or opened
+    /// in another way meanwhile.
+    pub fn lock_without_stick(&mut self, locks: u64) -> bool {
+        let counts = self.locks == locks && self.opened_with.is_some();
+        if counts {
+            self.lock();
+        }
+        counts
     }
 
     /// Right after a stick opened the vault: the next secret for it. See `hello::renew_stick`.
@@ -313,9 +342,13 @@ impl VaultService {
         hello::settle_stick(&self.data_dir, fresh)
     }
 
-    pub fn turn_off_hello(&mut self) -> AppResult<()> {
+    pub fn turn_off_hello(&mut self, way: Way) -> AppResult<()> {
         self.require_unlocked()?;
-        hello::forget(&self.data_dir)
+        hello::forget(&self.data_dir, way)?;
+        if way == Way::Stick {
+            self.opened_with = None;
+        }
+        Ok(())
     }
 
     /// Windows can take minutes to answer. If the PC slept or was locked meanwhile, the answer no longer counts.
@@ -338,6 +371,7 @@ impl VaultService {
         save_local_settings(&self.data_dir, &self.settings)?;
         self.dek = Some(LockedDek::new(dek));
         self.conn = Some(conn);
+        self.opened_with = None;
         // The person is back.
         self.away_until = 0;
         self.hidden = false;
@@ -366,6 +400,7 @@ impl VaultService {
     /// that can wait, such as a busy clipboard, may come before this.
     pub fn lock(&mut self) {
         self.locks += 1;
+        self.opened_with = None;
         self.away_until = 0;
         self.hidden = false;
         if let Some(conn) = self.conn.take() {
@@ -564,8 +599,8 @@ impl VaultService {
         header.last_master_password_at = now_secs();
 
         // A new Master Password closes every other way in, and does so first: if this fails, nothing has changed yet.
-        // Windows Hello can be turned on again.
-        hello::forget(&self.data_dir)?;
+        // Windows Hello and the USB stick can be turned on again.
+        hello::forget_all(&self.data_dir)?;
         if rotate_vault_key {
             return self.rotate_vault_key(&header, new_dek, interrupt);
         }
@@ -1375,8 +1410,8 @@ impl VaultService {
                 interrupt,
             )?
         };
-        // The restored vault may have another key, which the old file can't open anyway.
-        let _ = hello::forget(&self.data_dir);
+        // The restored vault may have another key, which the old files can't open anyway.
+        let _ = hello::forget_all(&self.data_dir);
         self.unlock(master_password, Some(secret_key))?;
         Ok(safety)
     }

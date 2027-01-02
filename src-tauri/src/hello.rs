@@ -1,9 +1,12 @@
-//! Opening the vault with Windows Hello: a face, a fingerprint or the Windows PIN.
+//! Opening the vault without the Master Password: with Windows Hello (a face, a fingerprint or the Windows PIN), or with a
+//! USB stick. They are separate. Each has its own file, its own key in the security chip, and can be on without the other.
 //!
 //! Windows never hands out a face or a fingerprint, and a plain "yes, it was them" would be worth little, because
 //! other software could fake it. So nothing here is a yes or no. Setting this up makes a private key inside the
 //! security chip (TPM), which Windows uses only after Hello says yes. What it signs becomes the key that
 //! unwraps the vault key. Without that signature, the file below is only noise.
+//!
+//! With the stick, the chip signs without asking (`chip.rs`), and the secret on the stick goes into the key too.
 //!
 //! The Master Password keeps working always, and is asked for again after some time so that it isn't forgotten.
 
@@ -17,17 +20,40 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypto::{self, VaultKey};
 use crate::error::{AppError, AppResult};
-use crate::paths::hello_path;
-use crate::stick::{self, StickSecret};
-use crate::{dpapi, header};
+use crate::paths::{hello_path, stick_path};
+use crate::stick::{self, PluggedIn, StickSecret};
+use crate::{chip, dpapi, header};
 
 /// After this many days the Master Password is needed once.
 pub const MASTER_PASSWORD_DAYS: i64 = 14;
 const VERSION: u32 = 1;
-/// An older Ahiram that knows nothing about sticks must refuse the file, and not guess.
-const VERSION_WITH_STICK: u32 = 2;
 const KEY_LABEL: &[u8] = b"ahiram-hello-key-v1";
-const STICK_KEY_LABEL: &[u8] = b"ahiram-hello-stick-key-v1";
+const STICK_KEY_LABEL: &[u8] = b"ahiram-stick-key-v1";
+
+/// The ways to open the vault without the Master Password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    Hello,
+    Stick,
+}
+
+impl Way {
+    pub const ALL: [Way; 2] = [Way::Hello, Way::Stick];
+
+    fn path(self, data_dir: &Path) -> std::path::PathBuf {
+        match self {
+            Way::Hello => hello_path(data_dir),
+            Way::Stick => stick_path(data_dir),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Way::Hello => "Windows Hello",
+            Way::Stick => "the USB stick",
+        }
+    }
+}
 
 /// What is kept on disk, and that only encrypted for this Windows user (DPAPI).
 #[derive(Serialize, Deserialize)]
@@ -59,6 +85,7 @@ struct StickPart {
 
 /// What has to be signed, and how often the vault had been locked when that was asked.
 pub struct Ticket {
+    pub way: Way,
     pub key_name: String,
     pub challenge: Vec<u8>,
     pub(crate) locks: u64,
@@ -67,17 +94,17 @@ pub struct Ticket {
 }
 
 /// The name of this vault's key in Windows. It depends on the folder, so a test vault can't replace the real one's key.
-pub fn key_name(data_dir: &Path) -> String {
+pub fn key_name(data_dir: &Path, way: Way) -> String {
     let hash = Sha256::digest(data_dir.to_string_lossy().to_lowercase().as_bytes());
-    format!("Ahiram-{}", hex::encode(&hash[..8]))
+    format!("Ahiram-{}{}", hex::encode(&hash[..8]), if way == Way::Stick { "-stick" } else { "" })
 }
 
 pub fn new_challenge() -> Vec<u8> {
     crypto::random_bytes(32)
 }
 
-pub fn is_on(data_dir: &Path) -> bool {
-    hello_path(data_dir).exists()
+pub fn is_on(data_dir: &Path, way: Way) -> bool {
+    way.path(data_dir).exists()
 }
 
 pub fn password_due(last_master_password_at: i64, now: i64) -> bool {
@@ -88,7 +115,7 @@ pub fn password_due(last_master_password_at: i64, now: i64) -> bool {
 /// The one-step key derivation of NIST SP 800-56C, with HMAC-SHA256.
 fn key_from_signature(signature: &[u8], stick: Option<&StickSecret>, salt: &[u8]) -> AppResult<VaultKey> {
     if signature.len() < 32 {
-        return Err(AppError::msg("Windows Hello gave no usable answer"));
+        return Err(AppError::msg("The security chip gave no usable answer"));
     }
     let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(salt).map_err(|_| AppError::msg("Invalid key length"))?;
     mac.update(&1u32.to_be_bytes());
@@ -119,12 +146,17 @@ fn wrap(vault_id: &str, challenge: &[u8], signature: &[u8], stick: Option<&Stick
 }
 
 fn store(data_dir: &Path, file: &HelloFile) -> AppResult<()> {
-    header::write_file_durable(&hello_path(data_dir), &dpapi::protect(&serde_json::to_vec(file)?)?)
+    let way = if file.stick.is_some() { Way::Stick } else { Way::Hello };
+    header::write_file_durable(&way.path(data_dir), &dpapi::protect(&serde_json::to_vec(file)?)?)
 }
 
-pub fn save(data_dir: &Path, vault_id: &str, challenge: &[u8], signature: &[u8], stick: Option<&StickSecret>, dek: &VaultKey) -> AppResult<()> {
+pub fn save(data_dir: &Path, vault_id: &str, ticket: &Ticket, signature: &[u8], dek: &VaultKey) -> AppResult<()> {
+    let (challenge, stick) = (&ticket.challenge, ticket.stick.first());
+    if stick.is_some() != (ticket.way == Way::Stick) {
+        return Err(AppError::msg("Choose a USB stick first"));
+    }
     store(data_dir, &HelloFile {
-        version: if stick.is_some() { VERSION_WITH_STICK } else { VERSION },
+        version: VERSION,
         challenge_hex: hex::encode(challenge),
         now: wrap(vault_id, challenge, signature, stick, dek)?,
         stick: stick.map(|s| StickPart { id: s.id.clone(), count: s.count, next: None }),
@@ -132,42 +164,51 @@ pub fn save(data_dir: &Path, vault_id: &str, challenge: &[u8], signature: &[u8],
 }
 
 fn damaged() -> AppError {
-    AppError::msg("The Windows Hello file can't be read. Use your Master Password, then turn Windows Hello off and on again in Settings.")
+    AppError::msg("The file for this login can't be read. Use your Master Password, then turn this login off and on again in Settings.")
 }
 
-fn load(data_dir: &Path) -> AppResult<HelloFile> {
-    let blob = fs::read(hello_path(data_dir)).map_err(|_| AppError::msg("Windows Hello is not turned on for this vault"))?;
+fn load(data_dir: &Path, way: Way) -> AppResult<HelloFile> {
+    let blob = fs::read(way.path(data_dir)).map_err(|_| AppError::msg(format!("Opening with {} is not turned on for this vault", way.name())))?;
     let plain = dpapi::unprotect(&blob).map_err(|_| damaged())?;
     let file: HelloFile = serde_json::from_slice(&plain).map_err(|_| damaged())?;
-    if file.version != if file.stick.is_some() { VERSION_WITH_STICK } else { VERSION } {
+    if file.version != VERSION || file.stick.is_some() != (way == Way::Stick) {
         return Err(damaged());
     }
     Ok(file)
 }
 
-pub fn challenge(data_dir: &Path) -> AppResult<Vec<u8>> {
-    hex::decode(load(data_dir)?.challenge_hex).map_err(|_| damaged())
+pub fn challenge(data_dir: &Path, way: Way) -> AppResult<Vec<u8>> {
+    hex::decode(load(data_dir, way)?.challenge_hex).map_err(|_| damaged())
 }
 
-/// Which stick this vault asks for, if it asks for one.
+/// Which stick opens this vault, if one does.
 pub fn stick_id(data_dir: &Path) -> Option<String> {
-    load(data_dir).ok()?.stick.map(|stick| stick.id)
+    load(data_dir, Way::Stick).ok()?.stick.map(|stick| stick.id)
 }
 
 /// The stick was pulled out before it got its new secret, so the one before it still works too.
 pub fn stick_is_behind(data_dir: &Path) -> bool {
-    load(data_dir).ok().and_then(|file| file.stick).is_some_and(|stick| stick.next.is_some())
+    load(data_dir, Way::Stick).ok().and_then(|file| file.stick).is_some_and(|stick| stick.next.is_some())
 }
 
-/// Adds what the plugged-in sticks have for this vault. Done before Windows asks, so that nobody types a PIN for nothing.
-pub fn find_stick(ticket: &mut Ticket, id: Option<&str>, drives: &[stick::Drive]) -> AppResult<()> {
-    if let Some(id) = id {
-        ticket.stick = stick::read(drives, id);
-        if ticket.stick.is_empty() {
-            return Err(AppError::msg("Plug in your USB stick, or use your Master Password."));
-        }
+/// Adds what the plugged-in sticks have for this vault. Says no if that is only an older code: either this is a copy, or
+/// the newest code couldn't be read this time.
+pub fn find_stick(ticket: &mut Ticket, data_dir: &Path, drives: &[stick::Drive]) -> AppResult<bool> {
+    let part = load(data_dir, Way::Stick)?.stick.ok_or_else(damaged)?;
+    ticket.stick = stick::read(drives, &part.id);
+    if ticket.stick.iter().any(|stick| stick.count >= part.count) {
+        return Ok(true);
     }
-    Ok(())
+    let all_lost = ticket.stick.is_empty() && stick::is_in(drives, &part.id);
+    Err(AppError::msg(if all_lost || stick::is_damaged(drives, &part.id, part.count) {
+        "The code on your USB stick is damaged. The stick may be wearing out. Use your Master Password, then set up a stick again in Settings."
+    } else if !ticket.stick.is_empty() {
+        return Ok(false); // `open` says what that means
+    } else if drives.is_empty() {
+        "Plug in your USB stick, or use your Master Password."
+    } else {
+        "The USB stick that is plugged in has no code for this vault. If it's the right one, it lost the code and may be wearing out. Use your Master Password, then set up a stick again in Settings."
+    }))
 }
 
 fn unwrap(wrapped: &Wrapped, bound: &[u8], signature: &[u8], stick: Option<&StickSecret>) -> AppResult<Option<VaultKey>> {
@@ -179,22 +220,24 @@ fn unwrap(wrapped: &Wrapped, bound: &[u8], signature: &[u8], stick: Option<&Stic
     }
 }
 
-pub fn open(data_dir: &Path, vault_id: &str, signature: &[u8], sticks: &[StickSecret]) -> AppResult<VaultKey> {
-    let file = load(data_dir)?;
+/// The vault key, and the stick that gave it, if one did.
+pub fn open(data_dir: &Path, vault_id: &str, ticket: &Ticket, signature: &[u8]) -> AppResult<(VaultKey, Option<PluggedIn>)> {
+    let sticks = &ticket.stick;
+    let file = load(data_dir, ticket.way)?;
     let bound = bound_to(vault_id, &hex::decode(&file.challenge_hex).map_err(|_| damaged())?);
     let Some(part) = &file.stick else {
-        return unwrap(&file.now, &bound, signature, None)?.ok_or_else(|| {
+        return unwrap(&file.now, &bound, signature, None)?.map(|dek| (dek, None)).ok_or_else(|| {
             AppError::msg("Windows Hello couldn't open this vault. Use your Master Password, then turn Windows Hello off and on again in Settings.")
         });
     };
-    if let Some((_, _, dek)) = match_stick(&file.now, part, &bound, signature, sticks)? {
-        return Ok(dek);
+    if let Some((stick, _, dek)) = match_stick(&file.now, part, &bound, signature, sticks)? {
+        return Ok((dek, Some(stick.plugged_in())));
     }
     let newest = sticks.iter().filter(|s| s.id == part.id).map(|s| s.count).max();
     Err(AppError::msg(match newest {
         None => "Plug in your USB stick, or use your Master Password.",
         Some(count) if count < part.count => {
-            "This USB stick holds an old code. Someone may have used a copy of it, unless you put old files back on it yourself. Use your Master Password, then turn Windows Hello off in Settings and set the stick up again."
+            "This USB stick holds an old code. Someone may have used a copy of it, unless you put old files back on it yourself. Use your Master Password, then turn the stick off in Settings and set it up again."
         }
         Some(_) => "This USB stick doesn't open the vault. It may be a copy. Use your Master Password, then set the stick up again in Settings.",
     }))
@@ -215,7 +258,7 @@ fn match_stick<'a>(now: &'a Wrapped, part: &'a StickPart, bound: &[u8], signatur
 /// After the vault was opened with a stick: prepares a new secret for it. The old one keeps working until `settle_stick`,
 /// so pulling the stick out at any moment is fine. Write the answer to the stick without holding the vault.
 pub fn renew_stick(data_dir: &Path, vault_id: &str, signature: &[u8], sticks: &[StickSecret]) -> AppResult<Option<StickSecret>> {
-    let file = load(data_dir)?;
+    let file = load(data_dir, Way::Stick)?;
     let Some(part) = &file.stick else { return Ok(None) };
     let challenge = hex::decode(&file.challenge_hex).map_err(|_| damaged())?;
     let Some((used, wrapped, dek)) = match_stick(&file.now, part, &bound_to(vault_id, &challenge), signature, sticks)? else {
@@ -230,7 +273,7 @@ pub fn renew_stick(data_dir: &Path, vault_id: &str, signature: &[u8], sticks: &[
 
 /// The stick has its new secret, so the old one stops working, and every copy of it too.
 pub fn settle_stick(data_dir: &Path, fresh: &StickSecret) -> AppResult<()> {
-    let mut file = load(data_dir)?;
+    let mut file = load(data_dir, Way::Stick)?;
     let Some(part) = file.stick.as_mut().filter(|p| p.id == fresh.id && p.count.wrapping_add(1) == fresh.count) else { return Ok(()) };
     let Some(next) = part.next.take() else { return Ok(()) };
     part.count = fresh.count;
@@ -238,41 +281,64 @@ pub fn settle_stick(data_dir: &Path, fresh: &StickSecret) -> AppResult<()> {
     store(data_dir, &file)
 }
 
+/// Turns every way off. Tries both, also when the first one fails.
+pub fn forget_all(data_dir: &Path) -> AppResult<()> {
+    Way::ALL.map(|way| forget(data_dir, way)).into_iter().collect()
+}
+
 /// Turns it off: the file goes first, then the key in Windows, so that an old copy of the file is useless too.
-pub fn forget(data_dir: &Path) -> AppResult<()> {
-    let path = hello_path(data_dir);
+pub fn forget(data_dir: &Path, way: Way) -> AppResult<()> {
+    let path = way.path(data_dir);
     if !path.exists() {
         return Ok(());
     }
     fs::remove_file(path)?;
     if !pretend() {
-        let name = key_name(data_dir);
-        std::thread::spawn(move || system::delete_key(&name));
+        let name = key_name(data_dir, way);
+        match way {
+            Way::Hello => drop(std::thread::spawn(move || system::delete_key(&name))),
+            Way::Stick => chip::delete_key(&name),
+        }
     }
     Ok(())
 }
 
-/// Whether this PC can do it safely. The error says what is missing.
-pub fn check_pc() -> AppResult<()> {
+/// Whether this PC can do it safely. The error says what is missing. Without the chip, Windows keeps the key in a file,
+/// where a stolen disk allows guessing the PIN without limit.
+pub fn check_pc(way: Way) -> AppResult<()> {
     if pretend() {
         return Ok(());
     }
-    system::check_pc()
+    if !chip::is_here() {
+        return Err(AppError::msg(format!("This PC has no active security chip (TPM 2.0), so {} would not be safe enough for a vault.", way.name())));
+    }
+    match way {
+        Way::Hello => system::check_pc(),
+        Way::Stick => Ok(()),
+    }
 }
 
-/// Makes this vault's key, replacing an older one. Windows asks the person.
-pub fn create_key(name: &str) -> AppResult<()> {
+/// Makes this vault's key, replacing an older one. For Hello, Windows asks the person.
+pub fn create_key(ticket: &Ticket) -> AppResult<()> {
+    let name = &ticket.key_name;
     if pretend() {
         return Ok(());
+    }
+    if ticket.way == Way::Stick {
+        return chip::create_key(name);
     }
     let _only = OnePrompt::start()?;
     system::create_key(name)
 }
 
-/// Windows asks the person, and then signs. Never call this while holding the vault: it can take minutes.
-pub fn sign(name: &str, challenge: &[u8]) -> AppResult<Zeroizing<Vec<u8>>> {
+/// Signs. For Hello, Windows asks the person first. Never call this while holding the vault: it can take minutes.
+pub fn sign(ticket: &Ticket) -> AppResult<Zeroizing<Vec<u8>>> {
+    let (name, challenge) = (&ticket.key_name, &ticket.challenge);
     if pretend() {
         return Ok(Zeroizing::new(Sha256::digest([name.as_bytes(), challenge].concat()).to_vec()));
+    }
+    if ticket.way == Way::Stick {
+        return chip::sign(name, challenge);
     }
     let _only = OnePrompt::start()?;
     system::sign(name, challenge)
@@ -330,7 +396,6 @@ mod system {
     use windows::core::{w, HSTRING};
     use windows::Security::Credentials::{KeyCredentialCreationOption, KeyCredentialManager, KeyCredentialStatus};
     use windows::Storage::Streams::{DataReader, DataWriter};
-    use windows::Win32::System::TpmBaseServices::{Tbsi_GetDeviceInfo, TPM_DEVICE_INFO, TPM_VERSION_20};
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow};
 
     fn failed(err: windows::core::Error) -> AppError {
@@ -351,17 +416,7 @@ mod system {
         }))
     }
 
-    /// Without the chip, Windows keeps the key in a file, where a stolen disk allows guessing the PIN without limit.
-    fn has_security_chip() -> bool {
-        let mut info = TPM_DEVICE_INFO { structVersion: 1, ..Default::default() };
-        let size = std::mem::size_of::<TPM_DEVICE_INFO>() as u32;
-        unsafe { Tbsi_GetDeviceInfo(size, &mut info as *mut _ as *mut _) == 0 && info.tpmVersion == TPM_VERSION_20 }
-    }
-
     pub fn check_pc() -> AppResult<()> {
-        if !has_security_chip() {
-            return Err(AppError::msg("This PC has no active security chip (TPM 2.0), so Windows Hello would not be safe enough for a vault."));
-        }
         let ready = KeyCredentialManager::IsSupportedAsync().and_then(|asked| asked.get()).map_err(failed)?;
         if !ready {
             return Err(AppError::msg("Windows Hello is not set up on this PC. Add a face, fingerprint or PIN in Windows first: Settings, Accounts, Sign-in options."));

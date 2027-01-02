@@ -62,6 +62,11 @@ pub fn hello_path(dir: &Path) -> PathBuf {
     dir.join("hello.key")
 }
 
+/// The same for the USB stick.
+pub fn stick_path(dir: &Path) -> PathBuf {
+    dir.join("stick.key")
+}
+
 /// From an early version, where no Hello was needed to read it. Only ever deleted.
 pub fn hello_key_path(dir: &Path) -> PathBuf {
     dir.join("hello_dek.dpapi")
