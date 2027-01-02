@@ -82,9 +82,18 @@ pub fn is_in(drives: &[Drive], id: &str) -> bool {
     drives.iter().any(|drive| all_files(drive, id).any(|path| fs::metadata(path).is_ok()))
 }
 
-fn read_file(path: &Path) -> Option<StickFile> {
+/// A count that doesn't fit the name of its file is damaged, and trusting it would replace the wrong files next time.
+fn read_file(path: &Path, turn: u64) -> Option<StickFile> {
     let bytes = read_past_memory(path).ok()?;
-    serde_json::from_slice(&bytes).ok().filter(|file: &StickFile| file.version == VERSION)
+    serde_json::from_slice(&bytes).ok().filter(|file: &StickFile| file.version == VERSION && file.count % 2 == turn)
+}
+
+/// The files for this count are there, but none of them can be read.
+pub fn is_damaged(drives: &[Drive], id: &str, count: u64) -> bool {
+    drives.iter().any(|drive| {
+        let there: Vec<PathBuf> = files(drive, id, count).into_iter().filter(|path| fs::metadata(path).is_ok()).collect();
+        !there.is_empty() && there.iter().all(|path| read_file(path, count % 2).is_none())
+    })
 }
 
 /// Writes and flushes the file itself. No renaming: the other set of files is there if this goes wrong, and on a stick
@@ -165,9 +174,10 @@ impl StickSecret {
 pub fn read(drives: &[Drive], id: &str) -> Vec<StickSecret> {
     let mut found: Vec<StickSecret> = drives
         .iter()
-        .flat_map(|drive| all_files(drive, id).map(move |path| (drive, path)))
-        .filter_map(|(drive, path)| {
-            let file = read_file(&path)?;
+        .flat_map(|drive| [0, 1].map(|turn| files(drive, id, turn).map(|path| (drive, turn, path))))
+        .flatten()
+        .filter_map(|(drive, turn, path)| {
+            let file = read_file(&path, turn)?;
             let secret = Zeroizing::new(hex::decode(&file.secret_hex).ok()?);
             (secret.len() == 32).then(|| StickSecret { drive: drive.clone(), id: id.into(), count: file.count, secret })
         })

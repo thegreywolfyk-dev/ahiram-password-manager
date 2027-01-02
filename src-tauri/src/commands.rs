@@ -131,13 +131,16 @@ pub fn stick_unlock(state: State<AppState>) -> AppResult<VaultStatus> {
     // A stick that was just plugged in can need a moment until it can be read without mistakes.
     for tries_left in (0..10).rev() {
         let drives = stick::drives();
-        match hello::find_stick(&mut ticket, &id, &drives) {
-            Err(_) if tries_left > 0 && stick::is_in(&drives, &id) => thread::sleep(Duration::from_millis(300)),
+        match hello::find_stick(&mut ticket, &dir, &drives) {
+            Ok(false) | Err(_) if tries_left > 0 && stick::is_in(&drives, &id) => thread::sleep(Duration::from_millis(300)),
             other => {
                 other?;
                 break;
             }
         }
+    }
+    if crate::session::workstation_locked() {
+        return Err(AppError::msg("Unlock Windows first"));
     }
     let signature = hello::sign(&ticket)?;
     let (status, fresh) = {
@@ -707,13 +710,15 @@ pub fn spawn_stick_watch(app: AppHandle, vault: Arc<SharedVault>) {
     thread::spawn(move || {
         let mut plugs = PlugIns::default();
         let mut next_look = Instant::now();
+        let (mut awake, mut wall) = (crate::session::now_tick_ms(), crate::session::now_wall_ms());
         loop {
-            // Only the pause is timed. Windows can need seconds to answer about a stick that was just plugged in, and that is no sleep.
-            let before = crate::session::now_wall_ms();
             thread::sleep(Duration::from_millis(300));
-            let paused = crate::session::now_wall_ms().saturating_sub(before);
-            // Waking up looks as if every stick was just plugged in.
-            if paused > 5_000 || crate::session::workstation_locked() {
+            let (awake_now, wall_now) = (crate::session::now_tick_ms(), crate::session::now_wall_ms());
+            // Waking up looks as if every stick was just plugged in. Windows can also need seconds to answer about a new stick,
+            // but the PC is awake then.
+            let slept = wall_now.saturating_sub(wall) > awake_now.saturating_sub(awake) + 3_000;
+            (awake, wall) = (awake_now, wall_now);
+            if slept || crate::session::workstation_locked() {
                 plugs.ignore_for_now();
             }
 

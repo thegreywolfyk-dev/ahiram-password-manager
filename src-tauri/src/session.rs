@@ -29,10 +29,13 @@ pub fn sleep_gap_detected(prev_tick_ms: u64, prev_wall_ms: u64, tick_ms: u64, wa
     wall_delta > tick_delta.saturating_add(15_000)
 }
 
+/// Counts only while the PC is awake.
 pub fn now_tick_ms() -> u64 {
     #[cfg(windows)]
     {
-        unsafe { windows::Win32::System::SystemInformation::GetTickCount64() }
+        let mut units_of_100_ns = 0u64;
+        let _ = unsafe { windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime(&mut units_of_100_ns) };
+        units_of_100_ns / 10_000
     }
     #[cfg(not(windows))]
     {

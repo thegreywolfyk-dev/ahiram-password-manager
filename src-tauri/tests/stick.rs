@@ -40,7 +40,7 @@ fn trial() -> Trial {
 impl Trial {
     fn ask(&self, drives: &[Drive]) -> Result<Ticket, String> {
         let mut ticket = self.vault.begin_hello_unlock(Way::Stick).map_err(|e| e.to_string())?;
-        hello::find_stick(&mut ticket, &hello::stick_id(self.dir.path()).unwrap(), drives).map_err(|e| e.to_string())?;
+        hello::find_stick(&mut ticket, self.dir.path(), drives).map_err(|e| e.to_string())?;
         Ok(ticket)
     }
 
@@ -217,6 +217,41 @@ fn one_good_copy_of_the_code_is_enough() {
         t.whole_unlock(&[t.drive.clone()]).unwrap();
         assert_eq!(key_files(&t.drive.root).len(), 3, "the next code has all its copies again");
     }
+}
+
+/// The old code was not removed, and the new one reads wrong. That is damage, and no copy.
+#[test]
+fn an_old_code_beside_a_damaged_new_one_is_not_called_a_copy() {
+    let mut t = trial();
+    let drives = [t.drive.clone()];
+    let old: Vec<_> = key_files(&t.drive.root).into_iter().map(|f| (f.clone(), fs::read(f).unwrap())).collect();
+    t.whole_unlock(&drives).unwrap();
+    let new: Vec<_> = key_files(&t.drive.root).into_iter().map(|f| (f.clone(), fs::read(f).unwrap())).collect();
+    for (file, bytes) in &old {
+        fs::write(file, bytes).unwrap();
+    }
+    for (file, _) in &new {
+        fs::write(file, b"{\"ver").unwrap();
+    }
+    let err = t.open(&drives).err().unwrap();
+    assert!(err.contains("is damaged"), "{err}");
+    // A count that was changed to fit the other files is not believed.
+    let text = String::from_utf8(new[0].1.clone()).unwrap().replace("\"count\":1", "\"count\":8");
+    fs::write(&new[0].0, text).unwrap();
+    assert!(t.open(&drives).err().unwrap().contains("is damaged"));
+    // One good copy comes back at the next look.
+    fs::write(&new[2].0, &new[2].1).unwrap();
+    t.whole_unlock(&drives).unwrap();
+    // Only the old code, and no trace of a newer one: that can be a copy.
+    for file in key_files(&t.drive.root) {
+        fs::remove_file(file).unwrap();
+    }
+    for (file, bytes) in &old {
+        fs::write(file, bytes).unwrap();
+    }
+    let ticket = t.ask(&drives).unwrap();
+    let err = t.vault.finish_hello_unlock(&ticket, &sign(&ticket.challenge)).unwrap_err().to_string();
+    assert!(err.contains("Someone may have used a copy"), "{err}");
 }
 
 #[test]

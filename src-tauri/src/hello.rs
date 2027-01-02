@@ -191,14 +191,19 @@ pub fn stick_is_behind(data_dir: &Path) -> bool {
     load(data_dir, Way::Stick).ok().and_then(|file| file.stick).is_some_and(|stick| stick.next.is_some())
 }
 
-/// Adds what the plugged-in sticks have for this vault.
-pub fn find_stick(ticket: &mut Ticket, id: &str, drives: &[stick::Drive]) -> AppResult<()> {
-    ticket.stick = stick::read(drives, id);
-    if !ticket.stick.is_empty() {
-        return Ok(());
+/// Adds what the plugged-in sticks have for this vault. Says no if that is only an older code: either this is a copy, or
+/// the newest code couldn't be read this time.
+pub fn find_stick(ticket: &mut Ticket, data_dir: &Path, drives: &[stick::Drive]) -> AppResult<bool> {
+    let part = load(data_dir, Way::Stick)?.stick.ok_or_else(damaged)?;
+    ticket.stick = stick::read(drives, &part.id);
+    if ticket.stick.iter().any(|stick| stick.count >= part.count) {
+        return Ok(true);
     }
-    Err(AppError::msg(if stick::is_in(drives, id) {
+    let all_lost = ticket.stick.is_empty() && stick::is_in(drives, &part.id);
+    Err(AppError::msg(if all_lost || stick::is_damaged(drives, &part.id, part.count) {
         "The code on your USB stick is damaged. The stick may be wearing out. Use your Master Password, then set up a stick again in Settings."
+    } else if !ticket.stick.is_empty() {
+        return Ok(false); // `open` says what that means
     } else if drives.is_empty() {
         "Plug in your USB stick, or use your Master Password."
     } else {
